@@ -1,4 +1,9 @@
-"""Gercek adim (forward+geri yayilim+optimizer) benchmarki."""
+"""Tek kanonik egitim adimi benchmarki (gercek yol: govde+Liger+clip+optimizer).
+
+Varsayilan profil: base fp, seq2048, b32 (kanonik egitim tarifi).
+Eski cok sayidaki colab_*_bench betigi bu tek API uzerinde toplandi;
+deney matrisleri scripts/colab_bench.py'den kosulur.
+"""
 
 import argparse
 import time
@@ -6,10 +11,34 @@ from dataclasses import replace
 
 import torch
 
-from bozkurt.config import get_model_config
+from bozkurt.config import get_hybrid_fp_config, get_hlt_config, get_model_config
 from bozkurt.dataset import TokenBatcher, load_shards, split_train_validation
 from bozkurt.model.transformer import CausalTransformer
 from bozkurt.train import chunked_cross_entropy, chunked_cross_entropy_from_hidden
+
+
+def _select_config(arch: str, model_size: str, sequence_length: int | None,
+                   compile_model: bool, ternary: bool, quant_scheme: str,
+                   quant_ratio: float):
+    if arch == "base":
+        config = get_model_config(model_size)
+        if sequence_length is not None:
+            config = replace(config, max_seq_len=sequence_length)
+        return config
+    backend = "flex" if compile_model else "mask"
+    if arch == "hlt":
+        return get_hlt_config(
+            model_size, ternary=ternary, quant_scheme=quant_scheme,
+            quant_ratio=quant_ratio, window_backend=backend,
+            max_seq_len=sequence_length,
+        )
+    if arch == "hybrid":
+        return get_hybrid_fp_config(
+            model_size, ternary=ternary, quant_scheme=quant_scheme,
+            quant_ratio=quant_ratio, window_backend=backend,
+            max_seq_len=sequence_length,
+        )
+    raise ValueError(f"bilinmeyen arch: {arch!r} (base|hlt|hybrid)")
 
 
 def run_benchmark(
@@ -22,20 +51,50 @@ def run_benchmark(
     compile_model: bool = False,
     compile_mode: str | None = None,
     chunked_head: bool = False,
+    arch: str = "base",
+    ternary: bool = False,
+    quant_scheme: str = "ternary",
+    quant_ratio: float = 0.3,
+    use_liger: bool = True,
+    profile: bool = False,
     device_name: str = "cuda" if torch.cuda.is_available() else "cpu",
     seed: int = 41,
 ) -> dict:
     torch.manual_seed(seed)
     device = torch.device(device_name)
-    config = get_model_config(model_size)
-    if sequence_length is not None:
-        # Azami uzunluk genisletilebilir (uzatma deneyleri icin runtime olcumu).
-        config = replace(config, max_seq_len=sequence_length)
-    model = CausalTransformer(config).to(device)
-    if compile_model:
-        model = torch.compile(model, mode=compile_mode) if compile_mode else torch.compile(model)
+    config = _select_config(arch, model_size, sequence_length, compile_model,
+                            ternary, quant_scheme, quant_ratio)
+    raw_model = CausalTransformer(config).to(device)
+
+    liger_fn = None
+    if use_liger and not chunked_head and device.type == "cuda":
+        try:
+            from liger_kernel.transformers.functional import (
+                liger_fused_linear_cross_entropy,
+            )
+
+            liger_fn = liger_fused_linear_cross_entropy
+        except ImportError:
+            liger_fn = None
+
+    trunk = None
+    forward_model = raw_model
+    if liger_fn is not None:
+        if compile_model:
+            trunk = torch.compile(
+                lambda ids: raw_model._run_trunk(ids, None, 0, False, None)[0],
+                mode=compile_mode,
+            ) if compile_mode else torch.compile(
+                lambda ids: raw_model._run_trunk(ids, None, 0, False, None)[0]
+            )
+    elif compile_model:
+        forward_model = (
+            torch.compile(raw_model, mode=compile_mode) if compile_mode
+            else torch.compile(raw_model)
+        )
+
     optimizer = torch.optim.AdamW(
-        model.parameters(), lr=3e-4, fused=(device.type == "cuda")
+        raw_model.parameters(), lr=3e-4, fused=(device.type == "cuda")
     )
     seq_len = config.max_seq_len
 
@@ -53,7 +112,10 @@ def run_benchmark(
         ids = torch.randint(0, config.vocab_size, (batch_size, seq_len + 1), device=device)
         return ids[:, :-1], ids[:, 1:]
 
-    def step_once() -> float:
+    loss_accum = torch.zeros((), device=device)
+
+    def step_once() -> None:
+        nonlocal loss_accum
         inputs, targets = next_batch()
         optimizer.zero_grad(set_to_none=True)
         ctx = (
@@ -62,39 +124,67 @@ def run_benchmark(
             else torch.autocast(device.type, enabled=False)
         )
         with ctx:
-            if chunked_head:
-                hidden_states = model.hidden_states(inputs)
+            if liger_fn is not None:
+                if trunk is not None:
+                    hidden = trunk(inputs)
+                else:
+                    hidden = raw_model.hidden_states(inputs)
+                loss = liger_fn(
+                    hidden.reshape(-1, hidden.shape[-1]),
+                    raw_model.token_embedding.weight,
+                    targets.reshape(-1),
+                )
+            elif chunked_head:
+                hidden = raw_model.hidden_states(inputs)
                 loss = chunked_cross_entropy_from_hidden(
-                    hidden_states, model.token_embedding.weight, targets,
+                    hidden, raw_model.token_embedding.weight, targets,
                     softcap=config.final_logit_softcap,
                 )
             else:
-                logits = model(inputs)
+                logits = forward_model(inputs)
                 loss = chunked_cross_entropy(logits, targets)
         loss.backward()
+        torch.nn.utils.clip_grad_norm_(raw_model.parameters(), 1.0)
         optimizer.step()
-        return float(loss.item())
+        loss_accum = loss_accum + loss.detach()
 
-    model.train()
+    raw_model.train()
     for _ in range(warmup):
         step_once()
     if device.type == "cuda":
         torch.cuda.synchronize()
         torch.cuda.reset_peak_memory_stats()
+    loss_accum = torch.zeros((), device=device)
+    result_extra = {}
     start = time.time()
-    loss = 0.0
-    for _ in range(steps):
-        loss = step_once()
-    if device.type == "cuda":
-        torch.cuda.synchronize()
+    if profile:
+        with torch.profiler.profile(
+            activities=[torch.profiler.ProfilerActivity.CPU, torch.profiler.ProfilerActivity.CUDA],
+            record_shapes=True,
+        ) as prof:
+            for _ in range(steps):
+                step_once()
+            if device.type == "cuda":
+                torch.cuda.synchronize()
+        result_extra["profile_table"] = prof.key_averages(
+            group_by_input_shape=True
+        ).table(sort_by="cuda_time_total", row_limit=25)
+    else:
+        for _ in range(steps):
+            step_once()
+        if device.type == "cuda":
+            torch.cuda.synchronize()
     elapsed = max(time.time() - start, 1e-9)
     tokens = steps * batch_size * seq_len
     result = {
         "model_size": model_size,
+        "arch": arch,
         "tokens_per_second": tokens / elapsed,
-        "final_loss": loss,
+        "final_loss": float(loss_accum.item()) / max(steps, 1),
         "tokens": tokens,
+        "liger": liger_fn is not None,
     }
+    result.update(result_extra)
     if device.type == "cuda":
         result["peak_allocated_gib"] = torch.cuda.max_memory_allocated() / 1024**3
         result["peak_reserved_gib"] = torch.cuda.max_memory_reserved() / 1024**3
@@ -102,14 +192,21 @@ def run_benchmark(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Egitim adimi benchmarki.")
+    parser = argparse.ArgumentParser(description="Kanonik egitim adimi benchmarki (varsayilan: base/2048/b32).")
     parser.add_argument("--model-size", default="50m")
-    parser.add_argument("--steps", type=int, default=10)
-    parser.add_argument("--warmup", type=int, default=3)
-    parser.add_argument("--batch-size", type=int, default=8)
-    parser.add_argument("--sequence-length", type=int)
+    parser.add_argument("--steps", type=int, default=200)
+    parser.add_argument("--warmup", type=int, default=30)
+    parser.add_argument("--batch-size", type=int, default=32)
+    parser.add_argument("--sequence-length", type=int, default=2048)
     parser.add_argument("--data", type=str)
-    parser.add_argument("--compile", action="store_true")
+    parser.add_argument("--arch", choices=("base", "hlt", "hybrid"), default="base")
+    parser.add_argument("--ternary", action="store_true")
+    parser.add_argument("--quant-scheme", default="ternary")
+    parser.add_argument("--quant-ratio", type=float, default=0.3)
+    parser.add_argument("--no-liger", action="store_true")
+    parser.add_argument("--profile", action="store_true")
+    parser.add_argument("--compile", action="store_true", default=True)
+    parser.add_argument("--no-compile", dest="compile", action="store_false")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--seed", type=int, default=41)
     args = parser.parse_args()
@@ -117,9 +214,13 @@ def main() -> None:
         model_size=args.model_size, steps=args.steps, warmup=args.warmup,
         batch_size=args.batch_size, sequence_length=args.sequence_length,
         data_dir=args.data, compile_model=args.compile,
-        device_name=args.device, seed=args.seed,
+        arch=args.arch, ternary=args.ternary, quant_scheme=args.quant_scheme,
+        quant_ratio=args.quant_ratio, use_liger=not args.no_liger,
+        profile=args.profile, device_name=args.device, seed=args.seed,
     )
     print(result)
+    if args.profile and "profile_table" in result:
+        print(result["profile_table"])
 
 
 if __name__ == "__main__":
