@@ -292,6 +292,7 @@ def main() -> None:
     parser.add_argument("--warmup-steps", type=int, default=100)
     parser.add_argument("--gradient-accumulation", type=int, default=1)
     parser.add_argument("--eval-interval", type=int, default=500)
+    parser.add_argument("--eval-batches", type=int, default=20)
     parser.add_argument("--checkpoint-interval", type=int, default=500)
     parser.add_argument("--log-interval", type=int, default=50)
     parser.add_argument("--seed", type=int, default=17)
@@ -309,6 +310,7 @@ def main() -> None:
         warmup_steps=args.warmup_steps,
         gradient_accumulation=args.gradient_accumulation,
         eval_interval=args.eval_interval,
+        eval_batches=args.eval_batches,
         checkpoint_interval=args.checkpoint_interval,
         log_interval=args.log_interval, seed=args.seed, device=args.device,
         precision=args.precision, training_window_mode=args.training_window_mode,
