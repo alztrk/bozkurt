@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Tek GPU ile sifirdan decoder-only dil modeli"
 requires-python = ">=3.12"
 dependencies = [
-    "torch>=2.4",
+    "torch>=2.5",
     "numpy",
 ]
 
