@@ -1,9 +1,11 @@
-"""CausalTransformer: decoder-only model govdesi.
+"""CausalTransformer: decoder-only model govdesi (v0.2: KV onbellegi + uretim).
 
-Akis: gom (embedding) -> bloklar (on-norm RMSNorm + nedensel dikkat + SwiGLU)
--> final norm -> paylasimli gomeyle logitler.
-Bu surumde KV onbellegi ve uretim yok (v0.2); kayip egitim tarafinin isidir.
-Katman bazli dikkat tipi (yerel/global, RoPE tabani) config'den gelir.
+forward(input_ids, past_key_values=None, use_cache=False, logits_to_keep=None)
+- use_cache=False: yalnizca logitler doner (varsayilan v0.1 davranisi).
+- use_cache=True: (logitler, cache) doner; cache katman basina (K, V) ciftidir
+  ve GQA'da KV basligi sayisindadir (bellek kazanci burada).
+- logits_to_keep: son N konumun logitleri hesaplanir (uretimde buyuk kazanc).
+generate(): greedy (sicaklik 0) veya sicaklik/top-k ornekleme ile token uretir.
 """
 
 import math
@@ -13,10 +15,12 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 
 from bozkurt.config import ModelConfig
-from bozkurt.model.attention import SelfAttention
+from bozkurt.model.attention import KeyValue, SelfAttention
 from bozkurt.model.block import TransformerBlock
 from bozkurt.model.ffn import SwiGLU
 from bozkurt.model.norm import RMSNorm
+
+Cache = tuple[KeyValue, ...]
 
 
 class CausalTransformer(nn.Module):
@@ -52,7 +56,13 @@ class CausalTransformer(nn.Module):
     def parameter_count(self) -> int:
         return sum(parameter.numel() for parameter in self.parameters())
 
-    def forward(self, input_ids: Tensor) -> Tensor:
+    def forward(
+        self,
+        input_ids: Tensor,
+        past_key_values: Cache | None = None,
+        use_cache: bool = False,
+        logits_to_keep: int | None = None,
+    ) -> Tensor | tuple[Tensor, Cache]:
         if input_ids.ndim != 2:
             raise ValueError("input_ids [batch, sequence] biciminde olmali")
         if input_ids.dtype != torch.long:
@@ -60,19 +70,97 @@ class CausalTransformer(nn.Module):
         seq_len = input_ids.shape[1]
         if seq_len == 0:
             raise ValueError("sira uzunlugu sifir olamaz")
-        if seq_len > self.config.max_seq_len:
+        if past_key_values is not None and len(past_key_values) != self.config.n_layers:
+            raise ValueError("cache, katman sayisi kadar (K, V) cifti icermeli")
+        past_len = 0 if past_key_values is None else past_key_values[0][0].shape[2]
+        if past_len + seq_len > self.config.max_seq_len:
             raise ValueError(
-                f"sira uzunlugu {seq_len}, azami {self.config.max_seq_len} degerini asiyor"
+                f"toplam uzunluk {past_len + seq_len}, azami "
+                f"{self.config.max_seq_len} degerini asiyor"
             )
+        if logits_to_keep is not None and not 1 <= logits_to_keep <= seq_len:
+            raise ValueError("logits_to_keep bu parcanin uzunlugu icinde olmali")
 
         hidden = self.token_embedding(input_ids)
         if torch.is_autocast_enabled(input_ids.device.type):
             hidden = hidden.to(torch.get_autocast_dtype(input_ids.device.type))
-        if self.config.scale_embedding_by_sqrt_d:
-            hidden = hidden * math.sqrt(self.config.d_model)
 
-        for block in self.blocks:
-            hidden = block(hidden)
+        presents: list[KeyValue] = []
+        for index, block in enumerate(self.blocks):
+            past = None if past_key_values is None else past_key_values[index]
+            if use_cache:
+                hidden, present = block(hidden, past, use_cache=True)
+                presents.append(present)
+            else:
+                hidden = block(hidden, past, use_cache=False)
 
         hidden = self.final_norm(hidden)
-        return F.linear(hidden, self.token_embedding.weight)
+        if logits_to_keep is not None:
+            hidden = hidden[:, -logits_to_keep:, :]
+        logits = F.linear(hidden, self.token_embedding.weight)
+        if use_cache:
+            return logits, tuple(presents)
+        return logits
+
+    @torch.inference_mode()
+    def generate(
+        self,
+        input_ids: Tensor,
+        max_new_tokens: int,
+        temperature: float = 0.0,
+        top_k: int | None = None,
+        eos_token_id: int = 257,
+    ) -> Tensor:
+        if max_new_tokens < 0:
+            raise ValueError("max_new_tokens negatif olamaz")
+        if temperature < 0:
+            raise ValueError("sicaklik negatif olamaz")
+        if top_k is not None and not 1 <= top_k <= self.config.vocab_size:
+            raise ValueError("top_k, sozluk boyutu icinde olmali")
+        if input_ids.ndim != 2 or input_ids.shape[1] == 0:
+            raise ValueError("input_ids bos olmayan [batch, sequence] olmali")
+        if input_ids.shape[1] > self.config.max_seq_len:
+            raise ValueError("istem azami uzunlugu asiyor")
+
+        was_training = self.training
+        self.eval()
+        generated = input_ids
+        try:
+            remaining = min(
+                max_new_tokens, self.config.max_seq_len - input_ids.shape[1]
+            )
+            if remaining == 0:
+                return generated
+            logits, past = self.forward(
+                input_ids, use_cache=True, logits_to_keep=1
+            )
+            next_logits = logits[:, -1, :].float()
+            for step in range(remaining):
+                next_token = self._sample_next(next_logits, temperature, top_k)
+                generated = torch.cat((generated, next_token), dim=1)
+                if bool((next_token == eos_token_id).all()):
+                    break
+                if step == remaining - 1:
+                    break
+                logits, past = self.forward(
+                    next_token,
+                    past_key_values=past,
+                    use_cache=True,
+                    logits_to_keep=1,
+                )
+                next_logits = logits[:, -1, :].float()
+            return generated
+        finally:
+            self.train(was_training)
+
+    @staticmethod
+    def _sample_next(
+        logits: Tensor, temperature: float, top_k: int | None
+    ) -> Tensor:
+        if temperature == 0.0:
+            return logits.argmax(dim=-1, keepdim=True)
+        scaled = logits / temperature
+        if top_k is not None:
+            threshold = torch.topk(scaled, top_k, dim=-1).values[:, -1, None]
+            scaled = scaled.masked_fill(scaled < threshold, -torch.inf)
+        return torch.multinomial(torch.softmax(scaled, dim=-1), num_samples=1)

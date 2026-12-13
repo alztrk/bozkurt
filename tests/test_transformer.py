@@ -95,5 +95,95 @@ class TransformerTests(unittest.TestCase):
         self.assertEqual(model.parameter_count(), 50_148_864)
 
 
+class CacheAndGenerateTests(unittest.TestCase):
+    def setUp(self) -> None:
+        torch.manual_seed(0)
+        self.model = small_model().eval()
+
+    def test_chunked_forward_matches_full(self) -> None:
+        ids = torch.randint(0, 300, (1, 6))
+        with torch.no_grad():
+            full = self.model(ids)
+            head, past = self.model(ids[:, :3], use_cache=True)
+            tail = self.model(ids[:, 3:], past_key_values=past)
+        self.assertEqual(head.shape, (1, 3, 300))
+        self.assertTrue(torch.allclose(full[:, 3:], tail, atol=1e-5))
+
+    def test_token_by_token_matches_full(self) -> None:
+        ids = torch.randint(0, 300, (1, 6))
+        with torch.no_grad():
+            full = self.model(ids)
+            past = None
+            pieces = []
+            for index in range(6):
+                logits, past = self.model(
+                    ids[:, index : index + 1],
+                    past_key_values=past,
+                    use_cache=True,
+                )
+                pieces.append(logits)
+            stepped = torch.cat(pieces, dim=1)
+        self.assertTrue(torch.allclose(full, stepped, atol=1e-5))
+
+    def test_cache_stores_only_kv_heads_under_gqa(self) -> None:
+        config = ModelConfig(
+            d_model=32, n_layers=2, n_heads=4, ffn_dim=64,
+            vocab_size=300, max_seq_len=16, n_kv_heads=2,
+        )
+        model = CausalTransformer(config).eval()
+        with torch.no_grad():
+            _, past = model(torch.randint(0, 300, (2, 5)), use_cache=True)
+        for key, value in past:
+            self.assertEqual(key.shape, (2, 2, 5, 8))
+            self.assertEqual(value.shape, (2, 2, 5, 8))
+
+    def test_windowed_model_cache_equivalence(self) -> None:
+        config = ModelConfig(
+            d_model=32, n_layers=2, n_heads=4, ffn_dim=64,
+            vocab_size=300, max_seq_len=16,
+            attention_window_size=2, global_layer_interval=2,
+        )
+        model = CausalTransformer(config).eval()
+        ids = torch.randint(0, 300, (1, 6))
+        with torch.no_grad():
+            full = model(ids)
+            _, past = model(ids[:, :4], use_cache=True)
+            tail = model(ids[:, 4:], past_key_values=past)
+        self.assertTrue(torch.allclose(full[:, 4:], tail, atol=1e-5))
+
+    def test_greedy_generate_matches_manual_argmax(self) -> None:
+        prompt = torch.randint(0, 300, (1, 3))
+        with torch.no_grad():
+            expected = prompt.clone()
+            for _ in range(4):
+                nxt = self.model(expected)[:, -1, :].argmax(dim=-1, keepdim=True)
+                expected = torch.cat((expected, nxt), dim=1)
+            generated = self.model.generate(prompt, max_new_tokens=4)
+        self.assertTrue(torch.equal(generated, expected))
+
+    def test_generate_zero_tokens_returns_prompt(self) -> None:
+        prompt = torch.randint(0, 300, (1, 3))
+        self.assertTrue(torch.equal(self.model.generate(prompt, 0), prompt))
+
+    def test_generate_stops_at_eos(self) -> None:
+        prompt = torch.randint(0, 300, (1, 3))
+        with torch.no_grad():
+            first = self.model(prompt)[:, -1, :].argmax(dim=-1, keepdim=True)
+            generated = self.model.generate(
+                prompt, max_new_tokens=10, eos_token_id=int(first.item())
+            )
+        self.assertEqual(generated.shape, (1, 4))
+        self.assertEqual(int(generated[0, -1]), int(first.item()))
+
+    def test_sampling_is_reproducible_with_seed(self) -> None:
+        prompt = torch.randint(0, 300, (1, 3))
+        torch.manual_seed(123)
+        first = self.model.generate(prompt, max_new_tokens=5, temperature=0.8, top_k=10)
+        torch.manual_seed(123)
+        second = self.model.generate(prompt, max_new_tokens=5, temperature=0.8, top_k=10)
+        self.assertTrue(torch.equal(first, second))
+        self.assertEqual(first.shape, (1, 8))
+
+
 if __name__ == "__main__":
     unittest.main()
