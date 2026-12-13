@@ -92,6 +92,25 @@ class SelfAttentionTests(unittest.TestCase):
             torch.allclose(out_normed[:, :-1], normed(changed)[:, :-1], atol=1e-6)
         )
 
+    def test_gated_attention_shape_and_effect(self) -> None:
+        torch.manual_seed(1)
+        plain = SelfAttention(small_config())
+        torch.manual_seed(1)
+        gated = SelfAttention(small_config(gated_attention=True))
+        x = torch.randn(1, 6, 32)
+        self.assertEqual(gated(x).shape, x.shape)
+        self.assertFalse(torch.allclose(plain(x), gated(x), atol=1e-4))
+
+    def test_partial_and_nope_rope_layers(self) -> None:
+        config = small_config(rope_fraction=0.5, nope_layer_interval=2)
+        first = SelfAttention(config, layer_index=0)
+        second = SelfAttention(config, layer_index=1)
+        self.assertEqual(first.rope_dim, 4)
+        self.assertIsNotNone(first.rotary)
+        self.assertEqual(second.rope_dim, 0)
+        self.assertIsNone(second.rotary)
+        self.assertEqual(second(torch.randn(1, 6, 32)).shape, (1, 6, 32))
+
     def test_gradient_finite(self) -> None:
         attn = SelfAttention(small_config(n_kv_heads=2))
         x = torch.randn(2, 6, 32, requires_grad=True)

@@ -88,6 +88,16 @@ class TransformerTests(unittest.TestCase):
             flagged_meta.parameter_count(), flagged.config.parameter_count
         )
 
+    def test_final_logit_softcap_bounds_outputs(self) -> None:
+        config = ModelConfig(
+            d_model=32, n_layers=2, n_heads=4, ffn_dim=64,
+            vocab_size=300, max_seq_len=16, final_logit_softcap=5.0,
+        )
+        model = CausalTransformer(config).eval()
+        with torch.no_grad():
+            logits = model(torch.randint(0, 300, (2, 4)))
+        self.assertTrue((logits.abs() <= 5.0 + 1e-6).all())
+
     def test_default_config_is_50m(self) -> None:
         with torch.device("meta"):
             model = CausalTransformer()

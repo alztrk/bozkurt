@@ -122,6 +122,39 @@ class ModelSizeTests(unittest.TestCase):
                 max_seq_len=2048,
             )  # orijinal < hedef olmali
 
+    def test_gated_attention_parameter_count(self) -> None:
+        base = dict(d_model=32, n_layers=2, n_heads=4, ffn_dim=64,
+                    vocab_size=300, max_seq_len=64)
+        # Kapi: katman basina d*n_heads = 128; iki katman = +256.
+        self.assertEqual(
+            ModelConfig(**base, gated_attention=True).parameter_count, 30_496,
+        )
+
+    def test_rope_pattern_fields(self) -> None:
+        config = ModelConfig(
+            d_model=32, n_layers=4, n_heads=4, ffn_dim=64,
+            rope_fraction=0.5, nope_layer_interval=2,
+        )
+        self.assertEqual(config.layer_rope_dim(0), 4)  # head_dim 8'in yarisi
+        self.assertEqual(config.layer_rope_dim(1), 0)  # NoPE katmani
+        self.assertEqual(config.layer_rope_dim(2), 4)
+        # Softcap ve rope_fraction parametre sayisini degistirmez.
+        plain = ModelConfig(d_model=32, n_layers=2, n_heads=4, ffn_dim=64, vocab_size=300)
+        fancy = ModelConfig(
+            d_model=32, n_layers=2, n_heads=4, ffn_dim=64, vocab_size=300,
+            rope_fraction=0.5, final_logit_softcap=30.0,
+        )
+        self.assertEqual(plain.parameter_count, fancy.parameter_count)
+
+    def test_rope_pattern_validation(self) -> None:
+        base = dict(d_model=32, n_layers=2, n_heads=4, ffn_dim=64)
+        with self.assertRaises(ValueError):
+            ModelConfig(**base, rope_fraction=1.5)
+        with self.assertRaises(ValueError):
+            ModelConfig(**base, nope_layer_interval=1)
+        with self.assertRaises(ValueError):
+            ModelConfig(**base, final_logit_softcap=0.0)
+
     def test_unknown_size_rejected(self) -> None:
         with self.assertRaises(ValueError):
             get_model_config("2b")
