@@ -395,6 +395,9 @@ def main() -> None:
     parser.add_argument("--gradient-checkpointing", action="store_true")
     parser.add_argument("--hlt", action="store_true", help="Hibrit Latent-Ternary preset'i uygula")
     parser.add_argument("--ternary", action="store_true", help="Ternary agirliklar (HLT ile ya da tek basina)")
+    parser.add_argument("--quant-scheme", choices=("ternary", "dual5", "asym", "asym2", "adapt"), default="ternary")
+    parser.add_argument("--quant-ratio", type=float, default=0.3)
+    parser.add_argument("--quant-debias", action="store_true")
     parser.add_argument("--compile", action="store_true")
     parser.add_argument("--fused-ce", action="store_true", help="Liger fused linear CE (Linux/Colab)")
     parser.add_argument(
@@ -408,11 +411,16 @@ def main() -> None:
     if args.hlt:
         config_override = get_hlt_config(
             args.model_size, ternary=args.ternary,
+            quant_scheme=args.quant_scheme, quant_ratio=args.quant_ratio,
+            quant_debias=args.quant_debias,
             window_backend="flex" if args.compile else "mask",
+            max_seq_len=args.sequence_length,
         )
     elif args.ternary:
         config_override = replace(
-            get_model_config(args.model_size), ternary_weights=True
+            get_model_config(args.model_size), ternary_weights=True,
+            quant_scheme=args.quant_scheme, quant_ratio=args.quant_ratio,
+            quant_debias=args.quant_debias,
         )
     settings = TrainSettings(
         data_dir=args.data, output=args.output, steps=args.steps,

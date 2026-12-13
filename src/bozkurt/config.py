@@ -283,6 +283,7 @@ def get_hlt_config(
     quant_penalty: float = 0.01,
     quant_debias: bool = False,
     window_backend: Literal["mask", "flex"] = "flex",
+    max_seq_len: int | None = None,
     global_layer_interval: int = 3,
     window_size: int = 512,
     latent_kv_dim: int = 128,
@@ -295,6 +296,8 @@ def get_hlt_config(
     global_layer_interval=3 ile 13 katmanda 9 pencere + 4 global katman olur.
     """
     base = get_model_config(name)
+    if max_seq_len is not None:
+        base = replace(base, max_seq_len=max_seq_len)
     return replace(
         base,
         n_kv_heads=n_kv_heads,
