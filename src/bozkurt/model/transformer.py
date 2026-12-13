@@ -68,6 +68,8 @@ class CausalTransformer(nn.Module):
         hidden = self.token_embedding(input_ids)
         if torch.is_autocast_enabled(input_ids.device.type):
             hidden = hidden.to(torch.get_autocast_dtype(input_ids.device.type))
+        if self.config.scale_embedding_by_sqrt_d:
+            hidden = hidden * math.sqrt(self.config.d_model)
 
         for block in self.blocks:
             hidden = block(hidden)

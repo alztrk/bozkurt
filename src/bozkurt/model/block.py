@@ -15,8 +15,18 @@ class TransformerBlock(nn.Module):
         self.attention = SelfAttention(config, layer_index=layer_index)
         self.feed_forward_norm = RMSNorm(config.d_model, config.norm_eps)
         self.feed_forward = SwiGLU(config)
+        self.attention_post_norm = (
+            RMSNorm(config.d_model, config.norm_eps) if config.sandwich_norm else None
+        )
+        self.feed_forward_post_norm = (
+            RMSNorm(config.d_model, config.norm_eps) if config.sandwich_norm else None
+        )
 
     def forward(self, x: Tensor) -> Tensor:
         x = x + self.attention(self.attention_norm(x))
+        if self.attention_post_norm is not None:
+            x = self.attention_post_norm(x)
         x = x + self.feed_forward(self.feed_forward_norm(x))
+        if self.feed_forward_post_norm is not None:
+            x = self.feed_forward_post_norm(x)
         return x

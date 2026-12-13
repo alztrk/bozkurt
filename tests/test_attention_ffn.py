@@ -77,6 +77,21 @@ class SelfAttentionTests(unittest.TestCase):
             globe.rotary.inverse_frequency[1].item(), 1_000_000.0**-0.25, places=6
         )
 
+    def test_qk_norm_shape_causality_and_effect(self) -> None:
+        torch.manual_seed(1)
+        plain = SelfAttention(small_config())
+        torch.manual_seed(1)
+        normed = SelfAttention(small_config(qk_norm=True))
+        x = torch.randn(1, 6, 32)
+        out_plain, out_normed = plain(x), normed(x)
+        self.assertEqual(out_normed.shape, x.shape)
+        self.assertFalse(torch.allclose(out_plain, out_normed, atol=1e-4))
+        changed = x.clone()
+        changed[0, -1] += 10.0
+        self.assertTrue(
+            torch.allclose(out_normed[:, :-1], normed(changed)[:, :-1], atol=1e-6)
+        )
+
     def test_gradient_finite(self) -> None:
         attn = SelfAttention(small_config(n_kv_heads=2))
         x = torch.randn(2, 6, 32, requires_grad=True)

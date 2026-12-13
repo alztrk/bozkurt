@@ -93,6 +93,17 @@ class ModelSizeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ModelConfig(**base, global_rope_base=1.0)
 
+    def test_stability_flags_parameter_counts(self) -> None:
+        base = dict(d_model=32, n_layers=2, n_heads=4, ffn_dim=64,
+                    vocab_size=300, max_seq_len=64)
+        self.assertEqual(ModelConfig(**base).parameter_count, 30_240)
+        self.assertEqual(
+            ModelConfig(**base, qk_norm=True).parameter_count, 30_272,
+        )
+        self.assertEqual(
+            ModelConfig(**base, sandwich_norm=True).parameter_count, 30_368,
+        )
+
     def test_unknown_size_rejected(self) -> None:
         with self.assertRaises(ValueError):
             get_model_config("2b")

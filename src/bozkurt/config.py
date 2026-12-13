@@ -41,6 +41,10 @@ class ModelConfig:
     attention_window_size: int | None = None
     global_layer_interval: int | None = None
     global_rope_base: float | None = None
+    # --- Stabilite bayraklari (varsayilan kapali; A/B pilotuyla kararlaştirilir) ---
+    qk_norm: bool = False
+    sandwich_norm: bool = False
+    scale_embedding_by_sqrt_d: bool = False
 
     def __post_init__(self) -> None:
         if self.d_model <= 0 or self.n_layers <= 0 or self.n_heads <= 0 or self.ffn_dim <= 0:
@@ -107,6 +111,10 @@ class ModelConfig:
         """
         qkv = (self.n_heads + 2 * self.effective_n_kv_heads) * self.head_dim * self.d_model
         per_layer = qkv + self.d_model**2 + 3 * self.d_model * self.ffn_dim + 2 * self.d_model
+        if self.qk_norm:
+            per_layer += 2 * self.head_dim  # Q ve K icin baslik-basi RMSNorm agirliklari
+        if self.sandwich_norm:
+            per_layer += 2 * self.d_model  # alt katman sonrasi iki ek norm
         return self.n_layers * per_layer + self.vocab_size * self.d_model + self.d_model
 
 

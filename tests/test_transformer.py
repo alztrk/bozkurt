@@ -66,6 +66,28 @@ class TransformerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             model(torch.randint(0, 300, (1, 17)))  # azami uzunluk asimi
 
+    def test_flags_change_output_and_counts(self) -> None:
+        base = dict(
+            d_model=32, n_layers=2, n_heads=4, ffn_dim=64,
+            vocab_size=300, max_seq_len=16,
+        )
+        torch.manual_seed(0)
+        plain = CausalTransformer(ModelConfig(**base)).eval()
+        torch.manual_seed(0)
+        flagged = CausalTransformer(
+            ModelConfig(**base, sandwich_norm=True, scale_embedding_by_sqrt_d=True)
+        ).eval()
+        ids = torch.randint(0, 300, (1, 5))
+        with torch.no_grad():
+            out_plain, out_flag = plain(ids), flagged(ids)
+        self.assertFalse(torch.allclose(out_plain, out_flag, atol=1e-4))
+        # Parametre sayisi analitik formulle birebir (flag'ler modelde de var).
+        with torch.device("meta"):
+            flagged_meta = CausalTransformer(flagged.config)
+        self.assertEqual(
+            flagged_meta.parameter_count(), flagged.config.parameter_count
+        )
+
     def test_default_config_is_50m(self) -> None:
         with torch.device("meta"):
             model = CausalTransformer()
