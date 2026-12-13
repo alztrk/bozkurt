@@ -16,7 +16,10 @@ from bozkurt.model.ternary import make_linear
 class MTPHead(nn.Module):
     def __init__(self, config: ModelConfig) -> None:
         super().__init__()
-        self.projection = make_linear(config.ternary_weights, config.d_model, config.d_model)
+        self.projection = make_linear(
+            config.ternary_weights, config.d_model, config.d_model,
+            config.quant_scheme, config.quant_ratio,
+        )
         self.norm = RMSNorm(config.d_model, config.norm_eps)
 
     def forward(self, hidden: Tensor, embedding_weight: Tensor) -> Tensor:
