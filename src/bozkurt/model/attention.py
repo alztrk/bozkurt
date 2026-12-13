@@ -162,6 +162,7 @@ class SelfAttention(nn.Module):
             return make_linear(
                 ternary, in_f, out_f, config.quant_scheme, config.quant_ratio,
                 penalty=config.quant_penalty, debias=config.quant_debias,
+                ema=config.quant_ema,
             )
 
         if self.latent_mode:
@@ -187,6 +188,7 @@ class SelfAttention(nn.Module):
         self.out_proj = lin(config.d_model, config.d_model)
         self.q_norm = RMSNorm(config.head_dim, config.norm_eps) if config.qk_norm else None
         self.k_norm = RMSNorm(config.head_dim, config.norm_eps) if config.qk_norm else None
+        self.sub_norm = RMSNorm(config.d_model, config.norm_eps) if config.subln else None
         self.gate_proj = (
             lin(config.d_model, config.n_heads)
             if config.gated_attention
@@ -210,7 +212,8 @@ class SelfAttention(nn.Module):
                 key_padding_mask,
             )
         batch, seq_len, _ = x.shape
-        qkv = self.qkv_proj(x).view(
+        qkv_input = self.sub_norm(x) if self.sub_norm is not None else x
+        qkv = self.qkv_proj(qkv_input).view(
             batch, seq_len, self.n_heads + 2 * self.n_kv_heads, self.head_dim
         )
         query = qkv[:, :, : self.n_heads].transpose(1, 2)
@@ -296,13 +299,14 @@ class SelfAttention(nn.Module):
                 "latent KV statik cache desteklemiyor; dinamik cache kullanin"
             )
         batch, seq_len, _ = x.shape
-        query = self.q_proj(x).view(batch, seq_len, self.n_heads, self.head_dim).transpose(1, 2)
+        proj_input = self.sub_norm(x) if self.sub_norm is not None else x
+        query = self.q_proj(proj_input).view(batch, seq_len, self.n_heads, self.head_dim).transpose(1, 2)
         if self.q_norm is not None:
             query = self.q_norm(query)
-        latent = self.kv_down(x).unsqueeze(1)  # [B,1,T,latent]
+        latent = self.kv_down(proj_input).unsqueeze(1)  # [B,1,T,latent]
         if self.rope_dim > 0:
             k_rope = (
-                self.k_rope_proj(x)
+                self.k_rope_proj(proj_input)
                 .view(batch, seq_len, self.n_kv_heads, self.rope_dim)
                 .transpose(1, 2)
             )

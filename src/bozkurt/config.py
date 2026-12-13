@@ -69,6 +69,9 @@ class ModelConfig:
     quant_ratio: float = 0.3
     quant_penalty: float = 0.01
     quant_debias: bool = False
+    quant_ema: float = 0.0
+    quant_lr_scale: float = 1.0
+    subln: bool = False
 
     def __post_init__(self) -> None:
         if self.d_model <= 0 or self.n_layers <= 0 or self.n_heads <= 0 or self.ffn_dim <= 0:
@@ -131,6 +134,10 @@ class ModelConfig:
             raise ValueError("quant_ratio (0,1) araliginda olmali")
         if self.quant_penalty < 0.0:
             raise ValueError("quant_penalty negatif olmamali")
+        if not 0.0 <= self.quant_ema < 1.0:
+            raise ValueError("quant_ema [0,1) araliginda olmali")
+        if self.quant_lr_scale <= 0.0:
+            raise ValueError("quant_lr_scale pozitif olmali")
 
     @property
     def head_dim(self) -> int:
@@ -199,6 +206,8 @@ class ModelConfig:
             extras += 2 * self.d_model  # alt katman sonrasi iki ek norm
         if self.gated_attention:
             extras += self.d_model * self.n_heads  # baslik kapisi izdusumu
+        if self.subln:
+            extras += 2 * self.d_model  # dikkat + FFN oncesi ek RMSNorm'lari
         qkv = (self.n_heads + 2 * self.effective_n_kv_heads) * self.head_dim * self.d_model
         per_layer = qkv + self.d_model**2 + 3 * self.d_model * self.ffn_dim + extras
         if self.latent_kv_dim is None:

@@ -20,6 +20,7 @@ class MTPHead(nn.Module):
             config.ternary_weights, config.d_model, config.d_model,
             config.quant_scheme, config.quant_ratio,
             penalty=config.quant_penalty, debias=config.quant_debias,
+            ema=config.quant_ema,
         )
         self.norm = RMSNorm(config.d_model, config.norm_eps)
 

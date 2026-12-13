@@ -163,11 +163,30 @@ def train(settings: TrainSettings) -> Path:
     seq_len = config.max_seq_len
 
     model = CausalTransformer(config).to(device)
-    optimizer = torch.optim.AdamW(
-        model.parameters(),
-        lr=settings.learning_rate,
-        fused=(device.type == "cuda"),
-    )
+    lr_scales = [1.0]
+    if config.ternary_weights:
+        embed_id = id(model.token_embedding.weight)
+        quant_params, other_params = [], []
+        for _name, param in model.named_parameters():
+            if param.ndim >= 2 and id(param) != embed_id:
+                quant_params.append(param)
+            else:
+                other_params.append(param)
+        optimizer = torch.optim.AdamW(
+            [
+                {"params": quant_params, "lr": settings.learning_rate * config.quant_lr_scale},
+                {"params": other_params, "lr": settings.learning_rate},
+            ],
+            lr=settings.learning_rate,
+            fused=(device.type == "cuda"),
+        )
+        lr_scales = [config.quant_lr_scale, 1.0]
+    else:
+        optimizer = torch.optim.AdamW(
+            model.parameters(),
+            lr=settings.learning_rate,
+            fused=(device.type == "cuda"),
+        )
 
     start_step = 0
     tokens_processed = 0
@@ -293,8 +312,8 @@ def train(settings: TrainSettings) -> Path:
 
     for step in range(start_step + 1, settings.steps + 1):
         lr = _lr_at(step - 1, settings)
-        for group in optimizer.param_groups:
-            group["lr"] = lr
+        for group, scale in zip(optimizer.param_groups, lr_scales):
+            group["lr"] = lr * scale
         optimizer.zero_grad(set_to_none=True)
         micro_loss_sum = 0.0
         for _ in range(settings.gradient_accumulation):
