@@ -296,7 +296,7 @@ def train(settings: TrainSettings) -> Path:
     def run_validation(step: int) -> None:
         model.eval()
         validation_batcher.reset(settings.seed + seq_len)
-        total_loss = 0.0
+        total_loss = torch.zeros((), device=device)
         with torch.no_grad():
             for _ in range(settings.eval_batches):
                 inputs, targets = validation_batcher.next_batch()
@@ -304,8 +304,8 @@ def train(settings: TrainSettings) -> Path:
                 with autocast_context():
                     logits = model(inputs)
                     loss = chunked_cross_entropy(logits, targets)
-                total_loss += float(loss.item())
-        avg = total_loss / settings.eval_batches
+                total_loss = total_loss + loss.detach()
+        avg = float(total_loss.item()) / settings.eval_batches
         metrics.write({
             "event": "validation", "step": step,
             "validation_loss": avg, "validation_perplexity": math.exp(avg),
@@ -336,7 +336,7 @@ def train(settings: TrainSettings) -> Path:
         for group, scale in zip(optimizer.param_groups, lr_scales):
             group["lr"] = lr * scale
         optimizer.zero_grad(set_to_none=True)
-        micro_loss_sum = 0.0
+        micro_loss_sum = torch.zeros((), device=device)
         for _ in range(settings.gradient_accumulation):
             inputs, targets = train_batcher.next_batch()
             inputs, targets = inputs.to(device), targets.to(device)
@@ -354,27 +354,29 @@ def train(settings: TrainSettings) -> Path:
                 else:
                     logits = model(inputs)
                     loss = chunked_cross_entropy(logits, targets)
-            loss_value = float(loss.item())
-            if not math.isfinite(loss_value):
-                raise RuntimeError(f"sonlu olmayan kayip (adim {step})")
             (loss / settings.gradient_accumulation).backward()
-            micro_loss_sum += loss_value
+            micro_loss_sum = micro_loss_sum + loss.detach()
             tokens_processed += settings.batch_size * seq_len
             interval_tokens += settings.batch_size * seq_len
         grad_norm = torch.nn.utils.clip_grad_norm_(
             model.parameters(), settings.max_grad_norm
         )
-        if not torch.isfinite(grad_norm):
-            raise RuntimeError(f"sonlu olmayan gradyan normu (adim {step})")
         optimizer.step()
 
         if step % settings.log_interval == 0 or step == settings.steps:
+            # Tek senkron noktasi: sonluluk kontrolleri checkpoint'ten once burada.
+            loss_value = float(micro_loss_sum.item()) / settings.gradient_accumulation
+            if not math.isfinite(loss_value):
+                raise RuntimeError(f"sonlu olmayan kayip (adim {step})")
+            grad_norm_value = float(grad_norm)
+            if not math.isfinite(grad_norm_value):
+                raise RuntimeError(f"sonlu olmayan gradyan normu (adim {step})")
             elapsed = max(time.time() - interval_start, 1e-9)
             record = {
                 "event": "train", "step": step,
-                "loss": micro_loss_sum / settings.gradient_accumulation,
+                "loss": loss_value,
                 "learning_rate": lr,
-                "gradient_norm_pre_clip": float(grad_norm),
+                "gradient_norm_pre_clip": grad_norm_value,
                 "tokens_processed": tokens_processed,
                 "tokens_per_second": interval_tokens / elapsed,
             }
