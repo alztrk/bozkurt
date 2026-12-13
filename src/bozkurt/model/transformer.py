@@ -1,9 +1,9 @@
-"""CausalTransformer: v0.1 decoder-only model govdesi.
+"""CausalTransformer: decoder-only model govdesi.
 
 Akis: gom (embedding) -> bloklar (on-norm RMSNorm + nedensel dikkat + SwiGLU)
 -> final norm -> paylasimli gomeyle logitler.
-Bu surumde KV onbellegi ve uretim yok (v0.2). forward yalnizca logit dondurur;
-kayip (hedeflerin bir sola kaydirilmasi) egitim tarafinin isidir.
+Bu surumde KV onbellegi ve uretim yok (v0.2); kayip egitim tarafinin isidir.
+Katman bazli dikkat tipi (yerel/global, RoPE tabani) config'den gelir.
 """
 
 import math
@@ -17,7 +17,6 @@ from bozkurt.model.attention import SelfAttention
 from bozkurt.model.block import TransformerBlock
 from bozkurt.model.ffn import SwiGLU
 from bozkurt.model.norm import RMSNorm
-from bozkurt.model.rope import RotaryEmbedding
 
 
 class CausalTransformer(nn.Module):
@@ -28,10 +27,10 @@ class CausalTransformer(nn.Module):
         )
         self.token_embedding = nn.Embedding(self.config.vocab_size, self.config.d_model)
         self.blocks = nn.ModuleList(
-            TransformerBlock(self.config) for _ in range(self.config.n_layers)
+            TransformerBlock(self.config, layer_index=index)
+            for index in range(self.config.n_layers)
         )
         self.final_norm = RMSNorm(self.config.d_model, self.config.norm_eps)
-        self.rotary = RotaryEmbedding(self.config.head_dim, self.config.rope_base)
         self.apply(self._initialize_weights)
         self._initialize_residual_projections()
 
@@ -70,11 +69,8 @@ class CausalTransformer(nn.Module):
         if torch.is_autocast_enabled(input_ids.device.type):
             hidden = hidden.to(torch.get_autocast_dtype(input_ids.device.type))
 
-        cosine, sine = self.rotary.cos_sin(
-            seq_len, hidden.device, hidden.dtype
-        )
         for block in self.blocks:
-            hidden = block(hidden, cosine, sine)
+            hidden = block(hidden)
 
         hidden = self.final_norm(hidden)
         return F.linear(hidden, self.token_embedding.weight)

@@ -1,4 +1,4 @@
-"""Dikkat ve SwiGLU testleri: sekiller, nedensellik, gradyan."""
+"""Dikkat (MHA/GQA/hibrit) ve SwiGLU testleri."""
 
 import unittest
 
@@ -7,50 +7,80 @@ import torch
 from bozkurt.config import ModelConfig
 from bozkurt.model.attention import SelfAttention
 from bozkurt.model.ffn import SwiGLU
-from bozkurt.model.rope import RotaryEmbedding
 
 
-def small_config() -> ModelConfig:
-    return ModelConfig(
-        d_model=32, n_layers=1, n_heads=4, ffn_dim=64,
+def small_config(**overrides) -> ModelConfig:
+    kwargs = dict(
+        d_model=32, n_layers=2, n_heads=4, ffn_dim=64,
         vocab_size=300, max_seq_len=64,
     )
+    kwargs.update(overrides)
+    return ModelConfig(**kwargs)
 
 
 class SelfAttentionTests(unittest.TestCase):
     def setUp(self) -> None:
         torch.manual_seed(0)
-        self.config = small_config()
-        self.attn = SelfAttention(self.config)
-        self.rope = RotaryEmbedding(self.config.head_dim)
-        self.cos, self.sin = self.rope.cos_sin(6, torch.device("cpu"), torch.float32)
 
     def test_output_shape(self) -> None:
+        attn = SelfAttention(small_config())
         x = torch.randn(2, 6, 32)
-        out = self.attn(x, self.cos, self.sin)
-        self.assertEqual(out.shape, x.shape)
+        self.assertEqual(attn(x).shape, x.shape)
 
     def test_causality(self) -> None:
+        attn = SelfAttention(small_config())
         x = torch.randn(1, 6, 32)
         changed = x.clone()
         changed[0, -1] += 10.0
-        out_before = self.attn(x, self.cos, self.sin)
-        out_after = self.attn(changed, self.cos, self.sin)
-        # Son token degisikligi onceki konumlarin ciktisini etkilememeli.
-        self.assertTrue(torch.allclose(out_before[:, :-1], out_after[:, :-1], atol=1e-6))
-        self.assertFalse(torch.allclose(out_before[:, -1], out_after[:, -1], atol=1e-4))
+        before, after = attn(x), attn(changed)
+        self.assertTrue(torch.allclose(before[:, :-1], after[:, :-1], atol=1e-6))
+        self.assertFalse(torch.allclose(before[:, -1], after[:, -1], atol=1e-4))
 
-    def test_first_token_change_propagates_forward(self) -> None:
+    def test_gqa_shapes_and_causality(self) -> None:
+        for n_kv in (1, 2):
+            with self.subTest(n_kv_heads=n_kv):
+                attn = SelfAttention(small_config(n_kv_heads=n_kv))
+                self.assertEqual(attn.n_kv_heads, n_kv)
+                x = torch.randn(2, 6, 32)
+                changed = x.clone()
+                changed[0, -1] += 10.0
+                before, after = attn(x), attn(changed)
+                self.assertEqual(before.shape, x.shape)
+                self.assertTrue(
+                    torch.allclose(before[:, :-1], after[:, :-1], atol=1e-6)
+                )
+
+    def test_local_window_blocks_distant_influence(self) -> None:
+        attn = SelfAttention(small_config(attention_window_size=2), layer_index=0)
         x = torch.randn(1, 6, 32)
         changed = x.clone()
         changed[0, 0] += 10.0
-        out_before = self.attn(x, self.cos, self.sin)
-        out_after = self.attn(changed, self.cos, self.sin)
-        self.assertFalse(torch.allclose(out_before[:, 3], out_after[:, 3], atol=1e-4))
+        before, after = attn(x), attn(changed)
+        # Pencere=2: konum 5, konum 0'i gormez; konum 1 gorur.
+        self.assertTrue(torch.allclose(before[:, 5], after[:, 5], atol=1e-6))
+        self.assertFalse(torch.allclose(before[:, 1], after[:, 1], atol=1e-4))
+
+    def test_global_layer_uses_full_attention_and_own_rope_base(self) -> None:
+        config = small_config(
+            attention_window_size=2, global_layer_interval=2,
+            global_rope_base=1_000_000.0,
+        )
+        local = SelfAttention(config, layer_index=0)
+        globe = SelfAttention(config, layer_index=1)
+        self.assertEqual(local.window_size, 2)
+        self.assertIsNone(globe.window_size)
+        # Frekanslar farkli tabanla uretilmeli: ilk frekans disiplini (index 1)
+        self.assertAlmostEqual(
+            local.rotary.inverse_frequency[1].item(), 10000.0**-0.25, places=6
+        )
+        self.assertAlmostEqual(
+            globe.rotary.inverse_frequency[1].item(), 1_000_000.0**-0.25, places=6
+        )
 
     def test_gradient_finite(self) -> None:
+        attn = SelfAttention(small_config(n_kv_heads=2))
         x = torch.randn(2, 6, 32, requires_grad=True)
-        self.attn(x, self.cos, self.sin).sum().backward()
+        attn(x).sum().backward()
         self.assertTrue(torch.isfinite(x.grad).all())
 
 
@@ -65,7 +95,6 @@ class SwiGLUTests(unittest.TestCase):
         with torch.no_grad():
             ffn.gate_proj.weight.zero_()
         x = torch.randn(2, 4, 32)
-        # silu(0)=0 oldugundan carpim sifir olur.
         self.assertTrue(torch.equal(ffn(x), torch.zeros(2, 4, 32)))
 
     def test_gradient_finite(self) -> None:
