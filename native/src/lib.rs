@@ -4,8 +4,11 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 pub const MAX_RECORD_BYTES: usize = 1024 * 1024;
 pub const MIN_RECORD_BYTES: usize = 200;
@@ -116,10 +119,66 @@ pub struct FilterReport {
     pub rows: Vec<(String, usize, String)>,
 }
 
-/// Castirici adim: input dir altindaki .txt shard'lari sirayla filtreler.
-/// Cikti dizini yeni ya da bos olmalidir; girdi dosyalarina dokunulmaz.
-/// (Paralellik sonraki adimda eklenecek.)
-pub fn run_filter(input: &Path, output: &Path) -> Result<FilterReport, String> {
+const DEDUP_PARTITIONS: usize = 256;
+
+fn partition_of(normalized: &str) -> usize {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    normalized.hash(&mut hasher);
+    (hasher.finish() % DEDUP_PARTITIONS as u64) as usize
+}
+
+fn process_shard(
+    shard: &Path,
+    output: &Path,
+    seen: &[Mutex<HashSet<String>>],
+) -> Result<(usize, Vec<(String, usize, String)>), String> {
+    let shard_name = shard
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let bytes = fs::read(shard).map_err(|e| e.to_string())?;
+    let raw_records = split_raw_records(&bytes);
+    let mut out = fs::File::create(output.join(&shard_name))
+        .map_err(|e| format!("cikti shard olusturulamadi: {e}"))?;
+    let mut accepted = 0usize;
+    let mut rows: Vec<(String, usize, String)> = Vec::new();
+    for (index, raw) in raw_records.iter().enumerate() {
+        let record_number = index + 1;
+        let text = match std::str::from_utf8(raw) {
+            Ok(t) => t.to_string(),
+            Err(_) => {
+                rows.push((shard_name.clone(), record_number, "invalid_utf8".into()));
+                continue;
+            }
+        };
+        if let Some(reason) = rejection_reason(&text) {
+            rows.push((shard_name.clone(), record_number, reason.to_string()));
+            continue;
+        }
+        let normalized = normalize_for_dedup(&text);
+        let partition = &seen[partition_of(&normalized)];
+        let mut guard = partition.lock().unwrap_or_else(|e| e.into_inner());
+        if !guard.insert(normalized) {
+            rows.push((shard_name.clone(), record_number, "duplicate".into()));
+            continue;
+        }
+        drop(guard);
+        accepted += 1;
+        writeln!(out, "{text}\n").map_err(|e| e.to_string())?;
+    }
+    Ok((accepted, rows))
+}
+
+/// Castirici adim: input dir altindaki .txt shard'lari `workers` is parcacigiyla
+/// filtreler. Cikti dizini yeni ya da bos olmalidir; girdi dosyalarina dokunulmaz.
+/// Not: paralel kopya elemede hangi shard'in ilk kopyayi tutacagi is parcacigi
+/// zamanlamasina baglidir (toplam kabul/duplikasyon sayisi deterministiktir).
+pub fn run_filter(
+    input: &Path,
+    output: &Path,
+    workers: usize,
+) -> Result<FilterReport, String> {
+    let workers = workers.max(1);
     if !input.is_dir() {
         return Err(format!("girdi dizini yok: {}", input.display()));
     }
@@ -153,38 +212,69 @@ pub fn run_filter(input: &Path, output: &Path) -> Result<FilterReport, String> {
     }
     shards.sort();
 
-    let mut report = FilterReport::default();
-    let mut seen: HashSet<String> = HashSet::new();
-    for shard in &shards {
-        let shard_name = shard
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let bytes = fs::read(shard).map_err(|e| e.to_string())?;
-        let raw_records = split_raw_records(&bytes);
-        let mut out = fs::File::create(output.join(&shard_name))
-            .map_err(|e| format!("cikti shard olusturulamadi: {e}"))?;
-        for (index, raw) in raw_records.iter().enumerate() {
-            let record_number = index + 1;
-            let text = match std::str::from_utf8(raw) {
-                Ok(t) => t.to_string(),
-                Err(_) => {
-                    reject(&mut report, &shard_name, record_number, "invalid_utf8");
-                    continue;
+    let seen: Vec<Mutex<HashSet<String>>> = (0..DEDUP_PARTITIONS)
+        .map(|_| Mutex::new(HashSet::new()))
+        .collect();
+    let next_shard = AtomicUsize::new(0);
+    let shard_refs: Vec<&Path> = shards.iter().map(PathBuf::as_path).collect();
+
+    let partials: Vec<FilterReport> = std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for _ in 0..workers {
+            let seen_ref = &seen;
+            let next_ref = &next_shard;
+            let shards_ref = &shard_refs;
+            let output_ref = output;
+            handles.push(scope.spawn(move || {
+                let mut local = FilterReport::default();
+                loop {
+                    let index = next_ref.fetch_add(1, Ordering::SeqCst);
+                    if index >= shards_ref.len() {
+                        break;
+                    }
+                    let (accepted, rows) =
+                        process_shard(shards_ref[index], output_ref, seen_ref)?;
+                    local.accepted += accepted;
+                    for (shard, number, reason) in rows {
+                        *local
+                            .rejected
+                            .entry(match reason.as_str() {
+                                "invalid_utf8" => "invalid_utf8",
+                                "duplicate" => "duplicate",
+                                "control_noise" => "control_noise",
+                                "low_letter_ratio" => "low_letter_ratio",
+                                "repeated_char" => "repeated_char",
+                                "too_few_words" => "too_few_words",
+                                "too_large" => "too_large",
+                                _ => "too_short",
+                            })
+                            .or_insert(0) += 1;
+                        local.rows.push((shard, number, reason));
+                    }
                 }
-            };
-            if let Some(reason) = rejection_reason(&text) {
-                reject(&mut report, &shard_name, record_number, reason);
-                continue;
-            }
-            if !seen.insert(normalize_for_dedup(&text)) {
-                reject(&mut report, &shard_name, record_number, "duplicate");
-                continue;
-            }
-            report.accepted += 1;
-            writeln!(out, "{text}\n").map_err(|e| e.to_string())?;
+                Ok::<FilterReport, String>(local)
+            }));
         }
+        let mut results = Vec::new();
+        for handle in handles {
+            match handle.join() {
+                Ok(Ok(partial)) => results.push(partial),
+                Ok(Err(message)) => return Err(message),
+                Err(_) => return Err("is parcacigi panikledi".to_string()),
+            }
+        }
+        Ok::<Vec<FilterReport>, String>(results)
+    })?;
+
+    let mut report = FilterReport::default();
+    for partial in partials {
+        report.accepted += partial.accepted;
+        for (reason, count) in partial.rejected {
+            *report.rejected.entry(reason).or_insert(0) += count;
+        }
+        report.rows.extend(partial.rows);
     }
+    report.rows.sort();
 
     let mut csv = String::from("shard,record,reason\n");
     for (shard, number, reason) in &report.rows {
@@ -193,11 +283,6 @@ pub fn run_filter(input: &Path, output: &Path) -> Result<FilterReport, String> {
     fs::write(output.join("filter_report.csv"), csv)
         .map_err(|e| format!("rapor yazilamadi: {e}"))?;
     Ok(report)
-}
-
-fn reject(report: &mut FilterReport, shard: &str, number: usize, reason: &'static str) {
-    *report.rejected.entry(reason).or_insert(0) += 1;
-    report.rows.push((shard.to_string(), number, reason.to_string()));
 }
 
 /// UTF-8 denetimi oncesi ham bayt kayitlari (bos satir ayiricilar dahil bolme).
@@ -322,7 +407,7 @@ mod tests {
         bytes.push(b'\n');
         fs::write(input.join("shard_00000.txt"), &bytes).unwrap();
 
-        let report = run_filter(&input, &output).unwrap();
+        let report = run_filter(&input, &output, 1).unwrap();
         assert_eq!(report.accepted, 1);
         assert_eq!(report.rejected.get("duplicate"), Some(&1));
         assert_eq!(report.rejected.get("too_short"), Some(&1));
@@ -330,6 +415,42 @@ mod tests {
         let kept = fs::read_to_string(output.join("shard_00000.txt")).unwrap();
         assert!(kept.contains(&good));
         assert!(output.join("filter_report.csv").exists());
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn run_filter_parallel_dedup() {
+        let base = std::env::temp_dir().join(format!(
+            "bozkurt-filter-test3-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let input = base.join("in");
+        let output = base.join("out");
+        fs::create_dir_all(&input).unwrap();
+        let shared = long_text('s', 40);
+        for shard_index in 0..4 {
+            let unique = (0..40)
+                .map(|i| format!("hece{shard_index}{i:02}"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let mut body = unique;
+            while body.len() < 220 {
+                body.push_str(" ekhece");
+            }
+            fs::write(
+                input.join(format!("shard_{shard_index:05}.txt")),
+                format!("{body}\n\n{shared}\n"),
+            )
+            .unwrap();
+        }
+        let report = run_filter(&input, &output, 4).unwrap();
+        assert_eq!(report.accepted, 5);
+        assert_eq!(report.rejected.get("duplicate"), Some(&3));
+        assert_eq!(report.rows.len(), 3);
         fs::remove_dir_all(&base).unwrap();
     }
 
@@ -344,7 +465,7 @@ mod tests {
         fs::create_dir_all(&input).unwrap();
         fs::create_dir_all(&output).unwrap();
         fs::write(output.join("x.txt"), "x").unwrap();
-        assert!(run_filter(&input, &output).is_err());
+        assert!(run_filter(&input, &output, 1).is_err());
         fs::remove_dir_all(&base).unwrap();
     }
 }
