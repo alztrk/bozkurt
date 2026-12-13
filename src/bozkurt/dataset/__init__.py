@@ -1,5 +1,6 @@
 """Veri seti paketi: BTID okuyucu, sozluk ve pencere ornekleyici."""
 
+from bozkurt.dataset.audit import audit_datasets
 from bozkurt.dataset.batcher import TokenBatcher
 from bozkurt.dataset.btid import (
     HEADER_SIZE,
@@ -21,6 +22,7 @@ __all__ = [
     "TokenBatcher",
     "TokenShard",
     "Vocab",
+    "audit_datasets",
     "fingerprint_of_vocab",
     "fnv1a64",
     "load_shard",
