@@ -142,6 +142,7 @@ class SelfAttention(nn.Module):
         absolute_offset: int = 0,
         use_cache: bool = False,
         static_layer: StaticKVLayer | None = None,
+        key_padding_mask: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, KeyValue | None]:
         batch, seq_len, _ = x.shape
         qkv = self.qkv_proj(x).view(
@@ -195,7 +196,9 @@ class SelfAttention(nn.Module):
                     present[1][:, :, -self.window_size :, :],
                 )
 
-        attended = self._attend(query, key, value, absolute_offset, stored_past_len)
+        attended = self._attend(
+            query, key, value, absolute_offset, stored_past_len, key_padding_mask
+        )
         if self.gate_proj is not None:
             gate = torch.sigmoid(self.gate_proj(x)).transpose(1, 2).unsqueeze(-1)
             attended = attended * gate
@@ -212,16 +215,17 @@ class SelfAttention(nn.Module):
         value: Tensor,
         absolute_offset: int,
         stored_past_len: int,
+        key_padding_mask: Tensor | None = None,
     ) -> Tensor:
         seq_len = query.shape[2]
         total_len = key.shape[2]
         enable_gqa = self.n_kv_heads != self.n_heads
-        if self.window_size is None and absolute_offset == 0:
+        if key_padding_mask is None and self.window_size is None and absolute_offset == 0:
             return F.scaled_dot_product_attention(
                 query, key, value, dropout_p=0.0, is_causal=True,
                 enable_gqa=enable_gqa,
             )
-        if self.window_size is None and seq_len == 1:
+        if key_padding_mask is None and self.window_size is None and seq_len == 1:
             return F.scaled_dot_product_attention(
                 query, key, value, dropout_p=0.0, is_causal=False,
                 enable_gqa=enable_gqa,
@@ -233,6 +237,17 @@ class SelfAttention(nn.Module):
         allowed = positions.view(1, -1) <= query_pos
         if self.window_size is not None:
             allowed = allowed & (positions.view(1, -1) >= query_pos - self.window_size + 1)
+        if key_padding_mask is not None:
+            allowed = allowed.view(1, 1, seq_len, total_len) & key_padding_mask
+            return F.scaled_dot_product_attention(
+                query,
+                key,
+                value,
+                attn_mask=allowed,
+                dropout_p=0.0,
+                is_causal=False,
+                enable_gqa=enable_gqa,
+            )
         return F.scaled_dot_product_attention(
             query,
             key,
