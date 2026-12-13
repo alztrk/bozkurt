@@ -2,6 +2,7 @@
 
 from bozkurt.dataset.audit import audit_datasets
 from bozkurt.dataset.batcher import TokenBatcher
+from bozkurt.dataset.subset import CATEGORY_SHARES, SIZE_FRACTIONS, build_subset
 from bozkurt.dataset.btid import (
     HEADER_SIZE,
     TokenShard,
@@ -15,6 +16,9 @@ from bozkurt.dataset.vocab import BOS_ID, EOS_ID, PAD_ID, UNK_ID, Vocab, fnv1a64
 
 __all__ = [
     "BOS_ID",
+    "CATEGORY_SHARES",
+    "SIZE_FRACTIONS",
+    "build_subset",
     "EOS_ID",
     "HEADER_SIZE",
     "PAD_ID",
