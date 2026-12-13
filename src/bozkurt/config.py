@@ -65,7 +65,7 @@ class ModelConfig:
     latent_rope_dim: int = 32
     ternary_weights: bool = False
     window_backend: Literal["mask", "flex"] = "mask"
-    quant_scheme: Literal["ternary", "dual5", "asym"] = "ternary"
+    quant_scheme: Literal["ternary", "dual5", "asym", "asym2"] = "ternary"
     quant_ratio: float = 0.3
 
     def __post_init__(self) -> None:
@@ -123,8 +123,8 @@ class ModelConfig:
             raise ValueError("latent_rope_dim baslik boyutunu asamamali")
         if self.window_backend not in ("mask", "flex"):
             raise ValueError("window_backend 'mask' ya da 'flex' olmali")
-        if self.quant_scheme not in ("ternary", "dual5", "asym"):
-            raise ValueError("quant_scheme 'ternary', 'dual5' ya da 'asym' olmali")
+        if self.quant_scheme not in ("ternary", "dual5", "asym", "asym2"):
+            raise ValueError("quant_scheme 'ternary', 'dual5', 'asym' ya da 'asym2' olmali")
         if not 0.0 < self.quant_ratio < 1.0:
             raise ValueError("quant_ratio (0,1) araliginda olmali")
 
@@ -265,7 +265,7 @@ def get_hlt_config(
     name: str,
     *,
     ternary: bool = False,
-    quant_scheme: Literal["ternary", "dual5", "asym"] = "ternary",
+    quant_scheme: Literal["ternary", "dual5", "asym", "asym2"] = "ternary",
     quant_ratio: float = 0.3,
     window_backend: Literal["mask", "flex"] = "flex",
     global_layer_interval: int = 3,
