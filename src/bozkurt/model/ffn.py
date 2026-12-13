@@ -13,9 +13,10 @@ class SwiGLU(nn.Module):
         super().__init__()
         ternary = config.ternary_weights
         scheme, ratio = config.quant_scheme, config.quant_ratio
-        self.gate_proj = make_linear(ternary, config.d_model, config.ffn_dim, scheme, ratio)
-        self.up_proj = make_linear(ternary, config.d_model, config.ffn_dim, scheme, ratio)
-        self.down_proj = make_linear(ternary, config.ffn_dim, config.d_model, scheme, ratio)
+        extra = dict(penalty=config.quant_penalty, debias=config.quant_debias)
+        self.gate_proj = make_linear(ternary, config.d_model, config.ffn_dim, scheme, ratio, **extra)
+        self.up_proj = make_linear(ternary, config.d_model, config.ffn_dim, scheme, ratio, **extra)
+        self.down_proj = make_linear(ternary, config.ffn_dim, config.d_model, scheme, ratio, **extra)
 
     def forward(self, x: Tensor) -> Tensor:
         return self.down_proj(F.silu(self.gate_proj(x)) * self.up_proj(x))
