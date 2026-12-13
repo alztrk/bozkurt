@@ -138,6 +138,25 @@ class TransformerTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             small_model().forward_with_mtp(torch.randint(0, 300, (1, 4)))
 
+    def test_embedding_sqrt_d_scale_applied(self) -> None:
+        config = ModelConfig(
+            d_model=32, n_layers=1, n_heads=4, ffn_dim=64,
+            vocab_size=300, max_seq_len=16, scale_embedding_by_sqrt_d=True,
+        )
+        model = CausalTransformer(config).eval()
+        captured = {}
+
+        def hook(module, args):
+            captured["input"] = args[0].detach().clone()
+
+        handle = model.blocks[0].register_forward_pre_hook(hook)
+        ids = torch.randint(0, 300, (1, 4))
+        with torch.no_grad():
+            model(ids)
+        handle.remove()
+        expected = model.token_embedding(ids) * (32**0.5)
+        self.assertTrue(torch.allclose(captured["input"], expected, atol=1e-6))
+
     def test_default_config_is_50m(self) -> None:
         with torch.device("meta"):
             model = CausalTransformer()

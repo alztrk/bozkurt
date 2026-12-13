@@ -60,6 +60,45 @@ class CausalTransformer(nn.Module):
     def parameter_count(self) -> int:
         return sum(parameter.numel() for parameter in self.parameters())
 
+    def _run_trunk(
+        self,
+        input_ids: Tensor,
+        past_key_values: Cache | None,
+        past_len: int,
+        use_cache: bool,
+        static_cache: StaticKVCache | None,
+        key_padding_mask: Tensor | None = None,
+    ) -> tuple[Tensor, list[KeyValue]]:
+        hidden = self.token_embedding(input_ids)
+        if torch.is_autocast_enabled(input_ids.device.type):
+            hidden = hidden.to(torch.get_autocast_dtype(input_ids.device.type))
+        if self.config.scale_embedding_by_sqrt_d:
+            hidden = hidden * math.sqrt(self.config.d_model)
+
+        presents: list[KeyValue] = []
+        for index, block in enumerate(self.blocks):
+            past = None if past_key_values is None else past_key_values.layers[index]
+            if static_cache is not None:
+                hidden, _ = block(
+                    hidden,
+                    absolute_offset=past_len,
+                    static_layer=static_cache.layers[index],
+                )
+            elif use_cache:
+                hidden, present = block(
+                    hidden, past, absolute_offset=past_len, use_cache=True
+                )
+                presents.append(present)
+            else:
+                hidden = block(
+                    hidden,
+                    past,
+                    absolute_offset=past_len,
+                    use_cache=False,
+                    key_padding_mask=key_padding_mask,
+                )
+        return self.final_norm(hidden), presents
+
     def forward(
         self,
         input_ids: Tensor,
@@ -103,34 +142,10 @@ class CausalTransformer(nn.Module):
                 input_ids.shape[0], 1, 1, seq_len
             )
 
-        hidden = self.token_embedding(input_ids)
-        if torch.is_autocast_enabled(input_ids.device.type):
-            hidden = hidden.to(torch.get_autocast_dtype(input_ids.device.type))
-
-        presents: list[KeyValue] = []
-        for index, block in enumerate(self.blocks):
-            past = None if past_key_values is None else past_key_values.layers[index]
-            if static_cache is not None:
-                hidden, _ = block(
-                    hidden,
-                    absolute_offset=past_len,
-                    static_layer=static_cache.layers[index],
-                )
-            elif use_cache:
-                hidden, present = block(
-                    hidden, past, absolute_offset=past_len, use_cache=True
-                )
-                presents.append(present)
-            else:
-                hidden = block(
-                    hidden,
-                    past,
-                    absolute_offset=past_len,
-                    use_cache=False,
-                    key_padding_mask=key_padding_mask,
-                )
-
-        hidden = self.final_norm(hidden)
+        hidden, presents = self._run_trunk(
+            input_ids, past_key_values, past_len, use_cache, static_cache,
+            key_padding_mask,
+        )
         if logits_to_keep is not None:
             hidden = hidden[:, -logits_to_keep:, :]
         logits = F.linear(hidden, self.token_embedding.weight)
@@ -164,12 +179,7 @@ class CausalTransformer(nn.Module):
         if seq_len > self.config.max_seq_len:
             raise ValueError("sira uzunlugu azami degeri asiyor")
 
-        hidden = self.token_embedding(input_ids)
-        if torch.is_autocast_enabled(input_ids.device.type):
-            hidden = hidden.to(torch.get_autocast_dtype(input_ids.device.type))
-        for block in self.blocks:
-            hidden = block(hidden)
-        hidden = self.final_norm(hidden)
+        hidden, _ = self._run_trunk(input_ids, None, 0, False, None)
         logits = F.linear(hidden, self.token_embedding.weight)
         if self.config.final_logit_softcap is not None:
             cap = self.config.final_logit_softcap
