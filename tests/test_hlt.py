@@ -86,6 +86,43 @@ class TestTernaryLinear(unittest.TestCase):
         self.assertFalse(torch.allclose(layer(x), F.linear(x, layer.weight)))
 
 
+class TestQuantSchemes(unittest.TestCase):
+    def test_asym_lattice_values(self) -> None:
+        from bozkurt.model.ternary import QuantizedLinear
+
+        layer = QuantizedLinear(4, 1, scheme="asym", ratio=0.2)
+        with torch.no_grad():
+            layer.weight.copy_(torch.tensor([[0.10, -0.03, 0.90, -0.50]]))
+        w = layer.weight.detach()
+        alpha = w.abs().mean()
+        q = layer.quantized_weight()[0]
+        ratio = q / alpha
+        self.assertAlmostEqual(float(q[0] / alpha), 0.0, places=5)  # 0.10/alpha<0.5 -> 0
+        self.assertAlmostEqual(float(q[2] / alpha), round(0.90 / float(alpha)), places=5)
+        # negatif taraf: 0.2 katlari
+        neg_ratio = float(ratio[3]) / 0.2
+        self.assertAlmostEqual(neg_ratio, round(neg_ratio), places=4)
+        self.assertLess(float(q[3]), 0.0)
+
+    def test_dual5_levels(self) -> None:
+        from bozkurt.model.ternary import QuantizedLinear
+
+        layer = QuantizedLinear(5, 1, scheme="dual5", ratio=0.3)
+        with torch.no_grad():
+            layer.weight.copy_(torch.tensor([[1.0, 0.28, 0.05, -0.35, -0.9]]))
+        w = layer.weight.detach()
+        alpha = w.abs().mean()
+        levels = (layer.quantized_weight()[0] / alpha).tolist()
+        for v in levels:
+            self.assertTrue(any(abs(v - t) < 1e-5 for t in (-1.0, -0.3, 0.0, 0.3, 1.0)), msg=str(v))
+
+    def test_scheme_validation(self) -> None:
+        with self.assertRaises(ValueError):
+            tiny_hlt(quant_scheme="yok")
+        with self.assertRaises(ValueError):
+            tiny_hlt(quant_ratio=1.5)
+
+
 class TestLatentForward(unittest.TestCase):
     def test_forward_backward_shapes(self) -> None:
         torch.manual_seed(0)

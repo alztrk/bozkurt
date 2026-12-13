@@ -157,17 +157,23 @@ class SelfAttention(nn.Module):
             else None
         )
         ternary = config.ternary_weights
+
+        def lin(in_f: int, out_f: int) -> nn.Module:
+            return make_linear(
+                ternary, in_f, out_f, config.quant_scheme, config.quant_ratio
+            )
+
         if self.latent_mode:
-            self.q_proj = make_linear(ternary, config.d_model, config.n_heads * config.head_dim)
-            self.kv_down = make_linear(ternary, config.d_model, self.latent_dim)
+            self.q_proj = lin(config.d_model, config.n_heads * config.head_dim)
+            self.kv_down = lin(config.d_model, self.latent_dim)
             self.k_rope_proj = (
-                make_linear(ternary, config.d_model, self.n_kv_heads * self.rope_dim)
+                lin(config.d_model, self.n_kv_heads * self.rope_dim)
                 if self.rope_dim > 0
                 else None
             )
             body_dim = self.head_dim - self.rope_dim
             self.k_up = (
-                make_linear(ternary, self.latent_dim, self.n_kv_heads * body_dim)
+                lin(self.latent_dim, self.n_kv_heads * body_dim)
                 if body_dim > 0
                 else None
             )
@@ -176,12 +182,12 @@ class SelfAttention(nn.Module):
             )
         else:
             kv_dim = (config.n_heads + 2 * self.n_kv_heads) * config.head_dim
-            self.qkv_proj = make_linear(ternary, config.d_model, kv_dim)
-        self.out_proj = make_linear(ternary, config.d_model, config.d_model)
+            self.qkv_proj = lin(config.d_model, kv_dim)
+        self.out_proj = lin(config.d_model, config.d_model)
         self.q_norm = RMSNorm(config.head_dim, config.norm_eps) if config.qk_norm else None
         self.k_norm = RMSNorm(config.head_dim, config.norm_eps) if config.qk_norm else None
         self.gate_proj = (
-            make_linear(ternary, config.d_model, config.n_heads)
+            lin(config.d_model, config.n_heads)
             if config.gated_attention
             else None
         )

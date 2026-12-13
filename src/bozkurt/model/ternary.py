@@ -1,27 +1,63 @@
-"""Ternary (1.58-bit) dogrusal katman: satir absmean olcegiyle {-alpha, 0, +alpha}.
+"""Nicemlenmis (1.58-bit ailesi) dogrusal katmanlar: satir absmean olcegiyle.
 
-Ileri geciste agirlik dequantize edilir; geri yayilim STE (straight-through)
-ile gizli fp32 agirliga identity olarak tasinir. Nicemleme agirliktan fp32
-olarak hesaplanir (bf16 autocast tuzagina dusmemek icin; bkz. BitBop raporu).
+Semalar (olcek alpha = satir ortalama mutlak degeri):
+- "ternary": {-alpha, 0, +alpha} (BitNet b1.58)
+- "dual5":  {-1, -r, 0, +r, +1} * alpha (ara olcek r; kullanici onerisi {0.3, 1})
+- "asym":  pozitif taraf alpha katlari (adim alpha, 0..2), negatif taraf
+  (r*alpha) katlari (adim r*alpha, -2..0); r=0.2 ornegi. Asimetrik izgara.
+
+Ileri geciste agirlik dequantize edilir; geri yayilim STE ile gizli fp32
+agirliga identity olarak tasinir. Nicemleme fp32'de hesaplanir (bf16
+autocast tuzagina dusmemek icin; bkz. BitBop raporu).
 """
+
+from typing import Literal
 
 import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
 
+QuantScheme = Literal["ternary", "dual5", "asym"]
 
-class TernaryLinear(nn.Module):
-    def __init__(self, in_features: int, out_features: int) -> None:
+
+def quantize_weight(w: Tensor, scheme: QuantScheme = "ternary", ratio: float = 0.3) -> Tensor:
+    """fp32 agirlik matrisini semaya gore nicemler (satir absmean olcegi)."""
+    alpha = w.abs().mean(dim=1, keepdim=True).clamp(min=1e-8)
+    scaled = w / alpha
+    if scheme == "ternary":
+        return torch.clamp(torch.round(scaled), -1.0, 1.0) * alpha
+    if scheme == "dual5":
+        mag = scaled.abs()
+        q_mag = torch.where(mag < ratio / 2, torch.zeros_like(mag), mag)
+        q_mag = torch.where((mag >= ratio / 2) & (mag < (1.0 + ratio) / 2),
+                            torch.full_like(mag, ratio), q_mag)
+        q_mag = torch.where(mag >= (1.0 + ratio) / 2, torch.ones_like(mag), q_mag)
+        return torch.sign(scaled) * q_mag * alpha
+    if scheme == "asym":
+        q_pos = torch.clamp(torch.round(scaled), 0.0, 2.0) * alpha
+        q_neg = torch.clamp(torch.round(scaled / ratio), -2.0 / ratio, 0.0) * (alpha * ratio)
+        return torch.where(w >= 0, q_pos, q_neg)
+    raise ValueError(f"bilinmeyen quant semasi: {scheme!r}")
+
+
+class QuantizedLinear(nn.Module):
+    def __init__(
+        self,
+        in_features: int,
+        out_features: int,
+        scheme: QuantScheme = "ternary",
+        ratio: float = 0.3,
+    ) -> None:
         super().__init__()
         self.in_features = in_features
         self.out_features = out_features
+        self.scheme = scheme
+        self.ratio = ratio
         self.weight = nn.Parameter(torch.empty(out_features, in_features))
         nn.init.normal_(self.weight, mean=0.0, std=0.02)
 
     def quantized_weight(self) -> Tensor:
-        w = self.weight.detach().float()
-        alpha = w.abs().mean(dim=1, keepdim=True).clamp(min=1e-8)
-        return torch.clamp(torch.round(w / alpha), -1.0, 1.0) * alpha
+        return quantize_weight(self.weight.detach().float(), self.scheme, self.ratio)
 
     def forward(self, x: Tensor) -> Tensor:
         w = self.weight
@@ -29,8 +65,21 @@ class TernaryLinear(nn.Module):
         return F.linear(x, w_ste)
 
 
-def make_linear(ternary: bool, in_features: int, out_features: int) -> nn.Module:
-    """Config bayragina gore TernaryLinear ya da standart (biassiz) Linear."""
+class TernaryLinear(QuantizedLinear):
+    """Geriye uyumluluk: klasik ternary sema."""
+
+    def __init__(self, in_features: int, out_features: int) -> None:
+        super().__init__(in_features, out_features, scheme="ternary")
+
+
+def make_linear(
+    ternary: bool,
+    in_features: int,
+    out_features: int,
+    scheme: QuantScheme = "ternary",
+    ratio: float = 0.3,
+) -> nn.Module:
+    """Config bayragina gore QuantizedLinear ya da standart (biassiz) Linear."""
     if ternary:
-        return TernaryLinear(in_features, out_features)
+        return QuantizedLinear(in_features, out_features, scheme=scheme, ratio=ratio)
     return nn.Linear(in_features, out_features, bias=False)

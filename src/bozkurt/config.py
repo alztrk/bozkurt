@@ -65,6 +65,8 @@ class ModelConfig:
     latent_rope_dim: int = 32
     ternary_weights: bool = False
     window_backend: Literal["mask", "flex"] = "mask"
+    quant_scheme: Literal["ternary", "dual5", "asym"] = "ternary"
+    quant_ratio: float = 0.3
 
     def __post_init__(self) -> None:
         if self.d_model <= 0 or self.n_layers <= 0 or self.n_heads <= 0 or self.ffn_dim <= 0:
@@ -121,6 +123,10 @@ class ModelConfig:
             raise ValueError("latent_rope_dim baslik boyutunu asamamali")
         if self.window_backend not in ("mask", "flex"):
             raise ValueError("window_backend 'mask' ya da 'flex' olmali")
+        if self.quant_scheme not in ("ternary", "dual5", "asym"):
+            raise ValueError("quant_scheme 'ternary', 'dual5' ya da 'asym' olmali")
+        if not 0.0 < self.quant_ratio < 1.0:
+            raise ValueError("quant_ratio (0,1) araliginda olmali")
 
     @property
     def head_dim(self) -> int:
@@ -259,6 +265,8 @@ def get_hlt_config(
     name: str,
     *,
     ternary: bool = False,
+    quant_scheme: Literal["ternary", "dual5", "asym"] = "ternary",
+    quant_ratio: float = 0.3,
     window_backend: Literal["mask", "flex"] = "flex",
     global_layer_interval: int = 3,
     window_size: int = 512,
@@ -280,6 +288,8 @@ def get_hlt_config(
         latent_kv_dim=latent_kv_dim,
         latent_rope_dim=latent_rope_dim,
         ternary_weights=ternary,
+        quant_scheme=quant_scheme,
+        quant_ratio=quant_ratio,
         window_backend=window_backend,
     )
 
