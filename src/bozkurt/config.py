@@ -5,7 +5,11 @@ Olcekleme kurali (tum boyutlarda ayni):
 - Baslik boyutu (head_dim) sabit: 64; baslik sayisi d_model/64 ile buyur.
 - FFN genisligi: 2,75 * d_model (SwiGLU).
 - Giris/cikis gommesi paylasimli (tied); dogrusal katmanlarda yanlilik yok.
-- Boyutlar yalnizca d_model ve katman sayisi ile farklilassir.
+- Boyutlar d_model, katman sayisi ve baglam uzunlugu ile farklilassir.
+  Baglam, parametre sayisiyla orantili buyur (50M'den baslayarak 2048;
+  her iki boyut kademesinde ikiye katlanir, en yuksek 8192).
+  Baglam uzunlugu parametre sayisini etkilemez; yalnizca hesaplama ve
+  egitim bellegini etkiler.
 
 Parametre sayisi, transformer henuz yazilmadan once analitik olarak hesaplanir;
 ileri asamda gercek modelle karsilastirilarak dogrulanacaktir.
@@ -29,7 +33,7 @@ class ModelConfig:
     n_heads: int
     ffn_dim: int
     vocab_size: int = VOCAB_SIZE
-    max_seq_len: int = 1_024
+    max_seq_len: int = 2_048
     rope_base: float = 10_000.0
     norm_eps: float = 1e-5
 
@@ -63,24 +67,27 @@ class ModelConfig:
         return self.n_layers * per_layer + self.vocab_size * self.d_model + self.d_model
 
 
-def _size(d_model: int, n_layers: int) -> ModelConfig:
+def _size(d_model: int, n_layers: int, max_seq_len: int) -> ModelConfig:
     return ModelConfig(
         d_model=d_model,
         n_layers=n_layers,
         n_heads=d_model // HEAD_DIM,
         ffn_dim=_ffn_dim(d_model),
+        max_seq_len=max_seq_len,
     )
 
 
 # Hedef boyuta gore secilmis katman sayilari; parametre sayilari hedeften
 # en fazla yaklasik %1 sapar (bkz. tests/test_config.py).
+# Baglam uzunlugu parametre sayisiyla orantili: 50M/150M -> 2048,
+# 300M/500M -> 4096, 750M/1B -> 8192.
 MODEL_SIZES: dict[str, ModelConfig] = {
-    "50m": _size(d_model=512, n_layers=13),
-    "150m": _size(d_model=768, n_layers=19),
-    "300m": _size(d_model=1024, n_layers=22),
-    "500m": _size(d_model=1280, n_layers=24),
-    "750m": _size(d_model=1536, n_layers=25),
-    "1b": _size(d_model=2048, n_layers=19),
+    "50m": _size(d_model=512, n_layers=13, max_seq_len=2048),
+    "150m": _size(d_model=768, n_layers=19, max_seq_len=2048),
+    "300m": _size(d_model=1024, n_layers=22, max_seq_len=4096),
+    "500m": _size(d_model=1280, n_layers=24, max_seq_len=4096),
+    "750m": _size(d_model=1536, n_layers=25, max_seq_len=8192),
+    "1b": _size(d_model=2048, n_layers=19, max_seq_len=8192),
 }
 
 _NOMINAL: dict[str, int] = {

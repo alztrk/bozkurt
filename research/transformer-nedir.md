@@ -128,20 +128,22 @@ Sonraki token tahmini göreviyle birebir örtüşür, eğitim basittir (tek kay�
   ikisi). Bu yüzden MoE gibi seyrek yöntemler hep FFN'i hedefler
   (bkz. `research/dense-vs-moe.md`).
 
-## 7. Şekillerle bir geçiş (50M örneği, yığın=2, uzunluk=1024)
+## 7. Şekillerle bir geçiş (50M örneği, yığın=2, uzunluk=2048)
+
+Bağlam uzunluğu boyuta göre ölçeklenir (50M için 2048; bkz. `config.py`).
 
 ```
-token kimlikleri        [2, 1024]
-gömme (16.384 × 512)    [2, 1024, 512]      (konum bilgisi RoPE ile dikkatte)
+token kimlikleri        [2, 2048]
+gömme (16.384 × 512)    [2, 2048, 512]      (konum bilgisi RoPE ile dikkatte)
 ┌─ blok ×13:
-│   RMSNorm             [2, 1024, 512]
-│   QKV izdüşümü        [2, 1024, 1536] → başlıklara böl: 8 baş × 64
-│   RoPE + nedensel dik. [2, 8, 1024, 1024] ağırlıklar (hesap anında)
-│   çıkış izdüşümü      [2, 1024, 512]    + artık
-│   RMSNorm             [2, 1024, 512]
-│   SwiGLU (1408)       [2, 1024, 1408]   + artık
-└─ final RMSNorm        [2, 1024, 512]
-paylaşımlı çıkış çarpımı [2, 1024, 16384]  → logitler → kayıp (hedefler kaydırılmış)
+│   RMSNorm             [2, 2048, 512]
+│   QKV izdüşümü        [2, 2048, 1536] → başlıklara böl: 8 baş × 64
+│   RoPE + nedensel dik. [2, 8, 2048, 2048] ağırlıklar (hesap anında)
+│   çıkış izdüşümü      [2, 2048, 512]    + artık
+│   RMSNorm             [2, 2048, 512]
+│   SwiGLU (1408)       [2, 2048, 1408]   + artık
+└─ final RMSNorm        [2, 2048, 512]
+paylaşımlı çıkış çarpımı [2, 2048, 16384]  → logitler → kayıp (hedefler kaydırılmış)
 ```
 
 Bu şekil takibi, kodu yazarken her katmanın testinde kullanılacak referanstır.

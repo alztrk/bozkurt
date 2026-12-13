@@ -165,14 +165,19 @@ yalnızca gizli genişlik ve katman sayısıyla büyüyor. Yapılandırmalar
 `src/bozkurt/config.py` içinde, parametre sayıları analitik hesaplanıp testlerle
 sabitlenmiştir:
 
-| Boyut | Gizli genişlik | Katman | Başlık | FFN | Parametre |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 50M | 512 | 13 | 8 | 1408 | 50.148.864 |
-| 150M | 768 | 19 | 12 | 2112 | 149.894.400 |
-| 300M | 1024 | 22 | 16 | 2816 | 299.414.528 |
-| 500M | 1280 | 24 | 20 | 3520 | 502.723.840 |
-| 750M | 1536 | 25 | 24 | 4224 | 747.778.560 |
-| 1B | 2048 | 19 | 32 | 5632 | 1.009.858.560 |
+| Boyut | Gizli genişlik | Katman | Başlık | FFN | Bağlam | Parametre |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 50M | 512 | 13 | 8 | 1408 | 2048 | 50.148.864 |
+| 150M | 768 | 19 | 12 | 2112 | 2048 | 149.894.400 |
+| 300M | 1024 | 22 | 16 | 2816 | 4096 | 299.414.528 |
+| 500M | 1280 | 24 | 20 | 3520 | 4096 | 502.723.840 |
+| 750M | 1536 | 25 | 24 | 4224 | 8192 | 747.778.560 |
+| 1B | 2048 | 19 | 32 | 5632 | 8192 | 1.009.858.560 |
+
+Bağlam uzunluğu parametre sayısına orantılı büyür: 50M'den başlayarak 2048,
+iki boyda bir ikiye katlanarak en yüksek 8192. Bu, parametre sayısını
+değiştirmez; yalnızca dikkat hesabını ve eğitim belleğini etkiler. Uzun
+bağlamın bedeli, gövde büyüdükçe karşılanabilir hâle gelir.
 
 Küçük boyutlarla yerelde, büyük boyutlarla bulut GPU'sunda çalışılacak; 1B'nin
 yerel 12 GB kartta eğitimi gerçekçi değildir, yapılandırma şimdilik tanımlı.
