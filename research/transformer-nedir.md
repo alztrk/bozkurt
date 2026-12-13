@@ -159,7 +159,7 @@ Mimari sürümler hâlinde, her sürüm bir öncekini bozmadan ve testlerle yaz�
 | **v0.3** | Eğitim uyumu: SDPA/flash arka ucu seçimi, derleme ile uyumluluk, RoPE ölçekleme seçeneği (örn. YaRN) | Küçük adım sayısı eğitim smoke testi; backend'ler arası yakın sonuç |
 | **v0.4** | GQA seçeneği (KV başlığı sayısı config'e) — büyük boyutlarda üretim belleği için; ~%90 azaltma hedefinin bileşimi burada ölçülür | Parametre sayımının GQA formülüyle güncellenmesi ve testi; KV/token tablosu |
 | **v0.5** | Bağlam uzatma aşamaları: YaRN/NTK ölçekleme + kademeli ince ayar (örn. 2048 → 8192 → 32k → 128k), uzun dokümanlı devam eğitimi | Her kademede perplexity + uzun bağlam geri çağırma (iğne) testi; claim edilen değil ölçülen bağlam |
-| **v1.0** | MoE deney kolu (yalnızca 750M/1B): ince taneli uzmanlar + paylaşılan uzman; dense ana hat korunur | Eşit toplam parametre / eşit hesap karşılaştırması, router izleme metrikleri |
+| **v1.0** | Çıkarım hızlandırma kolu: MTP başlıkları ve DFlash tarzı blok difüzyon taslağı (ayrı araştırma dosyası); MoE kolu iptal edildi, tüm boyutlar dense | Kabul uzunluğu ve duvar saati hızlanması; kayıpsız doğrulama ile birebir aynı çıktı |
 
 Versiyonlar arası geçişte `config.py`'deki boyut tanımlarının parametre sayıları
 hiçbir zaman sessizce değişmeyecek; değişirse testler bunu yakalar.
@@ -180,9 +180,8 @@ projede üç yerde yaşar:
 3. **Değerlendirmede:** Kayıp ve şaşkınlık dil başına ayrı izlenir. Tek karışık
    metrik, bir dildeki bozulmayı gizler.
 
-İleride MoE kolu açılırsa "uzmanlar dillere göre ayrışıyor mu?" gözlemi bu
-etiketli yapı sayesinde sorulabilir; bu bir hipotezdir, başlangıç varsayımı
-değildir.
+MoE kolu iptal edildiği için uzmanlaşma sorusu bu projede sorulmayacak; dil
+etiketleri yine de değerlendirme ve veri dengesi için gereklidir.
 
 ## 10. Kaynaklar
 
