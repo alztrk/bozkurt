@@ -204,6 +204,8 @@ class CausalTransformer(nn.Module):
         eos_token_id: int = 257,
         repetition_penalty: float = 1.0,
         pad_token_id: int | None = 258,
+        num_beams: int = 1,
+        beam_length_penalty: float = 0.0,
     ) -> Tensor:
         if max_new_tokens < 0:
             raise ValueError("max_new_tokens negatif olamaz")
@@ -213,6 +215,14 @@ class CausalTransformer(nn.Module):
             raise ValueError("top_k, sozluk boyutu icinde olmali")
         if repetition_penalty <= 0:
             raise ValueError("repetition_penalty pozitif olmali")
+        if num_beams < 1:
+            raise ValueError("num_beams en az 1 olmali")
+        if num_beams > 1 and temperature != 0.0:
+            raise ValueError("beam search yalnizca greedy (sicaklik=0) ile kullanilir")
+        if num_beams > 1 and top_k is not None:
+            raise ValueError("top_k, beam search ile birlikte kullanilamaz")
+        if beam_length_penalty < 0:
+            raise ValueError("beam_length_penalty negatif olamaz")
         if input_ids.ndim != 2 or input_ids.shape[1] == 0:
             raise ValueError("input_ids bos olmayan [batch, sequence] olmali")
         if input_ids.shape[1] > self.config.max_seq_len:
@@ -241,6 +251,8 @@ class CausalTransformer(nn.Module):
                         eos_token_id=eos_token_id,
                         repetition_penalty=repetition_penalty,
                         pad_token_id=None,
+                        num_beams=num_beams,
+                        beam_length_penalty=beam_length_penalty,
                     )
                     for row in trimmed_rows
                 ]
@@ -254,6 +266,17 @@ class CausalTransformer(nn.Module):
                 for index, out in enumerate(outputs):
                     assembled[index, : out.shape[1]] = out[0]
                 return assembled
+
+        if num_beams > 1:
+            return self._beam_search(
+                input_ids,
+                max_new_tokens,
+                num_beams=num_beams,
+                eos_token_id=eos_token_id,
+                repetition_penalty=repetition_penalty,
+                length_penalty_alpha=beam_length_penalty,
+                pad_token_id=pad_token_id if pad_token_id is not None else eos_token_id,
+            )
 
         was_training = self.training
         self.eval()
@@ -300,6 +323,140 @@ class CausalTransformer(nn.Module):
                 )
                 next_logits = logits[:, -1, :].float()
             return generated
+        finally:
+            self.train(was_training)
+
+    @torch.inference_mode()
+    def _beam_search(
+        self,
+        input_ids: Tensor,
+        max_new_tokens: int,
+        num_beams: int,
+        eos_token_id: int,
+        repetition_penalty: float,
+        length_penalty_alpha: float,
+        pad_token_id: int,
+    ) -> Tensor:
+        """Beam search: her satirda K hipotez kumülatif log-olasilikla yasar.
+
+        EOS ureten en iyi hipotez 'bitmis' listesine girer; canli isinlar
+        EOS haric tokenlarla surer. Final secim uzunluk cezasina gore yapilir
+        (alpha=0: ham kumülatif puan).
+        """
+        was_training = self.training
+        self.eval()
+        try:
+            batch, prompt_len = input_ids.shape
+            remaining = min(
+                max_new_tokens, self.config.max_seq_len - prompt_len
+            )
+            if remaining == 0:
+                return input_ids
+            vocab = self.config.vocab_size
+            if torch.is_autocast_enabled(input_ids.device.type):
+                cache_dtype = torch.get_autocast_dtype(input_ids.device.type)
+            else:
+                cache_dtype = next(self.parameters()).dtype
+            cache = StaticKVCache.allocate(
+                layer_count=self.config.n_layers,
+                batch=batch * num_beams,
+                n_kv_heads=self.config.effective_n_kv_heads,
+                capacity=prompt_len + remaining,
+                head_dim=self.config.head_dim,
+                device=input_ids.device,
+                dtype=cache_dtype,
+            )
+            seqs = input_ids.repeat_interleave(num_beams, dim=0)
+            logits, cache = self.forward(
+                seqs, static_cache=cache, logits_to_keep=1
+            )
+            next_logits = logits[:, -1, :].float()
+            scores = torch.full(
+                (batch, num_beams), float("-inf"),
+                device=input_ids.device, dtype=torch.float32,
+            )
+            scores[:, 0] = 0.0
+            finished: list[list[tuple[float, list[int]]]] = [
+                [] for _ in range(batch)
+            ]
+
+            for step in range(remaining):
+                if repetition_penalty != 1.0:
+                    next_logits = self._apply_repetition_penalty(
+                        next_logits, seqs, repetition_penalty
+                    )
+                logp = torch.log_softmax(next_logits, dim=-1).view(
+                    batch, num_beams, vocab
+                )
+                candidates = scores.unsqueeze(-1) + logp
+
+                eos_scores = candidates[:, :, eos_token_id]
+                best_eos_score, best_eos_beam = eos_scores.max(dim=1)
+                for row in range(batch):
+                    if torch.isfinite(best_eos_score[row]):
+                        parent = row * num_beams + int(best_eos_beam[row])
+                        finished[row].append(
+                            (
+                                float(best_eos_score[row]),
+                                seqs[parent].tolist() + [eos_token_id],
+                            )
+                        )
+
+                live = candidates.clone()
+                live[:, :, eos_token_id] = float("-inf")
+                flat_values, flat_indices = torch.topk(
+                    live.view(batch, num_beams * vocab), num_beams, dim=-1
+                )
+                parent_beam = flat_indices // vocab
+                next_tokens = flat_indices % vocab
+                parent_global = (
+                    torch.arange(batch, device=input_ids.device).view(-1, 1)
+                    * num_beams
+                    + parent_beam
+                ).reshape(-1)
+
+                seqs = seqs[parent_global]
+                for layer in cache.layers:
+                    layer.key_buffer = layer.key_buffer[parent_global]
+                    layer.value_buffer = layer.value_buffer[parent_global]
+                scores = flat_values
+                seqs = torch.cat((seqs, next_tokens.reshape(-1, 1)), dim=1)
+
+                if all(len(rows) >= num_beams for rows in finished):
+                    break
+                if step == remaining - 1:
+                    break
+                logits, cache = self.forward(
+                    seqs[:, -1:], static_cache=cache, logits_to_keep=1
+                )
+                next_logits = logits[:, -1, :].float()
+
+            def final_key(item: tuple[float, list[int]]) -> float:
+                score, tokens = item
+                generated_len = max(1, len(tokens) - prompt_len)
+                if length_penalty_alpha > 0:
+                    return score / (generated_len**length_penalty_alpha)
+                return score
+
+            outputs: list[list[int]] = []
+            for row in range(batch):
+                pool = list(finished[row])
+                for beam in range(num_beams):
+                    pool.append(
+                        (float(scores[row, beam]), seqs[row * num_beams + beam].tolist())
+                    )
+                pool.sort(key=final_key, reverse=True)
+                outputs.append(pool[0][1])
+            width = max(len(row) for row in outputs)
+            assembled = torch.full(
+                (batch, width), pad_token_id,
+                dtype=input_ids.dtype, device=input_ids.device,
+            )
+            for index, row in enumerate(outputs):
+                assembled[index, : len(row)] = torch.tensor(
+                    row, dtype=input_ids.dtype, device=input_ids.device
+                )
+            return assembled
         finally:
             self.train(was_training)
 

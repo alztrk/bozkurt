@@ -361,6 +361,40 @@ class CacheAndGenerateTests(unittest.TestCase):
         self.assertEqual(first.shape, (1, 8))
 
 
+class BeamSearchTests(unittest.TestCase):
+    def setUp(self) -> None:
+        torch.manual_seed(0)
+        self.model = small_model().eval()
+
+    def test_beam_shape_prefix_and_determinism(self) -> None:
+        prompt = torch.randint(0, 300, (2, 4))
+        first = self.model.generate(prompt, max_new_tokens=5, num_beams=3)
+        second = self.model.generate(prompt, max_new_tokens=5, num_beams=3)
+        self.assertTrue(torch.equal(first, second))
+        self.assertTrue(torch.equal(first[:, :4], prompt))
+        self.assertGreaterEqual(first.shape[1], 5)
+        self.assertLessEqual(first.shape[1], 9)
+
+    def test_beam_invalid_combinations_rejected(self) -> None:
+        prompt = torch.randint(0, 300, (1, 3))
+        with self.assertRaises(ValueError):
+            self.model.generate(prompt, 2, num_beams=0)
+        with self.assertRaises(ValueError):
+            self.model.generate(prompt, 2, num_beams=2, temperature=0.7)
+        with self.assertRaises(ValueError):
+            self.model.generate(prompt, 2, num_beams=2, top_k=5)
+
+    def test_beam_stops_at_eos_with_best_finished(self) -> None:
+        prompt = torch.randint(0, 300, (1, 3))
+        with torch.no_grad():
+            first_token = int(self.model(prompt)[0, -1].argmax())
+        out = self.model.generate(
+            prompt, max_new_tokens=10, num_beams=2, eos_token_id=first_token
+        )
+        self.assertEqual(out.shape, (1, 4))
+        self.assertEqual(int(out[0, -1]), first_token)
+
+
 class SpeculativeTests(unittest.TestCase):
     def setUp(self) -> None:
         torch.manual_seed(0)
