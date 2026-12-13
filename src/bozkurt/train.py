@@ -18,6 +18,7 @@ from torch.nn import functional as F
 
 from bozkurt.config import (
     MODEL_SIZES,
+    QUANT_SCHEMES,
     ModelConfig,
     get_hybrid_fp_config,
     get_hlt_config,
@@ -468,7 +469,10 @@ def main() -> None:
     parser.add_argument("--hlt", action="store_true", help="Hibrit Latent-Ternary preset'i uygula")
     parser.add_argument("--hybrid-fp", action="store_true", help="Hybrid FP preseti: lokal GQA4+pencere, global MHA8")
     parser.add_argument("--ternary", action="store_true", help="Ternary agirliklar (HLT ile ya da tek basina)")
-    parser.add_argument("--quant-scheme", choices=("ternary", "dual5", "asym", "asym2", "adapt"), default="ternary")
+    parser.add_argument(
+        "--quant-scheme", choices=QUANT_SCHEMES, default="ternary",
+        help="Matris nicemleme modu (--ternary)",
+    )
     parser.add_argument("--quant-ratio", type=float, default=0.3)
     parser.add_argument("--quant-debias", action="store_true")
     parser.add_argument("--optimizer", choices=("adamw", "normuon"), default="adamw")
@@ -482,6 +486,8 @@ def main() -> None:
     parser.add_argument("--resume", type=Path)
     parser.add_argument("--init-from", type=Path)
     args = parser.parse_args()
+    if args.quant_scheme != "ternary" and not args.ternary:
+        parser.error("--quant-scheme parametresi --ternary gerektirir")
     config_override = None
     if args.hlt:
         config_override = get_hlt_config(
