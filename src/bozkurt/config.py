@@ -16,7 +16,7 @@ Parametre sayisi analitik hesaplanir ve gercek modelle testlerde
 birebir dogrulanir.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 VOCAB_SIZE = 16_384
@@ -60,6 +60,11 @@ class ModelConfig:
     original_max_seq_len: int | None = None
     yarn_beta_fast: float = 32.0
     yarn_beta_slow: float = 1.0
+    # --- HLT (Hibrit Latent-Ternary) alanlari; varsayilanlar kapali ---
+    latent_kv_dim: int | None = None
+    latent_rope_dim: int = 32
+    ternary_weights: bool = False
+    window_backend: Literal["mask", "flex"] = "mask"
 
     def __post_init__(self) -> None:
         if self.d_model <= 0 or self.n_layers <= 0 or self.n_heads <= 0 or self.ffn_dim <= 0:
@@ -108,6 +113,14 @@ class ModelConfig:
                 raise ValueError("original_max_seq_len, max_seq_len'den kucuk olmali")
             if not (self.yarn_beta_fast > self.yarn_beta_slow > 0):
                 raise ValueError("yarn_beta_fast > yarn_beta_slow > 0 olmali")
+        if self.latent_kv_dim is not None and self.latent_kv_dim < 1:
+            raise ValueError("latent_kv_dim pozitif olmali")
+        if self.latent_rope_dim < 2 or self.latent_rope_dim % 2 != 0:
+            raise ValueError("latent_rope_dim en az 2 ve cift olmali")
+        if self.latent_kv_dim is not None and self.latent_rope_dim > self.head_dim:
+            raise ValueError("latent_rope_dim baslik boyutunu asamamali")
+        if self.window_backend not in ("mask", "flex"):
+            raise ValueError("window_backend 'mask' ya da 'flex' olmali")
 
     @property
     def head_dim(self) -> int:
@@ -169,15 +182,33 @@ class ModelConfig:
         + SwiGLU 3*d*ffn_dim + iki RMSNorm (2*d). Ayrica gomme enerji
         vocab*d ve son norm d. n_kv_heads=None iken MHA davranisi korunur.
         """
-        qkv = (self.n_heads + 2 * self.effective_n_kv_heads) * self.head_dim * self.d_model
-        per_layer = qkv + self.d_model**2 + 3 * self.d_model * self.ffn_dim + 2 * self.d_model
+        extras = 2 * self.d_model  # iki RMSNorm
         if self.qk_norm:
-            per_layer += 2 * self.head_dim  # Q ve K icin baslik-basi RMSNorm agirliklari
+            extras += 2 * self.head_dim  # Q ve K icin baslik-basi RMSNorm agirliklari
         if self.sandwich_norm:
-            per_layer += 2 * self.d_model  # alt katman sonrasi iki ek norm
+            extras += 2 * self.d_model  # alt katman sonrasi iki ek norm
         if self.gated_attention:
-            per_layer += self.d_model * self.n_heads  # baslik kapisi izdusumu
-        total = self.n_layers * per_layer + self.vocab_size * self.d_model + self.d_model
+            extras += self.d_model * self.n_heads  # baslik kapisi izdusumu
+        qkv = (self.n_heads + 2 * self.effective_n_kv_heads) * self.head_dim * self.d_model
+        per_layer = qkv + self.d_model**2 + 3 * self.d_model * self.ffn_dim + extras
+        if self.latent_kv_dim is None:
+            layers_total = self.n_layers * per_layer
+        else:
+            # Global katmanlar latent KV yolunu kullanir: Q + kv_down + k_rope
+            # + k_up + v_up + cikis. Pencere katmanlari normal yolda kalir.
+            n_kv = self.effective_n_kv_heads
+            latent_attn = (
+                self.d_model**2  # Q
+                + self.d_model * self.latent_kv_dim  # kv_down
+                + self.d_model * n_kv * self.latent_rope_dim  # k_rope proj
+                + self.latent_kv_dim * n_kv * (self.head_dim - self.latent_rope_dim)  # k_up
+                + self.latent_kv_dim * n_kv * self.head_dim  # v_up
+                + self.d_model**2  # cikis
+            )
+            per_latent_layer = latent_attn + 3 * self.d_model * self.ffn_dim + extras
+            n_global = sum(1 for i in range(self.n_layers) if self.is_global_layer(i))
+            layers_total = (self.n_layers - n_global) * per_layer + n_global * per_latent_layer
+        total = layers_total + self.vocab_size * self.d_model + self.d_model
         total += self.mtp_depth * (self.d_model**2 + self.d_model)  # MTP basliklari
         return total
 
@@ -222,6 +253,35 @@ def get_model_config(name: str) -> ModelConfig:
         available = ", ".join(MODEL_SIZES)
         raise ValueError(f"bilinmeyen model boyutu: {name!r} (secenekler: {available})")
     return MODEL_SIZES[key]
+
+
+def get_hlt_config(
+    name: str,
+    *,
+    ternary: bool = False,
+    window_backend: Literal["mask", "flex"] = "flex",
+    global_layer_interval: int = 3,
+    window_size: int = 512,
+    latent_kv_dim: int = 128,
+    latent_rope_dim: int = 32,
+    n_kv_heads: int = 2,
+) -> ModelConfig:
+    """Hibrit Latent-Ternary (HLT) preset'i (bkz. research/perfect-structure.md).
+
+    Pencere katmanlari GQA + sliding window, global katmanlar latent KV.
+    global_layer_interval=3 ile 13 katmanda 9 pencere + 4 global katman olur.
+    """
+    base = get_model_config(name)
+    return replace(
+        base,
+        n_kv_heads=n_kv_heads,
+        attention_window_size=window_size,
+        global_layer_interval=global_layer_interval,
+        latent_kv_dim=latent_kv_dim,
+        latent_rope_dim=latent_rope_dim,
+        ternary_weights=ternary,
+        window_backend=window_backend,
+    )
 
 
 def nominal_parameter_count(name: str) -> int:

@@ -10,12 +10,13 @@ from torch.nn import functional as F
 
 from bozkurt.config import ModelConfig
 from bozkurt.model.norm import RMSNorm
+from bozkurt.model.ternary import make_linear
 
 
 class MTPHead(nn.Module):
     def __init__(self, config: ModelConfig) -> None:
         super().__init__()
-        self.projection = nn.Linear(config.d_model, config.d_model, bias=False)
+        self.projection = make_linear(config.ternary_weights, config.d_model, config.d_model)
         self.norm = RMSNorm(config.d_model, config.norm_eps)
 
     def forward(self, hidden: Tensor, embedding_weight: Tensor) -> Tensor:

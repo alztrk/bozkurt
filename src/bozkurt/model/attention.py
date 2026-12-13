@@ -17,6 +17,15 @@ from torch.nn import functional as F
 from bozkurt.config import ModelConfig
 from bozkurt.model.norm import RMSNorm
 from bozkurt.model.rope import RotaryEmbedding, apply_rotary_embedding
+from bozkurt.model.ternary import make_linear
+
+
+def _window_mask_mod(window_size: int):
+    """FlexAttention pencere maskesi: kv <= q ve q - kv < pencere."""
+    def mask_mod(_b, _h, q_idx, kv_idx):
+        return (kv_idx <= q_idx) & (q_idx - kv_idx < window_size)
+
+    return mask_mod
 
 KeyValue = tuple[Tensor, Tensor]
 
@@ -124,7 +133,17 @@ class SelfAttention(nn.Module):
         self.n_kv_heads = config.effective_n_kv_heads
         self.head_dim = config.head_dim
         self.window_size = config.layer_window_size(layer_index)
-        self.rope_dim = config.layer_rope_dim(layer_index)
+        # Latent KV yalniz global katmanlarda (pencere katmanlari normal yolda).
+        self.latent_mode = (
+            config.latent_kv_dim is not None and config.is_global_layer(layer_index)
+        )
+        self.latent_dim = config.latent_kv_dim or 0
+        layer_rope_dim = config.layer_rope_dim(layer_index)
+        if self.latent_mode:
+            # Decoupled RoPE: NoPE katmani degilse latent_rope_dim kullanilir.
+            self.rope_dim = config.latent_rope_dim if layer_rope_dim > 0 else 0
+        else:
+            self.rope_dim = layer_rope_dim
         self.rotary = (
             RotaryEmbedding(
                 self.rope_dim,
@@ -137,16 +156,37 @@ class SelfAttention(nn.Module):
             if self.rope_dim > 0
             else None
         )
-        kv_dim = (config.n_heads + 2 * self.n_kv_heads) * config.head_dim
-        self.qkv_proj = nn.Linear(config.d_model, kv_dim, bias=False)
-        self.out_proj = nn.Linear(config.d_model, config.d_model, bias=False)
+        ternary = config.ternary_weights
+        if self.latent_mode:
+            self.q_proj = make_linear(ternary, config.d_model, config.n_heads * config.head_dim)
+            self.kv_down = make_linear(ternary, config.d_model, self.latent_dim)
+            self.k_rope_proj = (
+                make_linear(ternary, config.d_model, self.n_kv_heads * self.rope_dim)
+                if self.rope_dim > 0
+                else None
+            )
+            body_dim = self.head_dim - self.rope_dim
+            self.k_up = (
+                make_linear(ternary, self.latent_dim, self.n_kv_heads * body_dim)
+                if body_dim > 0
+                else None
+            )
+            self.v_up = make_linear(
+                ternary, self.latent_dim, self.n_kv_heads * config.head_dim
+            )
+        else:
+            kv_dim = (config.n_heads + 2 * self.n_kv_heads) * config.head_dim
+            self.qkv_proj = make_linear(ternary, config.d_model, kv_dim)
+        self.out_proj = make_linear(ternary, config.d_model, config.d_model)
         self.q_norm = RMSNorm(config.head_dim, config.norm_eps) if config.qk_norm else None
         self.k_norm = RMSNorm(config.head_dim, config.norm_eps) if config.qk_norm else None
         self.gate_proj = (
-            nn.Linear(config.d_model, config.n_heads, bias=False)
+            make_linear(ternary, config.d_model, config.n_heads)
             if config.gated_attention
             else None
         )
+        self.window_backend = config.window_backend
+        self._flex_masks: dict[tuple[int, int, torch.device], object] = {}
 
     def forward(
         self,
@@ -157,6 +197,11 @@ class SelfAttention(nn.Module):
         static_layer: StaticKVLayer | None = None,
         key_padding_mask: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, KeyValue | None]:
+        if self.latent_mode:
+            return self._forward_latent(
+                x, past_key_value, absolute_offset, use_cache, static_layer,
+                key_padding_mask,
+            )
         batch, seq_len, _ = x.shape
         qkv = self.qkv_proj(x).view(
             batch, seq_len, self.n_heads + 2 * self.n_kv_heads, self.head_dim
@@ -225,6 +270,92 @@ class SelfAttention(nn.Module):
             return output, present
         return output
 
+    def _forward_latent(
+        self,
+        x: Tensor,
+        past_key_value: KeyValue | None = None,
+        absolute_offset: int = 0,
+        use_cache: bool = False,
+        static_layer: StaticKVLayer | None = None,
+        key_padding_mask: Tensor | None = None,
+    ) -> Tensor | tuple[Tensor, KeyValue | None]:
+        """Latent KV yolu: cache (c_KV, k_rope) ciftini saklar.
+
+        Dinamik cache kaydi: c [B,1,T,latent], k_rope [B,n_kv,T,rope_dim].
+        Statik cache desteklenmez (tampon bicimi K/V varsayar).
+        """
+        if static_layer is not None:
+            raise RuntimeError(
+                "latent KV statik cache desteklemiyor; dinamik cache kullanin"
+            )
+        batch, seq_len, _ = x.shape
+        query = self.q_proj(x).view(batch, seq_len, self.n_heads, self.head_dim).transpose(1, 2)
+        if self.q_norm is not None:
+            query = self.q_norm(query)
+        latent = self.kv_down(x).unsqueeze(1)  # [B,1,T,latent]
+        if self.rope_dim > 0:
+            k_rope = (
+                self.k_rope_proj(x)
+                .view(batch, seq_len, self.n_kv_heads, self.rope_dim)
+                .transpose(1, 2)
+            )
+        else:
+            k_rope = x.new_empty(batch, self.n_kv_heads, seq_len, 0)
+        if self.rotary is not None:
+            cosine, sine = self.rotary.cos_sin(
+                seq_len, x.device, x.dtype, position_offset=absolute_offset
+            )
+            query = torch.cat(
+                (
+                    apply_rotary_embedding(query[..., : self.rope_dim], cosine, sine),
+                    query[..., self.rope_dim :],
+                ),
+                dim=-1,
+            )
+            k_rope = apply_rotary_embedding(k_rope, cosine, sine)
+
+        stored_past_len = 0
+        if past_key_value is not None:
+            past_latent, past_k_rope = past_key_value
+            stored_past_len = int(past_latent.shape[2])
+            if absolute_offset < stored_past_len:
+                raise ValueError(
+                    "absolute_offset, saklanan gecmis uzunlugundan kucuk olamaz"
+                )
+            latent = torch.cat((past_latent, latent), dim=2)
+            if self.rope_dim > 0:
+                k_rope = torch.cat((past_k_rope, k_rope), dim=2)
+            else:
+                k_rope = k_rope.new_empty(batch, self.n_kv_heads, latent.shape[2], 0)
+        present = (latent, k_rope) if use_cache else None
+
+        parts: list[Tensor] = []
+        if self.rope_dim > 0:
+            parts.append(k_rope)
+        if self.k_up is not None:
+            body = self.k_up(latent).view(
+                batch, latent.shape[2], self.n_kv_heads, self.head_dim - self.rope_dim
+            ).transpose(1, 2)
+            parts.append(body)
+        key = parts[0] if len(parts) == 1 else torch.cat(parts, dim=-1)
+        if self.k_norm is not None:
+            key = self.k_norm(key)
+        value = self.v_up(latent).view(
+            batch, latent.shape[2], self.n_kv_heads, self.head_dim
+        ).transpose(1, 2)
+
+        attended = self._attend(
+            query, key, value, absolute_offset, stored_past_len, key_padding_mask
+        )
+        if self.gate_proj is not None:
+            gate = torch.sigmoid(self.gate_proj(x)).transpose(1, 2).unsqueeze(-1)
+            attended = attended * gate
+        attended = attended.transpose(1, 2).contiguous().view(batch, seq_len, -1)
+        output = self.out_proj(attended)
+        if use_cache:
+            return output, present
+        return output
+
     def _attend(
         self,
         query: Tensor,
@@ -247,6 +378,56 @@ class SelfAttention(nn.Module):
                 query, key, value, dropout_p=0.0, is_causal=False,
                 enable_gqa=enable_gqa,
             )
+        if (
+            self.window_backend == "flex"
+            and self.window_size is not None
+            and key_padding_mask is None
+            and absolute_offset == 0
+            and stored_past_len == 0
+            and total_len == seq_len
+            and query.is_cuda
+        ):
+            return self._attend_flex(query, key, value, enable_gqa)
+        return self._attend_masked(
+            query, key, value, absolute_offset, stored_past_len, key_padding_mask
+        )
+
+    def _attend_flex(
+        self, query: Tensor, key: Tensor, value: Tensor, enable_gqa: bool
+    ) -> Tensor:
+        """FlexAttention ile blok-pençereli dikkat (kernel bloksal atlama yapar)."""
+        from torch.nn.attention.flex_attention import create_block_mask, flex_attention
+
+        seq_len = query.shape[2]
+        total_len = key.shape[2]
+        cache_key = (seq_len, total_len, query.device)
+        block_mask = self._flex_masks.get(cache_key)
+        if block_mask is None:
+            block_mask = create_block_mask(
+                _window_mask_mod(int(self.window_size)),
+                None,
+                None,
+                seq_len,
+                total_len,
+                device=query.device,
+            )
+            self._flex_masks[cache_key] = block_mask
+        return flex_attention(
+            query, key, value, block_mask=block_mask, enable_gqa=enable_gqa
+        )
+
+    def _attend_masked(
+        self,
+        query: Tensor,
+        key: Tensor,
+        value: Tensor,
+        absolute_offset: int,
+        stored_past_len: int,
+        key_padding_mask: Tensor | None,
+    ) -> Tensor:
+        seq_len = query.shape[2]
+        total_len = key.shape[2]
+        enable_gqa = self.n_kv_heads != self.n_heads
         # Saklanan anahtarlar mutlak konumlarda: en eskisi offset - stored_past_len.
         key_start = absolute_offset - stored_past_len
         positions = key_start + torch.arange(total_len, device=query.device)

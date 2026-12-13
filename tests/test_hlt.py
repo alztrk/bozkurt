@@ -1,0 +1,155 @@
+"""HLT (Hibrit Latent-Ternary) testleri: latent KV, ternary, preset, pencere maskesi."""
+
+import unittest
+
+import torch
+from torch.nn import functional as F
+
+from bozkurt.config import ModelConfig, get_hlt_config
+from bozkurt.model.attention import _window_mask_mod
+from bozkurt.model.ternary import TernaryLinear
+from bozkurt.model.transformer import CausalTransformer
+
+
+def tiny_hlt(**overrides) -> ModelConfig:
+    kwargs = dict(
+        d_model=64,
+        n_layers=4,
+        n_heads=4,
+        ffn_dim=128,
+        max_seq_len=64,
+        rope_fraction=0.5,  # rope_dim = 8 (head_dim 16)
+        n_kv_heads=2,
+        attention_window_size=16,
+        global_layer_interval=2,
+        latent_kv_dim=32,
+        latent_rope_dim=8,
+    )
+    kwargs.update(overrides)
+    return ModelConfig(**kwargs)
+
+
+class TestHLTConfig(unittest.TestCase):
+    def test_preset_fields(self) -> None:
+        cfg = get_hlt_config("50m", ternary=True)
+        self.assertEqual(cfg.n_kv_heads, 2)
+        self.assertEqual(cfg.attention_window_size, 512)
+        self.assertEqual(cfg.global_layer_interval, 3)
+        self.assertEqual(cfg.latent_kv_dim, 128)
+        self.assertEqual(cfg.latent_rope_dim, 32)
+        self.assertTrue(cfg.ternary_weights)
+        self.assertEqual(cfg.window_backend, "flex")
+        # 13 katmanda interval=3: 4 global (latent), 9 pencere
+        globals_ = [i for i in range(cfg.n_layers) if cfg.is_global_layer(i)]
+        self.assertEqual(globals_, [2, 5, 8, 11])
+
+    def test_latent_validation(self) -> None:
+        with self.assertRaises(ValueError):
+            tiny_hlt(latent_rope_dim=3)  # tek sayi
+        with self.assertRaises(ValueError):
+            tiny_hlt(latent_rope_dim=32)  # head_dim 16'yi asiyor
+        with self.assertRaises(ValueError):
+            tiny_hlt(latent_kv_dim=0)
+        with self.assertRaises(ValueError):
+            tiny_hlt(window_backend="yok")
+
+    def test_parameter_count_meta(self) -> None:
+        for cfg in (
+            tiny_hlt(),
+            tiny_hlt(ternary_weights=True),
+            get_hlt_config("50m"),
+            get_hlt_config("50m", ternary=True, window_backend="mask"),
+        ):
+            with torch.device("meta"):
+                model = CausalTransformer(cfg)
+            actual = sum(p.numel() for p in model.parameters())
+            self.assertEqual(cfg.parameter_count, actual, msg=str(cfg))
+
+
+class TestTernaryLinear(unittest.TestCase):
+    def test_ste_gradient_flows(self) -> None:
+        layer = TernaryLinear(4, 3)
+        x = torch.randn(2, 4)
+        loss = layer(x).sum()
+        loss.backward()
+        self.assertIsNotNone(layer.weight.grad)
+        self.assertGreater(float(layer.weight.grad.abs().sum()), 0.0)
+
+    def test_forward_uses_quantized_weights(self) -> None:
+        layer = TernaryLinear(3, 2)
+        with torch.no_grad():
+            layer.weight.copy_(torch.tensor([[0.9, -0.1, 0.05], [0.02, 0.5, -0.4]]))
+        x = torch.tensor([[1.0, 2.0, -1.0]])
+        expected = F.linear(x, layer.quantized_weight())
+        torch.testing.assert_close(layer(x), expected)
+        # nicemlenmemis fp yoldan farkli olmali
+        self.assertFalse(torch.allclose(layer(x), F.linear(x, layer.weight)))
+
+
+class TestLatentForward(unittest.TestCase):
+    def test_forward_backward_shapes(self) -> None:
+        torch.manual_seed(0)
+        model = CausalTransformer(tiny_hlt())
+        ids = torch.randint(0, 64, (2, 20))
+        loss = model(ids).sum()
+        loss.backward()
+        self.assertTrue(torch.isfinite(loss))
+        attn = model.blocks[0].attention  # katman 0: pencere (normal yol)
+        self.assertFalse(attn.latent_mode)
+        attn_g = model.blocks[1].attention  # katman 1: global (latent yol)
+        self.assertTrue(attn_g.latent_mode)
+        for name in ("kv_down", "k_rope_proj", "k_up", "v_up"):
+            proj = getattr(attn_g, name)
+            self.assertIsNotNone(proj.weight.grad, msg=name)
+            self.assertGreater(float(proj.weight.grad.abs().sum()), 0.0, msg=name)
+
+    def test_cache_equivalence(self) -> None:
+        torch.manual_seed(0)
+        model = CausalTransformer(tiny_hlt()).double().eval()
+        ids = torch.randint(0, 64, (1, 12))
+        with torch.no_grad():
+            full = model(ids)
+            cache = None
+            pieces = []
+            for t in range(ids.shape[1]):
+                out, cache = model(ids[:, t : t + 1], past_key_values=cache, use_cache=True)
+                pieces.append(out)
+            cached = torch.cat(pieces, dim=1)
+        torch.testing.assert_close(full, cached, rtol=1e-9, atol=1e-9)
+
+    def test_generate_matches_greedy_nocache(self) -> None:
+        torch.manual_seed(0)
+        model = CausalTransformer(tiny_hlt()).eval()
+        prompt = torch.randint(0, 64, (1, 5))
+        generated = model.generate(prompt.clone(), max_new_tokens=6)
+        # cachesiz greedy referans
+        seq = prompt.clone()
+        with torch.no_grad():
+            for _ in range(6):
+                nxt = model(seq)[:, -1].argmax(dim=-1, keepdim=True)
+                seq = torch.cat((seq, nxt), dim=1)
+        self.assertTrue(torch.equal(generated, seq))
+
+    def test_ternary_model_forward_backward(self) -> None:
+        torch.manual_seed(0)
+        model = CausalTransformer(tiny_hlt(ternary_weights=True))
+        ids = torch.randint(0, 64, (2, 16))
+        loss = model(ids).mean()
+        loss.backward()
+        self.assertTrue(torch.isfinite(loss))
+
+
+class TestWindowMaskMod(unittest.TestCase):
+    def test_mask_mod_values(self) -> None:
+        fn = _window_mask_mod(4)
+        q = torch.tensor(5)
+        kv_ok = torch.tensor(2)   # q-kv = 3 < 4
+        kv_old = torch.tensor(1)  # q-kv = 4, pencere disi
+        kv_future = torch.tensor(6)
+        self.assertTrue(bool(fn(0, 0, q, kv_ok)))
+        self.assertFalse(bool(fn(0, 0, q, kv_old)))
+        self.assertFalse(bool(fn(0, 0, q, kv_future)))
+
+
+if __name__ == "__main__":
+    unittest.main()

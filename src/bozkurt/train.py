@@ -16,7 +16,7 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
-from bozkurt.config import MODEL_SIZES, ModelConfig, get_model_config
+from bozkurt.config import MODEL_SIZES, ModelConfig, get_hlt_config, get_model_config
 from bozkurt.dataset import TokenBatcher, load_shards, split_train_validation
 from bozkurt.model.transformer import CausalTransformer
 
@@ -374,6 +374,8 @@ def main() -> None:
     parser.add_argument("--precision", choices=("bf16", "fp32"), default="bf16")
     parser.add_argument("--training-window-mode", choices=("stream", "document"), default="stream")
     parser.add_argument("--gradient-checkpointing", action="store_true")
+    parser.add_argument("--hlt", action="store_true", help="Hibrit Latent-Ternary preset'i uygula")
+    parser.add_argument("--ternary", action="store_true", help="Ternary agirliklar (HLT ile ya da tek basina)")
     parser.add_argument("--compile", action="store_true")
     parser.add_argument("--fused-ce", action="store_true", help="Liger fused linear CE (Linux/Colab)")
     parser.add_argument(
@@ -383,9 +385,20 @@ def main() -> None:
     parser.add_argument("--resume", type=Path)
     parser.add_argument("--init-from", type=Path)
     args = parser.parse_args()
+    config_override = None
+    if args.hlt:
+        config_override = get_hlt_config(
+            args.model_size, ternary=args.ternary,
+            window_backend="flex" if args.compile else "mask",
+        )
+    elif args.ternary:
+        config_override = replace(
+            get_model_config(args.model_size), ternary_weights=True
+        )
     settings = TrainSettings(
         data_dir=args.data, output=args.output, steps=args.steps,
-        model_size=args.model_size, sequence_length=args.sequence_length,
+        model_size=args.model_size, model_config_override=config_override,
+        sequence_length=args.sequence_length,
         batch_size=args.batch_size, learning_rate=args.learning_rate,
         warmup_steps=args.warmup_steps,
         gradient_accumulation=args.gradient_accumulation,
