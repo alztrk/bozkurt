@@ -19,7 +19,7 @@ fn main() -> ExitCode {
         }
     } else {
         std::thread::available_parallelism()
-            .map(|n| n.get().min(8))
+            .map(|n| n.get().min(16))
             .unwrap_or(1)
     };
     match run_filter(Path::new(&args[0]), Path::new(&args[1]), workers) {
