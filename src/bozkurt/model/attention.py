@@ -1,13 +1,10 @@
-"""Nedensel oz-dikkat (v0.4: GQA + yerel/global hibrit destegi).
+"""Nedensel oz-dikkat (v0.4: GQA + hibrit; v0.2: KV onbellegi).
 
-Dikkat tipi config'den gelir:
-- n_kv_heads < n_heads ise GQA: KV basliklari gruplarca paylasilir
-  (tarihsel olarak repeat_interleave ile genisletilir; cekirdek duzeyi
-  GQA daha sonra SDPA bayragiyla etkinlestirilebilir).
-- attention_window_size tanimliysa yerel katmanlar yalnizca son pencereye bakar;
-  global katmanlar (global_layer_interval) tam dikkati kullanir.
-- Her katmanin RoPE tabani config.layer_rope_base(index) ile belirlenir
-  (yerel: rope_base, global: global_rope_base varsa o).
+KV onbellegi tasarimi:
+- Saklanan K/V, GQA'da genisletilmemis (n_kv) bicimdedir; baslik cogaltma
+  yalnizca dikkat hesabi sirasinda yapilir. Bellek kazanci buradan gelir.
+- Yeni parca RoPE ile doner, sonra gecmisle birlestirilir (gecmis zaten donmus).
+- use_cache=False ise cikti tek tensor; True ise (cikti, (K, V)) dondurulur.
 """
 
 import torch
@@ -17,6 +14,8 @@ from torch.nn import functional as F
 from bozkurt.config import ModelConfig
 from bozkurt.model.norm import RMSNorm
 from bozkurt.model.rope import RotaryEmbedding, apply_rotary_embedding
+
+KeyValue = tuple[Tensor, Tensor]
 
 
 class SelfAttention(nn.Module):
@@ -35,7 +34,12 @@ class SelfAttention(nn.Module):
         self.q_norm = RMSNorm(config.head_dim, config.norm_eps) if config.qk_norm else None
         self.k_norm = RMSNorm(config.head_dim, config.norm_eps) if config.qk_norm else None
 
-    def forward(self, x: Tensor) -> Tensor:
+    def forward(
+        self,
+        x: Tensor,
+        past_key_value: KeyValue | None = None,
+        use_cache: bool = False,
+    ) -> Tensor | tuple[Tensor, KeyValue]:
         batch, seq_len, _ = x.shape
         qkv = self.qkv_proj(x).view(
             batch, seq_len, self.n_heads + 2 * self.n_kv_heads, self.head_dim
@@ -48,33 +52,51 @@ class SelfAttention(nn.Module):
             query = self.q_norm(query)
             key = self.k_norm(key)
 
-        cosine, sine = self.rotary.cos_sin(seq_len, x.device, x.dtype)
+        past_len = 0 if past_key_value is None else past_key_value[0].shape[2]
+        cosine, sine = self.rotary.cos_sin(
+            seq_len, x.device, x.dtype, position_offset=past_len
+        )
         query = apply_rotary_embedding(query, cosine, sine)
         key = apply_rotary_embedding(key, cosine, sine)
+
+        if past_key_value is not None:
+            key = torch.cat((past_key_value[0], key), dim=2)
+            value = torch.cat((past_key_value[1], value), dim=2)
+        present = (key, value) if use_cache else None
 
         if self.n_kv_heads != self.n_heads:
             repeat = self.n_heads // self.n_kv_heads
             key = key.repeat_interleave(repeat, dim=1)
             value = value.repeat_interleave(repeat, dim=1)
 
-        if self.window_size is None or seq_len <= 1:
-            attended = F.scaled_dot_product_attention(
+        attended = self._attend(query, key, value, past_len)
+        attended = attended.transpose(1, 2).contiguous().view(batch, seq_len, -1)
+        output = self.out_proj(attended)
+        return (output, present) if use_cache else output
+
+    def _attend(
+        self, query: Tensor, key: Tensor, value: Tensor, past_len: int
+    ) -> Tensor:
+        seq_len = query.shape[2]
+        total_len = key.shape[2]
+        if self.window_size is None and past_len == 0:
+            return F.scaled_dot_product_attention(
                 query, key, value, dropout_p=0.0, is_causal=True
             )
-        else:
-            positions = torch.arange(seq_len, device=x.device)
-            query_pos = positions.view(seq_len, 1)
-            key_pos = positions.view(1, seq_len)
-            allowed = (key_pos <= query_pos) & (
-                key_pos >= query_pos - self.window_size + 1
+        if self.window_size is None and seq_len == 1:
+            return F.scaled_dot_product_attention(
+                query, key, value, dropout_p=0.0, is_causal=False
             )
-            attended = F.scaled_dot_product_attention(
-                query,
-                key,
-                value,
-                attn_mask=allowed.view(1, 1, seq_len, seq_len),
-                dropout_p=0.0,
-                is_causal=False,
-            )
-        attended = attended.transpose(1, 2).contiguous().view(batch, seq_len, -1)
-        return self.out_proj(attended)
+        positions = torch.arange(total_len, device=query.device)
+        query_pos = (past_len + torch.arange(seq_len, device=query.device)).view(-1, 1)
+        allowed = positions.view(1, -1) <= query_pos
+        if self.window_size is not None:
+            allowed = allowed & (positions.view(1, -1) >= query_pos - self.window_size + 1)
+        return F.scaled_dot_product_attention(
+            query,
+            key,
+            value,
+            attn_mask=allowed.view(1, 1, seq_len, total_len),
+            dropout_p=0.0,
+            is_causal=False,
+        )
