@@ -74,16 +74,36 @@ paragraflara bölündüğü için kayıt sayısı makale sayısından büyüktü
 
 | Kategori | Kaynak | Kabul edilen kayıt | Boyut | Dil dağılımı |
 | --- | --- | ---: | ---: | --- |
-| matematik | GSM8K-TR (MIT) | 8.693 | 4,5 MB | tr 8.684 |
+| matematik | GSM8K-TR (MIT) | 8.712 | 4,6 MB | tr ağırlıklı |
 | tarih | Wikipedia-TR anahtar-kelimeli | 54.082 | 38,8 MB | tr 53.367 |
 | kültür | Wikipedia-TR anahtar-kelimeli | 45.573 | 31,7 MB | tr 44.842 |
 | genel | Wikipedia-TR + Fine-News TR | 267.288 | 214,9 MB | tr 261.453 |
-| **toplam** | | **375.636** | **289,9 MB** | ~%98 tr |
+| **toplam (ara koşu)** | | **375.636** | **289,9 MB** | ~%98 tr |
 
 Tahmini benzersiz token: ~85M (290 MB / ~3,4 bayt/token) — tokenizer
 verimliliğiyle netleşecek. Faz-1 hedefi (dil başına 500M) için bir sonraki
 ölçek adımı Wikipedia-TR'nin tamamı (~630K makale) + Fine-News TR
 genişletmesidir; kod kategorisi TR'de yok (bkz. §3-3).
+
+**Toplu koşu (2026-12-13, nihai):** Genel + haber havuzları tekilleştirilerek
+bir kez filtrelendi (küresel dedup), kayıtlar anahtar kelimeyle
+tarih > kültür > genel önceliğiyle ayrıldı:
+
+| Kategori | Kayıt | Boyut |
+| --- | ---: | ---: |
+| genel | 889.946 | 712,9 MB |
+| tarih | 477.184 | 622,9 MB |
+| kültür | 195.108 | 199,3 MB |
+| matematik | 8.712 | 4,6 MB |
+| **toplam** | **1.570.950** | **1.539,7 MB** |
+
+Dil dağılımı: tr 1.537.199 (%97,9), en 16.378, other 16.477, und 896.
+Tahmini benzersiz token ~450M — 500M hedefinin yakınında (net sayı
+tokenizer verimliliğiyle ölçülecek). **Not:** Tarih payı (%40) hedefi (%15)
+aşıyor; "tarih/dönem" gibi yaygın kelimeler genel metinlerde de geçiyor.
+Sınıflandırma inceltilmeli (birden çok farklı anahtar kelime şartı veya
+başlık ağırlığı) — filtreleme sonrası iyileştirme işi olarak kayıtlıdır.
+Kod kategorisi TR'de yok (bkz. §3).
 
 **Toplu indirme güncellemesi (2026-12-13):** Wikipedia-TR'nin tamamı
 (534.987 makale, 918 MB → `raw/tr/general/`) ve Fine-News TR'den 300.000

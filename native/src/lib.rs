@@ -4,8 +4,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::hash::{Hash, Hasher};
-use std::io::Write as _;
+use std::hash::Hasher;
+use std::io::{BufWriter, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -49,14 +49,13 @@ fn is_cjk(ch: char) -> bool {
         || (0x0E00..=0x0E7F).contains(&c) // Thai
 }
 
-fn word_count(text: &str) -> usize {
-    let whitespace_words = text.split_whitespace().count();
-    let cjk_chars = text.chars().filter(|&ch| is_cjk(ch)).count();
-    whitespace_words + cjk_chars
-}
-
 /// Dil tespiti: TR/EN ayriminda etiket (`tr`/`en`/`other`/`und`) ve guven dondurur.
+/// Hizli yol: Turkce'ye ozgu harfler (g-breve, s-cedilla, dotless i) gorulurse
+/// whatlang'a gitmeden `tr` donulur (bu harfler baska buyuk dillerde yok).
 pub fn detect_language(text: &str) -> (&'static str, f64) {
+    if text.chars().any(|ch| matches!(ch, 'ğ' | 'Ğ' | 'ş' | 'Ş' | 'ı' | 'İ')) {
+        return ("tr", 0.99);
+    }
     match whatlang::detect(text) {
         Some(info) => {
             let code = match info.lang() {
@@ -78,7 +77,8 @@ pub fn normalize_for_dedup(text: &str) -> String {
         .join(" ")
 }
 
-/// Tek kaydin reddedilme nedeni; None = kabul.
+/// Tek kaydin reddedilme nedeni; None = kabul. (Tek gecis: sira, harf, kontrol,
+/// tekrar ve kelime sayimi ayni dongude; ASCII harfler diziyle sayilir.)
 pub fn rejection_reason(text: &str) -> Option<&'static str> {
     let bytes = text.len();
     if bytes > MAX_RECORD_BYTES {
@@ -90,23 +90,45 @@ pub fn rejection_reason(text: &str) -> Option<&'static str> {
     let mut visible = 0usize;
     let mut alphanumeric = 0usize;
     let mut controls = 0usize;
-    let mut char_counts: HashMap<char, usize> = HashMap::new();
+    let mut whitespace_words = 0usize;
+    let mut cjk_chars = 0usize;
+    let mut in_word = false;
+    let mut ascii_counts = [0u32; 128];
+    let mut other_counts: HashMap<char, u32> = HashMap::new();
+    let mut max_repeat = 0u32;
     for ch in text.chars() {
-        if ch == '\n' || ch == '\t' || ch == '\r' {
-            continue;
-        }
-        if ch.is_control() {
+        if ch.is_control() && ch != '\n' && ch != '\t' && ch != '\r' {
             controls += 1;
             continue;
         }
         if ch.is_whitespace() {
+            in_word = false;
             continue;
         }
         visible += 1;
+        if !in_word {
+            whitespace_words += 1;
+            in_word = true;
+        }
+        if is_cjk(ch) {
+            cjk_chars += 1;
+        }
         if ch.is_alphanumeric() {
             alphanumeric += 1;
         }
-        *char_counts.entry(ch).or_insert(0) += 1;
+        let code = ch as u32;
+        let count = if code < 128 {
+            let slot = &mut ascii_counts[code as usize];
+            *slot += 1;
+            *slot
+        } else {
+            let slot = other_counts.entry(ch).or_insert(0);
+            *slot += 1;
+            *slot
+        };
+        if count > max_repeat {
+            max_repeat = count;
+        }
     }
     if visible == 0 {
         return Some("too_short");
@@ -114,17 +136,38 @@ pub fn rejection_reason(text: &str) -> Option<&'static str> {
     if controls as f64 / visible as f64 > MAX_CONTROL_RATIO {
         return Some("control_noise");
     }
-    if word_count(text) < MIN_WORDS {
+    if whitespace_words + cjk_chars < MIN_WORDS {
         return Some("too_few_words");
     }
     if (alphanumeric as f64) / (visible as f64) < MIN_LETTER_RATIO {
         return Some("low_letter_ratio");
     }
-    let max_repeat = char_counts.values().copied().max().unwrap_or(0);
     if max_repeat as f64 / visible as f64 > MAX_REPEATED_RATIO {
         return Some("repeated_char");
     }
     None
+}
+
+/// Normalize edilmis metnin hash'i (tam metni saklamadan dedup).
+/// `buf` cagrilar arasi yeniden kullanilmak uzere verilir (tek write ile hashlenir).
+pub fn normalized_hash_into(text: &str, buf: &mut Vec<u8>) -> u64 {
+    buf.clear();
+    let mut tmp = [0u8; 4];
+    for word in text.split_whitespace() {
+        for ch in word.chars() {
+            for lower in ch.to_lowercase() {
+                buf.extend_from_slice(lower.encode_utf8(&mut tmp).as_bytes());
+            }
+        }
+        buf.push(0xFF);
+    }
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    hasher.write(buf);
+    hasher.finish()
+}
+
+pub fn normalized_hash(text: &str) -> u64 {
+    normalized_hash_into(text, &mut Vec::new())
 }
 
 #[derive(Default)]
@@ -138,54 +181,59 @@ pub struct FilterReport {
 
 const DEDUP_PARTITIONS: usize = 256;
 
-fn partition_of(normalized: &str) -> usize {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    normalized.hash(&mut hasher);
-    (hasher.finish() % DEDUP_PARTITIONS as u64) as usize
+fn partition_of_hash(hash: u64) -> usize {
+    (hash % DEDUP_PARTITIONS as u64) as usize
 }
 
 fn process_shard(
     shard: &Path,
     output: &Path,
-    seen: &[Mutex<HashSet<String>>],
+    seen: &[Mutex<HashSet<u64>>],
 ) -> Result<(usize, Vec<(String, usize, String)>, Vec<(String, usize, String, f64)>), String> {
     let shard_name = shard
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let bytes = fs::read(shard).map_err(|e| e.to_string())?;
-    let raw_records = split_raw_records(&bytes);
-    let mut out = fs::File::create(output.join(&shard_name))
-        .map_err(|e| format!("cikti shard olusturulamadi: {e}"))?;
+    let spans = split_raw_spans(&bytes);
+    let mut out = BufWriter::with_capacity(
+        256 * 1024,
+        fs::File::create(output.join(&shard_name))
+            .map_err(|e| format!("cikti shard olusturulamadi: {e}"))?,
+    );
     let mut accepted = 0usize;
     let mut rows: Vec<(String, usize, String)> = Vec::new();
     let mut language_rows: Vec<(String, usize, String, f64)> = Vec::new();
-    for (index, raw) in raw_records.iter().enumerate() {
+    let mut hash_buf: Vec<u8> = Vec::new();
+    for (index, &(start, end)) in spans.iter().enumerate() {
         let record_number = index + 1;
-        let text = match std::str::from_utf8(raw) {
-            Ok(t) => t.to_string(),
+        let text = match std::str::from_utf8(&bytes[start..end]) {
+            Ok(t) => t,
             Err(_) => {
                 rows.push((shard_name.clone(), record_number, "invalid_utf8".into()));
                 continue;
             }
         };
-        if let Some(reason) = rejection_reason(&text) {
+        if let Some(reason) = rejection_reason(text) {
             rows.push((shard_name.clone(), record_number, reason.to_string()));
             continue;
         }
-        let normalized = normalize_for_dedup(&text);
-        let partition = &seen[partition_of(&normalized)];
+        let hash = normalized_hash_into(text, &mut hash_buf);
+        let partition = &seen[partition_of_hash(hash)];
         let mut guard = partition.lock().unwrap_or_else(|e| e.into_inner());
-        if !guard.insert(normalized) {
+        if !guard.insert(hash) {
             rows.push((shard_name.clone(), record_number, "duplicate".into()));
             continue;
         }
         drop(guard);
         accepted += 1;
         let (lang, confidence) = detect_language(&text);
-        language_rows.push((shard_name.clone(), record_number, lang.to_string(), confidence));
+        // Manifest kayit numarasi cikti shard'indaki accepted sirayi gosterir
+        // (tokenizer filtrelenmis shard'i okurken hizalanmasi icin).
+        language_rows.push((shard_name.clone(), accepted, lang.to_string(), confidence));
         writeln!(out, "{text}\n").map_err(|e| e.to_string())?;
     }
+    out.flush().map_err(|e| e.to_string())?;
     Ok((accepted, rows, language_rows))
 }
 
@@ -232,7 +280,7 @@ pub fn run_filter(
     }
     shards.sort();
 
-    let seen: Vec<Mutex<HashSet<String>>> = (0..DEDUP_PARTITIONS)
+    let seen: Vec<Mutex<HashSet<u64>>> = (0..DEDUP_PARTITIONS)
         .map(|_| Mutex::new(HashSet::new()))
         .collect();
     let next_shard = AtomicUsize::new(0);
@@ -317,28 +365,34 @@ pub fn run_filter(
     Ok(report)
 }
 
-/// UTF-8 denetimi oncesi ham bayt kayitlari (bos satir ayiricilar dahil bolme).
-fn split_raw_records(bytes: &[u8]) -> Vec<Vec<u8>> {
-    let mut records = Vec::new();
-    let mut current: Vec<u8> = Vec::new();
-    for chunk in bytes.split(|b| *b == b'\n') {
-        let line: &[u8] = chunk.strip_suffix(b"\r").unwrap_or(chunk);
-        let blank = line.iter().all(|b| *b == b' ' || *b == b'\t' || *b == b'\r');
+/// Ham baytlarda bos satirla ayrilmis kayit araliklari (kopyasiz dilimler).
+fn split_raw_spans(bytes: &[u8]) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let mut record_start: Option<usize> = None;
+    let mut index = 0usize;
+    while index < bytes.len() {
+        let line_end = bytes[index..]
+            .iter()
+            .position(|b| *b == b'\n')
+            .map(|p| index + p)
+            .unwrap_or(bytes.len());
+        let line = &bytes[index..line_end];
+        let blank = line
+            .iter()
+            .all(|b| *b == b' ' || *b == b'\t' || *b == b'\r');
         if blank {
-            if !current.is_empty() {
-                records.push(std::mem::take(&mut current));
+            if let Some(start) = record_start.take() {
+                spans.push((start, index));
             }
-        } else {
-            if !current.is_empty() {
-                current.push(b'\n');
-            }
-            current.extend_from_slice(line);
+        } else if record_start.is_none() {
+            record_start = Some(index);
         }
+        index = line_end + 1;
     }
-    if !current.is_empty() {
-        records.push(current);
+    if let Some(start) = record_start {
+        spans.push((start, bytes.len()));
     }
-    records
+    spans
 }
 
 // ---------------------------------------------------------------------------
@@ -597,6 +651,9 @@ pub fn train_vocab_balanced(
         if parts.len() >= 3 {
             if let Ok(record) = parts[1].parse::<usize>() {
                 lang_of.insert((parts[0].to_string(), record), parts[2].to_string());
+                // Dosya adi ile de erisilebilir yap (tek dizinli kosularda uyumluluk).
+                let base = parts[0].rsplit('/').next().unwrap_or(parts[0]);
+                lang_of.insert((base.to_string(), record), parts[2].to_string());
             }
         }
     }
@@ -606,10 +663,17 @@ pub fn train_vocab_balanced(
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
+        let parent_name = shard
+            .parent()
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let relative_name = format!("{parent_name}/{shard_name}");
         let text = fs::read_to_string(shard).map_err(|e| e.to_string())?;
         for (index, record) in split_records(&text).iter().enumerate() {
             let lang = lang_of
-                .get(&(shard_name.clone(), index + 1))
+                .get(&(relative_name.clone(), index + 1))
+                .or_else(|| lang_of.get(&(shard_name.clone(), index + 1)))
                 .cloned()
                 .unwrap_or_else(|| "other".to_string());
             by_lang.entry(lang).or_default().push(record.clone());
