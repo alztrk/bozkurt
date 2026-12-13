@@ -7,6 +7,8 @@ Semalar (olcek alpha = satir ortalama mutlak degeri):
   (r*alpha) katlari (adim r*alpha, -2..0); r=0.2 ornegi. Asimetrik izgara.
 - "asym2": asym + taraf-bazli olcekler (alpha+ pozitif ort. mutlak,
   alpha- negatif ort. mutlak); dagilim asimetrikse uyum saglar.
+- "adapt": satir basina oran-bozum secimi: adaylar {ternary, simetrik-13,
+  asym2} arasindan MSE + penalty*bit skorunu en dusuren (1 bit/satir bayrak).
 
 Ileri geciste agirlik dequantize edilir; geri yayilim STE ile gizli fp32
 agirliga identity olarak tasinir. Nicemleme fp32'de hesaplanir (bf16
@@ -19,10 +21,23 @@ import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
 
-QuantScheme = Literal["ternary", "dual5", "asym", "asym2"]
+QuantScheme = Literal["ternary", "dual5", "asym", "asym2", "adapt"]
 
 
-def quantize_weight(w: Tensor, scheme: QuantScheme = "ternary", ratio: float = 0.3) -> Tensor:
+def _asym2(w: Tensor, ratio: float) -> Tensor:
+    pos = w >= 0
+    cnt_pos = pos.sum(dim=1, keepdim=True).clamp(min=1)
+    cnt_neg = (~pos).sum(dim=1, keepdim=True).clamp(min=1)
+    alpha_pos = (torch.where(pos, w, torch.zeros_like(w)).sum(dim=1, keepdim=True) / cnt_pos).clamp(min=1e-8)
+    alpha_neg = (torch.where(pos, torch.zeros_like(w), w.abs()).sum(dim=1, keepdim=True) / cnt_neg).clamp(min=1e-8)
+    q_pos = torch.clamp(torch.round(w / alpha_pos), 0.0, 2.0) * alpha_pos
+    q_neg = torch.clamp(torch.round(w / (ratio * alpha_neg)), -2.0 / ratio, 0.0) * (ratio * alpha_neg)
+    return torch.where(pos, q_pos, q_neg)
+
+
+def quantize_weight(
+    w: Tensor, scheme: QuantScheme = "ternary", ratio: float = 0.3, penalty: float = 0.01
+) -> Tensor:
     """fp32 agirlik matrisini semaya gore nicemler (satir absmean olcegi)."""
     alpha = w.abs().mean(dim=1, keepdim=True).clamp(min=1e-8)
     scaled = w / alpha
@@ -40,14 +55,26 @@ def quantize_weight(w: Tensor, scheme: QuantScheme = "ternary", ratio: float = 0
         q_neg = torch.clamp(torch.round(scaled / ratio), -2.0 / ratio, 0.0) * (alpha * ratio)
         return torch.where(w >= 0, q_pos, q_neg)
     if scheme == "asym2":
-        pos = w >= 0
-        cnt_pos = pos.sum(dim=1, keepdim=True).clamp(min=1)
-        cnt_neg = (~pos).sum(dim=1, keepdim=True).clamp(min=1)
-        alpha_pos = (torch.where(pos, w, torch.zeros_like(w)).sum(dim=1, keepdim=True) / cnt_pos).clamp(min=1e-8)
-        alpha_neg = (torch.where(pos, torch.zeros_like(w), w.abs()).sum(dim=1, keepdim=True) / cnt_neg).clamp(min=1e-8)
-        q_pos = torch.clamp(torch.round(w / alpha_pos), 0.0, 2.0) * alpha_pos
-        q_neg = torch.clamp(torch.round(w / (ratio * alpha_neg)), -2.0 / ratio, 0.0) * (ratio * alpha_neg)
-        return torch.where(pos, q_pos, q_neg)
+        return _asym2(w, ratio)
+    if scheme == "adapt":
+        import math
+
+        sym13 = torch.clamp(torch.round(scaled * 3.0), -6.0, 6.0) * (alpha / 3.0)
+        candidates = (
+            (torch.clamp(torch.round(scaled), -1.0, 1.0) * alpha, math.log2(3)),
+            (sym13, math.log2(13)),
+            (_asym2(w, ratio), math.log2(13)),
+        )
+        best_q, best_score = None, None
+        for q_cand, bits in candidates:
+            score = ((w - q_cand) ** 2).mean(dim=1, keepdim=True) / (alpha**2) + penalty * bits
+            if best_q is None:
+                best_q, best_score = q_cand, score
+            else:
+                take = score < best_score
+                best_q = torch.where(take, q_cand, best_q)
+                best_score = torch.where(take, score, best_score)
+        return best_q
     raise ValueError(f"bilinmeyen quant semasi: {scheme!r}")
 
 
@@ -58,22 +85,34 @@ class QuantizedLinear(nn.Module):
         out_features: int,
         scheme: QuantScheme = "ternary",
         ratio: float = 0.3,
+        penalty: float = 0.01,
+        debias: bool = False,
     ) -> None:
         super().__init__()
         self.in_features = in_features
         self.out_features = out_features
         self.scheme = scheme
         self.ratio = ratio
+        self.penalty = penalty
+        self.debias = debias
         self.weight = nn.Parameter(torch.empty(out_features, in_features))
         nn.init.normal_(self.weight, mean=0.0, std=0.02)
 
     def quantized_weight(self) -> Tensor:
-        return quantize_weight(self.weight.detach().float(), self.scheme, self.ratio)
+        return quantize_weight(
+            self.weight.detach().float(), self.scheme, self.ratio, self.penalty
+        )
 
     def forward(self, x: Tensor) -> Tensor:
         w = self.weight
-        w_ste = w + (self.quantized_weight() - w.detach()).to(w.dtype)
-        return F.linear(x, w_ste)
+        q = self.quantized_weight()
+        w_ste = w + (q - w.detach()).to(w.dtype)
+        y = F.linear(x, w_ste)
+        if self.debias:
+            # Satir ortalamasi bias ini sifirla: c = mean(w - q) (sabit terim).
+            c = (w.detach().float() - q).mean(dim=1, keepdim=True)
+            y = y + (c.t() * x.float().sum(dim=-1, keepdim=True)).to(y.dtype)
+        return y
 
 
 class TernaryLinear(QuantizedLinear):
@@ -89,8 +128,13 @@ def make_linear(
     out_features: int,
     scheme: QuantScheme = "ternary",
     ratio: float = 0.3,
+    penalty: float = 0.01,
+    debias: bool = False,
 ) -> nn.Module:
     """Config bayragina gore QuantizedLinear ya da standart (biassiz) Linear."""
     if ternary:
-        return QuantizedLinear(in_features, out_features, scheme=scheme, ratio=ratio)
+        return QuantizedLinear(
+            in_features, out_features, scheme=scheme, ratio=ratio,
+            penalty=penalty, debias=debias,
+        )
     return nn.Linear(in_features, out_features, bias=False)

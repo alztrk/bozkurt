@@ -65,8 +65,10 @@ class ModelConfig:
     latent_rope_dim: int = 32
     ternary_weights: bool = False
     window_backend: Literal["mask", "flex"] = "mask"
-    quant_scheme: Literal["ternary", "dual5", "asym", "asym2"] = "ternary"
+    quant_scheme: Literal["ternary", "dual5", "asym", "asym2", "adapt"] = "ternary"
     quant_ratio: float = 0.3
+    quant_penalty: float = 0.01
+    quant_debias: bool = False
 
     def __post_init__(self) -> None:
         if self.d_model <= 0 or self.n_layers <= 0 or self.n_heads <= 0 or self.ffn_dim <= 0:
@@ -123,10 +125,12 @@ class ModelConfig:
             raise ValueError("latent_rope_dim baslik boyutunu asamamali")
         if self.window_backend not in ("mask", "flex"):
             raise ValueError("window_backend 'mask' ya da 'flex' olmali")
-        if self.quant_scheme not in ("ternary", "dual5", "asym", "asym2"):
-            raise ValueError("quant_scheme 'ternary', 'dual5', 'asym' ya da 'asym2' olmali")
+        if self.quant_scheme not in ("ternary", "dual5", "asym", "asym2", "adapt"):
+            raise ValueError("quant_scheme 'ternary', 'dual5', 'asym', 'asym2' ya da 'adapt' olmali")
         if not 0.0 < self.quant_ratio < 1.0:
             raise ValueError("quant_ratio (0,1) araliginda olmali")
+        if self.quant_penalty < 0.0:
+            raise ValueError("quant_penalty negatif olmamali")
 
     @property
     def head_dim(self) -> int:
@@ -265,8 +269,10 @@ def get_hlt_config(
     name: str,
     *,
     ternary: bool = False,
-    quant_scheme: Literal["ternary", "dual5", "asym", "asym2"] = "ternary",
+    quant_scheme: Literal["ternary", "dual5", "asym", "asym2", "adapt"] = "ternary",
     quant_ratio: float = 0.3,
+    quant_penalty: float = 0.01,
+    quant_debias: bool = False,
     window_backend: Literal["mask", "flex"] = "flex",
     global_layer_interval: int = 3,
     window_size: int = 512,
@@ -290,6 +296,8 @@ def get_hlt_config(
         ternary_weights=ternary,
         quant_scheme=quant_scheme,
         quant_ratio=quant_ratio,
+        quant_penalty=quant_penalty,
+        quant_debias=quant_debias,
         window_backend=window_backend,
     )
 

@@ -134,11 +134,42 @@ class TestQuantSchemes(unittest.TestCase):
             layer1.weight.copy_(torch.tensor([[0.05, 0.05, -1.0]]))
         self.assertAlmostEqual(float(layer1.quantized_weight()[0, 0]), 0.0, places=5)
 
+    def test_adapt_picks_best_candidate(self) -> None:
+        from bozkurt.model.ternary import QuantizedLinear, quantize_weight
+
+        torch.manual_seed(0)
+        layer = QuantizedLinear(64, 32, scheme="adapt", penalty=0.0)
+        with torch.no_grad():
+            layer.weight.copy_(torch.randn(32, 64))
+        w = layer.weight.detach()
+        q_adapt = layer.quantized_weight()
+        mse_adapt = float(((w - q_adapt) ** 2).mean())
+        for scheme in ("ternary", "asym2"):
+            q_other = quantize_weight(w, scheme, 0.3)
+            self.assertLessEqual(mse_adapt, float(((w - q_other) ** 2).mean()) + 1e-12)
+
+    def test_debias_zeroes_row_mean_error(self) -> None:
+        from bozkurt.model.ternary import QuantizedLinear
+
+        torch.manual_seed(0)
+        layer = QuantizedLinear(16, 4, scheme="asym", ratio=0.2, debias=True)
+        with torch.no_grad():
+            layer.weight.copy_(torch.randn(4, 16))
+        w = layer.weight.detach()
+        q = layer.quantized_weight()
+        c = (w - q).mean(dim=1, keepdim=True)
+        torch.testing.assert_close((q + c).mean(dim=1), w.mean(dim=1), atol=1e-6, rtol=0)
+        x = torch.randn(3, 16)
+        expected = torch.nn.functional.linear(x, q) + c.t() * x.sum(dim=-1, keepdim=True)
+        torch.testing.assert_close(layer(x), expected, atol=1e-5, rtol=1e-5)
+
     def test_scheme_validation(self) -> None:
         with self.assertRaises(ValueError):
             tiny_hlt(quant_scheme="yok")
         with self.assertRaises(ValueError):
             tiny_hlt(quant_ratio=1.5)
+        with self.assertRaises(ValueError):
+            tiny_hlt(quant_penalty=-0.1)
 
 
 class TestLatentForward(unittest.TestCase):

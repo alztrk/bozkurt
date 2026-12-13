@@ -160,7 +160,8 @@ class SelfAttention(nn.Module):
 
         def lin(in_f: int, out_f: int) -> nn.Module:
             return make_linear(
-                ternary, in_f, out_f, config.quant_scheme, config.quant_ratio
+                ternary, in_f, out_f, config.quant_scheme, config.quant_ratio,
+                penalty=config.quant_penalty, debias=config.quant_debias,
             )
 
         if self.latent_mode:
