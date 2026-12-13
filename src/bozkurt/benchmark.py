@@ -9,7 +9,7 @@ import torch
 from bozkurt.config import get_model_config
 from bozkurt.dataset import TokenBatcher, load_shards, split_train_validation
 from bozkurt.model.transformer import CausalTransformer
-from bozkurt.train import chunked_cross_entropy
+from bozkurt.train import chunked_cross_entropy, chunked_cross_entropy_from_hidden
 
 
 def run_benchmark(
@@ -21,6 +21,7 @@ def run_benchmark(
     data_dir: str | None = None,
     compile_model: bool = False,
     compile_mode: str | None = None,
+    chunked_head: bool = False,
     device_name: str = "cuda" if torch.cuda.is_available() else "cpu",
     seed: int = 41,
 ) -> dict:
@@ -61,8 +62,15 @@ def run_benchmark(
             else torch.autocast(device.type, enabled=False)
         )
         with ctx:
-            logits = model(inputs)
-            loss = chunked_cross_entropy(logits, targets)
+            if chunked_head:
+                hidden_states = model.hidden_states(inputs)
+                loss = chunked_cross_entropy_from_hidden(
+                    hidden_states, model.token_embedding.weight, targets,
+                    softcap=config.final_logit_softcap,
+                )
+            else:
+                logits = model(inputs)
+                loss = chunked_cross_entropy(logits, targets)
         loss.backward()
         optimizer.step()
         return float(loss.item())

@@ -17,11 +17,10 @@ ROOT = Path("/content/bozkurt_test")
 ZIP_PATH = Path("/content/bozkurt_test.zip")
 
 CONFIGS = [
-    dict(sequence_length=1024, batch_size=16, compile_model=True),
-    dict(sequence_length=1024, batch_size=16, compile_model=True, compile_mode="reduce-overhead"),
     dict(sequence_length=1024, batch_size=12, compile_model=True),
-    dict(sequence_length=1536, batch_size=16, compile_model=True),
-    dict(sequence_length=2048, batch_size=12, compile_model=True),
+    dict(sequence_length=1024, batch_size=12, compile_model=True, chunked_head=True),
+    dict(sequence_length=2048, batch_size=8, compile_model=True),
+    dict(sequence_length=2048, batch_size=8, compile_model=True, chunked_head=True),
 ]
 
 RUNNER = """

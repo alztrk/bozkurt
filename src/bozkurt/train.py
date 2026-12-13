@@ -64,6 +64,30 @@ def chunked_cross_entropy(logits: torch.Tensor, targets: torch.Tensor, chunk_tok
     return total / flat_targets.shape[0]
 
 
+def chunked_cross_entropy_from_hidden(
+    hidden: torch.Tensor,
+    embedding_weight: torch.Tensor,
+    targets: torch.Tensor,
+    softcap: float | None = None,
+    chunk_tokens: int = 4096,
+) -> torch.Tensor:
+    """LM-head'i parca parca hesaplayarak tam logit matrisini olusturmadan CE."""
+    flat_hidden = hidden.reshape(-1, hidden.shape[-1])
+    flat_targets = targets.reshape(-1)
+    total = flat_hidden.new_zeros(())
+    for start in range(0, flat_targets.shape[0], chunk_tokens):
+        chunk = flat_hidden[start : start + chunk_tokens]
+        logits = torch.nn.functional.linear(chunk, embedding_weight)
+        if softcap is not None:
+            logits = softcap * torch.tanh(logits / softcap)
+        total = total + F.cross_entropy(
+            logits.float(),
+            flat_targets[start : start + chunk_tokens],
+            reduction="sum",
+        )
+    return total / flat_targets.shape[0]
+
+
 def _lr_at(step: int, settings: TrainSettings) -> float:
     if step < settings.warmup_steps:
         return settings.learning_rate * (step + 1) / max(1, settings.warmup_steps)

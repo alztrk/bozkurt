@@ -174,6 +174,23 @@ class CausalTransformer(nn.Module):
             return logits, KVCache(tuple(presents), past_len + seq_len)
         return logits
 
+    def hidden_states(self, input_ids: Tensor) -> Tensor:
+        """Cachesiz govde ciktisi (final norm sonrasi gizli durumlar).
+
+        Parcali LM-head kaybi icin kullanilir: logitler egitim dongusunde
+        konum parcalari halinde hesaplanabilir.
+        """
+        if input_ids.ndim != 2:
+            raise ValueError("input_ids [batch, sequence] biciminde olmali")
+        if input_ids.dtype != torch.long:
+            raise TypeError("input_ids torch.long olmali")
+        if input_ids.shape[1] == 0:
+            raise ValueError("sira uzunlugu sifir olamaz")
+        if input_ids.shape[1] > self.config.max_seq_len:
+            raise ValueError("sira uzunlugu azami degeri asiyor")
+        hidden, _ = self._run_trunk(input_ids, None, 0, False, None)
+        return hidden
+
     def forward_with_mtp(
         self, input_ids: Tensor
     ) -> tuple[Tensor, tuple[Tensor, ...]]:

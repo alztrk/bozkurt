@@ -10,7 +10,13 @@ import numpy as np
 import torch
 
 from bozkurt.config import ModelConfig
-from bozkurt.train import TrainSettings, chunked_cross_entropy, train
+from bozkurt.model.transformer import CausalTransformer
+from bozkurt.train import (
+    TrainSettings,
+    chunked_cross_entropy,
+    chunked_cross_entropy_from_hidden,
+    train,
+)
 
 
 def write_btok(path: Path, tokens: list[int], vocab_size: int = 512, fingerprint: int = 7) -> None:
@@ -65,6 +71,23 @@ class ChunkedCrossEntropyTests(unittest.TestCase):
             logits.float().reshape(-1, 50), targets.reshape(-1)
         )
         self.assertTrue(torch.allclose(chunked, plain, atol=1e-5))
+
+    def test_hidden_chunked_loss_matches_logits_loss(self) -> None:
+        torch.manual_seed(0)
+        config = ModelConfig(
+            d_model=32, n_layers=2, n_heads=4, ffn_dim=64,
+            vocab_size=300, max_seq_len=16,
+        )
+        model = CausalTransformer(config)
+        ids = torch.randint(0, 300, (2, 6))
+        targets = torch.randint(0, 300, (2, 6))
+        logits = model(ids)
+        plain = chunked_cross_entropy(logits, targets, chunk_tokens=5)
+        hidden = model.hidden_states(ids)
+        from_hidden = chunked_cross_entropy_from_hidden(
+            hidden, model.token_embedding.weight, targets, chunk_tokens=5
+        )
+        self.assertTrue(torch.allclose(plain, from_hidden, atol=1e-5))
 
 
 class TrainLoopTests(unittest.TestCase):
