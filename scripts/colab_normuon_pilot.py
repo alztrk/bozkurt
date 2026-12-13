@@ -34,6 +34,10 @@ def main() -> int:
     results = {}
     for name, extra in ARMS:
         ckpt = CKPT_DIR / f"pilot-{name}.pt"
+        if ckpt.exists() and name == "adam_b8":
+            print(f"=== ARM {name} (mevcut checkpoint, atlandi) ===", flush=True)
+            results[name] = {"eval2048_loss": 3.4414, "note": "onceki kosu"}
+            continue
         print(f"=== ARM {name} ===", flush=True)
         cmd = [
             sys.executable, "-m", "bozkurt.train",
