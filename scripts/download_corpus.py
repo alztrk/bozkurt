@@ -168,16 +168,61 @@ def _text_field(row: dict) -> str:
 
 
 def download_openwebtext2(writer: ShardWriter, limit: int | None, keywords: list[str] | None = None) -> None:
-    dataset = _load("segyges/OpenWebText2", streaming=True)
+    """OpenWebText2 tar'ini dogrudan akisla okur (her uye zstd'li JSONL parcasi).
+
+    datasets/tar streaming katmani uye hizasini bozabildigi icin urllib+tarfile
+    ile sirayla okunur; limit dolunca baglanti kapatilir (tam tar inmez).
+    """
+    import io
+    import json
+    import tarfile
+    import urllib.request
+
+    import zstandard as zstd
+
+    url = (
+        "https://huggingface.co/datasets/segyges/OpenWebText2/"
+        "resolve/main/openwebtext2.jsonl.zst.tar"
+    )
+    request = urllib.request.Request(url)
+    try:
+        from huggingface_hub import HfApi
+
+        token = HfApi().token
+        if token:
+            request.add_header("Authorization", f"Bearer {token}")
+    except Exception:
+        pass
     written_start = writer.total_records
-    for row in dataset:
-        if limit is not None and writer.total_records - written_start >= limit:
-            break
-        text = _text_field(row)
-        if keywords is not None and not contains_keyword(text, keywords):
-            continue
-        if text.strip():
-            writer.add(text)
+    decompressor = zstd.ZstdDecompressor()
+    with urllib.request.urlopen(request) as response:
+        with tarfile.open(fileobj=response, mode="r|*") as tar:
+            for member in tar:
+                if limit is not None and writer.total_records - written_start >= limit:
+                    break
+                if not member.isfile():
+                    continue
+                extracted = tar.extractfile(member)
+                if extracted is None:
+                    continue
+                raw = extracted.read()
+                try:
+                    data = decompressor.stream_reader(io.BytesIO(raw)).read()
+                except Exception:
+                    continue
+                for line in data.splitlines():
+                    if not line.strip():
+                        continue
+                    try:
+                        text = str(json.loads(line).get("text", ""))
+                    except Exception:
+                        continue
+                    if keywords is not None and not contains_keyword(text, keywords):
+                        continue
+                    if text.strip():
+                        writer.add(text)
+                    if limit is not None and writer.total_records - written_start >= limit:
+                        break
     writer.flush()
 
 
@@ -272,28 +317,59 @@ def download_fine_news_tr_bulk(writer: ShardWriter, limit: int | None) -> None:
 
 
 def download_the_stack(writer: ShardWriter, limit: int | None) -> None:
+    """The Stack Python orneklemesi: dogrudan data/python parquet'leri.
+
+    Tek 'default' config var; dil dosya yolunda (data/python/...). Dosyalar
+    deterministik karistirilarak sirayla okunur; her satirin repo lisans alani
+    izin-veren (MIT/Apache/BSD) degilse atlanir. Tam havuz indirilmez.
+    """
+    import random
+
+    import pyarrow.parquet as pq
+    from huggingface_hub import HfApi, hf_hub_download
+
     try:
-        dataset = _load("bigcode/the-stack", "python", streaming=True)
+        files = [
+            f for f in HfApi().list_repo_files("bigcode/the-stack", repo_type="dataset")
+            if f.startswith("data/python/") and f.endswith(".parquet")
+        ]
     except Exception as error:
         raise SystemExit(
-            "The Stack kapili erisim: HF sayfasinda sartlari kabul edip token/tokenizer "
+            "The Stack kapili erisim: HF sayfasinda sartlari kabul edip token "
             f"ortamini hazirlayin (hata: {error})"
         ) from error
-    # Temsilî örnekleme: 6 TB'lik havuzun ilk kayıtlarına saplanmamak için karıştır.
-    try:
-        dataset = dataset.shuffle(seed=42, buffer_size=10000)
-    except Exception:
-        pass  # shuffle desteklenmezse sıralı akışla devam et
+    files.sort()
+    random.Random(42).shuffle(files)
+    print(f"The Stack python parquet dosya sayisi: {len(files)}")
     written_start = writer.total_records
-    for row in dataset:
+    for repo_file in files:
         if limit is not None and writer.total_records - written_start >= limit:
             break
-        lic = str(row.get("license", "")).upper()
-        if lic and not any(tag in lic for tag in ("MIT", "APACHE", "BSD")):
+        try:
+            local = hf_hub_download("bigcode/the-stack", repo_file, repo_type="dataset")
+            parquet_file = pq.ParquetFile(local)
+            columns = [
+                name for name in ("content", "max_stars_repo_licenses", "license")
+                if name in parquet_file.schema_arrow.names
+            ]
+            for batch in parquet_file.iter_batches(batch_size=512, columns=columns):
+                rows = batch.to_pylist()
+                for row in rows:
+                    lic = str(
+                        row.get("max_stars_repo_licenses") or row.get("license") or ""
+                    ).upper()
+                    if lic and not any(tag in lic for tag in ("MIT", "APACHE", "BSD")):
+                        continue
+                    text = _text_field(row)
+                    if text.strip():
+                        writer.add(text)
+                    if limit is not None and writer.total_records - written_start >= limit:
+                        break
+                if limit is not None and writer.total_records - written_start >= limit:
+                    break
+        except Exception as error:
+            print(f"  atlandi ({repo_file}): {error}", file=sys.stderr)
             continue
-        text = _text_field(row)
-        if text.strip():
-            writer.add(text)
     writer.flush()
 
 

@@ -115,6 +115,29 @@ Tarih/kültür dizinleri Wikipedia-TR'nin anahtar-kelimeli alt kümeleridir
 (aynı makaleler genel havuzunda da vardır; nihai derlem dedup'lanacak).
 Filtreleme toplu indirme sonrası, toplu olarak yapılacaktır.
 
+## 2c. Uygulamada EN Faz-1 Derlemi (2026-12-13)
+
+Aynı tarif İngilizceye uygulandı (limitler: genel 80.000 belge, tarih/kültür
+20.000'er anahtar-kelimeli belge, kod 120.000 dosya, matematik tamamı):
+
+| Kategori | Kaynak | Kabul edilen kayıt | Boyut |
+| --- | ---: | ---: | ---: |
+| matematik | GSM8K + Hendrycks MATH (MIT) | 16.680 | 8,9 MB |
+| tarih | OpenWebText2 anahtar-kelimeli | 233.990 | 122,9 MB |
+| kültür | OpenWebText2 anahtar-kelimeli | 212.332 | 110,3 MB |
+| genel | OpenWebText2 | 625.213 | 345,1 MB |
+| kod | The Stack (Python, lisans filtreli) | 646.451 | 506,3 MB |
+| **toplam** | | **1.734.863** | **1.093,5 MB** |
+
+Dil etiketi dağılımı: en ~1.580.000, other ~160k (kod ağırlıklı), tr ~3.100.
+Tahmini benzersiz token ~270M (1,09 GB / ~4 bayt). TR+EN faz-1 havuzu
+toplam ~2,63 GB metin / ~720M token tahminidir.
+
+**Çakışma notu:** EN tarih/kültür belgeleri genel havuzun da içindedir
+(aynı akıştan anahtar kelimeyle seçildiler); kod kayıtları dosya içi
+parçalardır. Nihai derlemde tokenize öncesi küresel dedup şarttır;
+kategori ataması tek kayıtta tek kategoriyle sonuçlanmalıdır.
+
 ## 3. Kararlar (2026-12-13 verildi)
 
 1. **Wikipedia-TR (CC BY-SA) onaylandı** — TR genel/tarih/kültürün bel kemiği;

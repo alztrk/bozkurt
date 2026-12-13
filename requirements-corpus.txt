@@ -1,3 +1,4 @@
 # Derlem indirme scripti bagimliliklari (egitim ortamindan ayri kurulabilir)
 datasets
 huggingface_hub
+zstandard
