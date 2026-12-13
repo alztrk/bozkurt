@@ -50,13 +50,18 @@ class RotaryEmbedding(nn.Module):
         angles = torch.cat((frequencies, frequencies), dim=-1)[None, None, :, :]
         return angles.cos().to(dtype=dtype), angles.sin().to(dtype=dtype)
 
-    @staticmethod
-    def _rotate_half(x: Tensor) -> Tensor:
-        first_half, second_half = x.chunk(2, dim=-1)
-        return torch.cat((-second_half, first_half), dim=-1)
-
     def forward(self, x: Tensor, cosine: Tensor, sine: Tensor) -> Tensor:
         """x: [..., T, head_dim]; cosine/sine cos_sin ciktisi. Boyutlar yayilir (broadcast)."""
         if x.shape[-1] != self.head_dim:
             raise ValueError(f"son boyut {self.head_dim} olmali, gelen: {x.shape[-1]}")
-        return x * cosine + self._rotate_half(x) * sine
+        return apply_rotary_embedding(x, cosine, sine)
+
+
+def _rotate_half(x: Tensor) -> Tensor:
+    first_half, second_half = x.chunk(2, dim=-1)
+    return torch.cat((-second_half, first_half), dim=-1)
+
+
+def apply_rotary_embedding(x: Tensor, cosine: Tensor, sine: Tensor) -> Tensor:
+    """RoPE donusunu uygular; tablo uretimi RotaryEmbedding'dedir."""
+    return x * cosine + _rotate_half(x) * sine
