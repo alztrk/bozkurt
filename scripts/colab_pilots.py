@@ -1,10 +1,11 @@
 """Colab A100: esit-token (131M) sifirdan pilot matrisi + seq2048 eval.
 
-Kollar (hepsi 2000 adim x 65536 token, cosine ayni):
-- base:        fp, seq2048, b32, lr3e-4 (mevcut tarif)
-- fp_b16_lr6:  fp, seq2048, b16, lr6e-4 (LR/batch kolu)
-- hlt4096:     HLT-flex, seq4096, b16, lr3e-4 (ternary yok)
-- hlt_asym2:   HLT-flex + asym2 ternary, seq4096, b16, lr3e-4
+Kollar (hepsi 2000 adim x 65536 token, cosine ayni; eski data50m uzerinde
+base pilotuyla karsilastirilabilir):
+- base:        fp, seq2048, b32, lr3e-4 (mevcut tarif; varsa atlanir)
+- hybrid2048:  Hybrid FP (lokal GQA4+pencere, global MHA8), seq2048
+- hlt2048:     HLT fp (latentli), seq2048
+- base_asym2:  base govde + asym2 ternary, seq2048
 
 Kullanim:
     colab exec -s bench-a100 --timeout 1800 -f scripts/colab_pilots.py
@@ -24,12 +25,12 @@ CKPT_DIR = Path("/content/checkpoints")
 
 ARMS = [
     ("base", ["--batch-size", "32", "--sequence-length", "2048", "--learning-rate", "3e-4"]),
-    ("fp_b16_lr6", ["--batch-size", "16", "--gradient-accumulation", "2", "--sequence-length", "2048", "--learning-rate", "6e-4"]),
-    ("hlt4096", ["--hlt", "--batch-size", "16", "--sequence-length", "4096", "--learning-rate", "3e-4"]),
+    ("hybrid2048", ["--hybrid-fp", "--batch-size", "32", "--sequence-length", "2048", "--learning-rate", "3e-4"]),
+    ("hlt2048", ["--hlt", "--batch-size", "32", "--sequence-length", "2048", "--learning-rate", "3e-4"]),
     (
-        "hlt_asym2",
-        ["--hlt", "--ternary", "--quant-scheme", "asym2", "--quant-ratio", "0.2",
-         "--batch-size", "16", "--sequence-length", "4096", "--learning-rate", "3e-4"],
+        "base_asym2",
+        ["--ternary", "--quant-scheme", "asym2", "--quant-ratio", "0.2",
+         "--batch-size", "32", "--sequence-length", "2048", "--learning-rate", "3e-4"],
     ),
 ]
 
