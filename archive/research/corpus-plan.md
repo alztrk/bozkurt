@@ -66,6 +66,25 @@ Dışlananlar: `HuggingFaceTB/finemath` lisansı **ODC-BY** (MIT değil, elendi)
 `metehan777/cc-turkish-fulltext...` içerik değil yalnız URL indeksi (kullanılamaz);
 `Skylion007/openwebtext` **CC0** (MIT değil; istenirse istisna kararı gerekir).
 
+## 2b. Uygulamada TR Faz-1 Derlemi (2026-12-13)
+
+İlk gerçek TR derlemi indirildi ve filtrelendi (limitler: genel 80.000 makale/
+haber hedefi, tarih/kültür 5.000'er, matematik tamamı). Makaleler filtrede
+paragraflara bölündüğü için kayıt sayısı makale sayısından büyüktür.
+
+| Kategori | Kaynak | Kabul edilen kayıt | Boyut | Dil dağılımı |
+| --- | --- | ---: | ---: | --- |
+| matematik | GSM8K-TR (MIT) | 8.693 | 4,5 MB | tr 8.684 |
+| tarih | Wikipedia-TR anahtar-kelimeli | 54.082 | 38,8 MB | tr 53.367 |
+| kültür | Wikipedia-TR anahtar-kelimeli | 45.573 | 31,7 MB | tr 44.842 |
+| genel | Wikipedia-TR + Fine-News TR | 267.288 | 214,9 MB | tr 261.453 |
+| **toplam** | | **375.636** | **289,9 MB** | ~%98 tr |
+
+Tahmini benzersiz token: ~85M (290 MB / ~3,4 bayt/token) — tokenizer
+verimliliğiyle netleşecek. Faz-1 hedefi (dil başına 500M) için bir sonraki
+ölçek adımı Wikipedia-TR'nin tamamı (~630K makale) + Fine-News TR
+genişletmesidir; kod kategorisi TR'de yok (bkz. §3-3).
+
 ## 3. Kararlar (2026-12-13 verildi)
 
 1. **Wikipedia-TR (CC BY-SA) onaylandı** — TR genel/tarih/kültürün bel kemiği;

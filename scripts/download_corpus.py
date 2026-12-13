@@ -198,8 +198,23 @@ def download_wikipedia(writer: ShardWriter, lang: str, limit: int | None, keywor
     writer.flush()
 
 
+def _load_fine_news_tr_streaming():
+    # Dil dizinli parquet'leri dogrudan secmek tum dillerde taramaktan hizlidir.
+    try:
+        from datasets import load_dataset
+
+        return load_dataset(
+            "parquet",
+            data_files="https://huggingface.co/datasets/ksolovev/fine-news/resolve/main/data/*/tur_Latn/*.parquet",
+            split="train",
+            streaming=True,
+        )
+    except Exception:
+        return _load("ksolovev/fine-news", streaming=True)
+
+
 def download_fine_news_tr(writer: ShardWriter, limit: int | None, keywords: list[str] | None = None) -> None:
-    dataset = _load("ksolovev/fine-news", streaming=True)
+    dataset = _load_fine_news_tr_streaming()
     written_start = writer.total_records
     for row in dataset:
         metadata = row.get("metadata") or {}
@@ -244,10 +259,18 @@ def download_the_stack(writer: ShardWriter, limit: int | None) -> None:
 
 
 def download_tr_general(writer: ShardWriter, limit: int | None) -> None:
-    # Wikipedia-TR bel kemigi; cümle derlemi yalnizca kota bos kalirsa (yapay metin uyarili).
-    download_wikipedia(writer, "tr", limit)
+    # Butce bolusumu: Wikipedia-TR bel kemigi (limitin %70'i), Fine-News TR
+    # haberleri kalan; cumle derlemi (yapay metin uyarili) yalnizca limitli
+    # kosuda ve acik kalirsa. Limitsiz kosu yalniz Wikipedia-TR indirir.
+    if limit is None:
+        download_wikipedia(writer, "tr", None)
+        return
+    download_wikipedia(writer, "tr", int(limit * 0.7))
     remaining = _remaining(writer, limit)
-    if remaining is None or remaining > 0:
+    if remaining and remaining > 0:
+        download_fine_news_tr(writer, remaining)
+    remaining = _remaining(writer, limit)
+    if remaining and remaining > 0:
         download_turkish_sentences(writer, remaining)
 
 
@@ -286,7 +309,7 @@ REGISTRY = {
     ("tr", "math"): (download_gsm8k_tr, "berhaan/Turkish-gsm8k (MIT)"),
     ("en", "code"): (download_the_stack, "bigcode/the-stack python (izin-veren icerik, kapili)"),
     ("en", "general"): (download_en_general, "OpenWebText2 (MIT) + Wikipedia EN (CC BY-SA)"),
-    ("tr", "general"): (download_tr_general, "Wikipedia TR (CC BY-SA) + turkish-sentences (MIT, yapay metin uyarili)"),
+    ("tr", "general"): (download_tr_general, "Wikipedia TR (CC BY-SA) + Fine-News TR (etiketsiz); cumleler yedek"),
     ("en", "history"): (download_en_history, "OpenWebText2 anahtar-kelimeli (MIT)"),
     ("tr", "history"): (download_tr_history, "Wikipedia TR + Fine-News TR anahtar-kelimeli"),
     ("en", "culture"): (download_en_culture, "OpenWebText2 anahtar-kelimeli (MIT)"),
