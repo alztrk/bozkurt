@@ -225,6 +225,11 @@ def download_the_stack(writer: ShardWriter, limit: int | None) -> None:
             "The Stack kapili erisim: HF sayfasinda sartlari kabul edip token/tokenizer "
             f"ortamini hazirlayin (hata: {error})"
         ) from error
+    # Temsilî örnekleme: 6 TB'lik havuzun ilk kayıtlarına saplanmamak için karıştır.
+    try:
+        dataset = dataset.shuffle(seed=42, buffer_size=10000)
+    except Exception:
+        pass  # shuffle desteklenmezse sıralı akışla devam et
     written_start = writer.total_records
     for row in dataset:
         if limit is not None and writer.total_records - written_start >= limit:
