@@ -1,17 +1,19 @@
-# Derlem Planı: İki Dil, Dört Kategori, MIT Lisansı
+# Derlem Planı: İki Dil, Beş Kategori, MIT Lisansı
 
 **Tarih:** 2026-12-13
 **Kararlar:** Yalnızca MIT lisanslı Hugging Face veri setleri; Türkçe ve
-İngilizce token sayısı eşit; her dilde kod, matematik, tarih ve kültür
-kategorileri. Lisanslar bu not yazılırken HF API kartlarından tek tek
-doğrulandı (2026-12-13).
+İngilizce token sayısı eşit; her dilde beş kategori (kod, matematik, tarih,
+kültür & edebiyat, genel). Kategori payları: genel %40, kültür %20, tarih %15,
+kod %15, matematik %10 (görülen token üzerinden). Matematik biçimi karışık:
+problem+çözüm ve ders anlatımı birlikte. Lisanslar bu not yazılırken HF API
+kartlarından tek tek doğrulandı (2026-12-13).
 
 ## 1. Düzen
 
 ```
 data/raw/
-├── tr/{code,math,history,culture}/
-└── en/{code,math,history,culture}/
+├── tr/{code,math,history,culture,general}/
+└── en/{code,math,history,culture,general}/
     shard_00000.txt ...
 ```
 
@@ -19,10 +21,24 @@ Filtre her dil+kategori dizinine ayrı koşulur; dil etiketleri
 `language_manifest.csv` ile taşınır. Tokenizer, manifest üzerinden iki dili
 eşit bayt bütçesiyle örnekler.
 
+Kategori tanımları ve sınır kuralı (öncelik: kod > matematik > tarih >
+kültür > genel):
+
+- **kod:** kaynak kod dosyaları ve teknik dokümantasyon. Soru-cevap ve blog
+  yazıları genel kategorisine gider.
+- **matematik:** problem+adım adım çözüm ve ders anlatımı metinleri (karışık
+  biçim). Ham sayısal diziler/tablolar hariç.
+- **tarih:** tarihsel olaylar, dönemler, tarihi biyografiler. Güncel haber hariç.
+- **kültür:** edebiyat, sanat, gelenekler, yaşam biçimi, güncel biyografiler.
+- **genel:** haber, web ve gündelik ansiklopedik metin; yukarıdakilere
+  girmeyen her şey.
+
 Kategori kotaları eğitim karışımında hedeflenir (bire bir derlem oranı
-değil): kültür/genel %45, kod %20, tarih %20, matematik %15. Matematik
+değil): genel %40, kültür %20, tarih %15, kod %15, matematik %10. Matematik
 kaynakları küçük olduğu için kotası tekrarla (oversampling) karşılanır;
-derlem tarafında kopya üretilmez.
+derlem tarafında kopya üretilmez. Kaynağı kategorisiz genel metinde tarih ve
+kültür, anahtar-kelime sezgisiyle etiketlenir (TR/EN listeleri hazırlık
+adımında); kaynak kategorili ise etiket kaynaktan gelir.
 
 ## 2. Doğrulanmış adaylar
 
@@ -32,7 +48,7 @@ derlem tarafında kopya üretilmez.
 | --- | --- | --- | --- | --- |
 | matematik | `openai/gsm8k` (train 7.473) | **MIT** ✓ | ~4 MB | Soru+çözüm metni olarak yazılır |
 | matematik | `EleutherAI/hendrycks_math` (train ~7.500) | **MIT** ✓ | ~10 MB | Alan bazlı config'ler |
-| kültür/genel | `segyges/OpenWebText2` | **MIT** ✓ | 35 GB tar | Tümü indirilmez; ilk N kayıt akışla alınır |
+| genel | `segyges/OpenWebText2` | **MIT** ✓ | 35 GB tar | Tümü indirilmez; ilk N kayıt akışla alınır |
 | kod | `bigcode/the-stack` | ⚠ `other` (izin veren lisanslarla filtreli içerik, kapılı erişim) | 6 TB | Katı "MIT etiketli" kuralına uymuyor — bkz. §3 |
 | tarih | — | — | — | Ayrı MIT tarih derlemi bulunamadı; genel web metninden anahtar-kelime etiketlemesiyle ayrıştırma planı |
 
@@ -40,7 +56,7 @@ derlem tarafında kopya üretilmez.
 
 | Kategori | Veri seti | Lisans | Boyut | Not |
 | --- | --- | --- | --- | --- |
-| kültür/genel | `NumanKaanKaratas/turkish-sentences` | **MIT** ✓ | 1,98M satır, ~102 MB | Cümle kayıtları; hazırlıkta ~600 karakterlik belgelere birleştirilir. Kaynak/provenance kartta zayıf — içerik denetimi şart |
+| genel | `NumanKaanKaratas/turkish-sentences` | **MIT** ✓ | 1,98M satır, ~102 MB | Cümle kayıtları; hazırlıkta ~600 karakterlik belgelere birleştirilir. ⚠ İlk kayıtların denetimi: metin doğal korpus değil, eşanlamlılık/morfoloji alıştırması görünümünde yapay cümleler ("Dişi aslanın dişi kırıldı…"). Kalite denetimi (örneklem insan gözüyle) indirmeden önce şart; uygun bulunmazsa TR genel için lisans esnetme kararı gerekir |
 | matematik | `BILGEM-AI/GSM8K-TR` | **MIT** ✓ | 8,5K örnek | EN orijinali de içeriyor; yalnız TR alanları kullanılır |
 | matematik (yedek) | `berhaan/Turkish-gsm8k` | **MIT** ✓ | ~8,5K | Topluluk çevirisi; BILGEM tercih edilir |
 | kod | — | — | — | MIT'li Türkçe kod derlemi bulunamadı |
@@ -71,8 +87,8 @@ Dışlananlar: `HuggingFaceTB/finemath` lisansı **ODC-BY** (MIT değil, elendi)
 - Toplam tekil token hedefi: ~1 milyar (dil başına ~500M), 50M modelin
   Chinchilla bütçesine uygun; büyük boyutlar aynı derlemi çoklu dönemle
   tekrarlayacak ya da derlem genişletilecek.
-- Kategori token payları (dil başına): kültür/genel ~225M, tarih ~100M,
-  kod ~100M, matematik ~75M (küçük kaynaktan tekrarla).
+- Kategori token payları (dil başına ~500M üzerinden): genel ~200M,
+  kültür ~100M, tarih ~75M, kod ~75M, matematik ~50M (küçük kaynaktan tekrarla).
 
 ## 5. İndirme scripti
 
