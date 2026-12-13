@@ -6,23 +6,21 @@ Bu proje, yaklaşık 50 milyon parametreli decoder-only bir dil modelinin tek GP
 sıfırdan geliştirilmesi çalışmalarıdır. İlk koşu (10K → 100K → 157K adım) tamamlandı ve
 sonuçları `docs/proje.md` dökümanında belgelenmiştir. İlk koşunun kodu,
 verisi ve checkpoint'leri 2026-12-13'te tamamen silindi (12,9 GB); geriye yalnızca
-döküman ve metrik arşivi kayıtları kaldı.
+döküman kayıtları kaldı.
 
 Artık her şey — transformer mimarisi de dâhil — adım adım sıfırdan yeniden yazılacak.
-Bu kök dizin bu nedenle bilerek boştur: yeni kod, yeni yapılandırma ve yeni veri hattı
-sıralı adımlarla burada kurulacaktır.
+Yeni kod, yeni yapılandırma ve yeni veri hattı sıralı adımlarla burada kurulacaktır.
 
 ## Bilgi Bankası (aktif)
 
 | Yol | İçerik |
 | --- | --- |
 | `docs/proje.md` | Tek döküman: proje özeti, ilk koşudan dersler, yeni kurulum planı ve özet sayılar |
-| `research/` | Araştırma notları (matris temsili seçenekleri), temiz-validation manifesti, silinen checkpoint'lerin metrik arşivi |
+| `research/` | Araştırma notları (matris temsili seçenekleri, dense–MoE araştırması) |
 
 ## İlk Koşu Kayıtları
 
-Kod, veri ve checkpoint'ler silindi. Makale ve deney günlüğündeki ölçümler ile
-`research/metrics-archive/` altındaki metrik günlükleri, ilk koşudan kalan kanıtlardır.
+Kod, veri ve checkpoint'ler silindi. Ölçümler `docs/proje.md` içindeki özetlerde duruyor.
 
 ## İlk Koşudan Özet Dersler
 
