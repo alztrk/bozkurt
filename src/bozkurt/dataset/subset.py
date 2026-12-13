@@ -1,0 +1,228 @@
+"""Parametre boyutuna gore ic ice alt kumeler (bkz. docs/proje.md, corpus-plan).
+
+Secim dokuman duzeyinde katmanli hash ile yapilir: her (dil, kategori)
+katmaninda ayni hash esigi uygulanir. Boylece kucuk boyutun kumesi buyugunun
+alt kumesi olur, her boyda dil/kategori oranlari korunur. Hash'in ilk %5'lik
+dilimi global holdout'tur ve hicbir alt kumeye girmez.
+
+Alt kumeler token kecesi (unique fraction) ile tanimlanir; gorunen token
+butcesi Chinchilla orani (~20 token/parametre) ve en fazla 4 epoch ile
+manifeste onerilir.
+"""
+
+import argparse
+import json
+import math
+import struct
+from pathlib import Path
+
+import numpy as np
+
+from bozkurt.config import get_model_config
+from bozkurt.dataset.btid import HEADER, load_shard
+from bozkurt.dataset.vocab import fnv1a64
+
+CATEGORY_SHARES = {
+    "general": 0.40,
+    "culture": 0.20,
+    "history": 0.15,
+    "code": 0.15,
+    "math": 0.10,
+}
+SIZE_FRACTIONS = {
+    "50m": 0.50,
+    "150m": 0.75,
+    "300m": 1.00,
+    "500m": 1.00,
+    "750m": 1.00,
+    "1b": 1.00,
+}
+MAX_EPOCHS = 4
+TOKENS_PER_PARAM = 20
+
+
+def _stratum_of(path: Path, root: Path) -> tuple[str, str]:
+    relative = path.relative_to(root)
+    if len(relative.parts) >= 3:
+        return relative.parts[0], relative.parts[1]
+    return "und", "general"
+
+
+def _hash_fraction(tokens: np.ndarray, salt: str) -> float:
+    data = salt.encode("utf-8") + np.asarray(tokens, dtype="<u2").tobytes()
+    return (fnv1a64(data) % 10000) / 10000.0
+
+
+def _write_shard(path: Path, chunks: list[np.ndarray], vocab_size: int, fingerprint: int) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    header = HEADER.pack(b"BTID", 2, 0, vocab_size, fingerprint)
+    body = np.concatenate(chunks).astype("<u2").tobytes() if chunks else b""
+    path.write_bytes(header + body)
+
+
+class _ShardWriter:
+    def __init__(self, directory: Path, vocab_size: int, fingerprint: int, max_tokens: int) -> None:
+        self.directory = directory
+        self.vocab_size = vocab_size
+        self.fingerprint = fingerprint
+        self.max_tokens = max_tokens
+        self.chunks: list[np.ndarray] = []
+        self.tokens_buffered = 0
+        self.index = 0
+        self.documents = 0
+        self.tokens = 0
+
+    def add_document(self, tokens: np.ndarray) -> None:
+        self.chunks.append(np.asarray(tokens, dtype="<u2").copy())
+        self.tokens_buffered += int(tokens.shape[0])
+        self.documents += 1
+        self.tokens += int(tokens.shape[0])
+        if self.tokens_buffered >= self.max_tokens:
+            self.flush()
+
+    def flush(self) -> None:
+        if not self.chunks:
+            return
+        _write_shard(
+            self.directory / f"shard_{self.index:05d}.btok",
+            self.chunks,
+            self.vocab_size,
+            self.fingerprint,
+        )
+        self.index += 1
+        self.chunks = []
+        self.tokens_buffered = 0
+
+
+def build_subset(
+    master_dir: str | Path,
+    output_dir: str | Path,
+    size_name: str,
+    seed: int = 0,
+    holdout_fraction: float = 0.05,
+    shard_max_tokens: int = 2_000_000,
+) -> dict:
+    if size_name not in SIZE_FRACTIONS:
+        raise ValueError(f"bilinmeyen boyut: {size_name} (secenekler: {sorted(SIZE_FRACTIONS)})")
+    master = Path(master_dir)
+    output = Path(output_dir)
+    shard_paths = sorted(master.rglob("*.btok"))
+    if not shard_paths:
+        raise ValueError(f"ana havuzda .btok yok: {master}")
+
+    # Birinci gecis: katman basina havuz token sayisi (holdout haric).
+    strata_paths: dict[tuple[str, str], list[Path]] = {}
+    for path in shard_paths:
+        strata_paths.setdefault(_stratum_of(path, master), []).append(path)
+
+    vocab_size: int | None = None
+    fingerprint: int | None = None
+    pool_tokens: dict[tuple[str, str], int] = {}
+    for stratum, paths in strata_paths.items():
+        salt = f"{seed}:{stratum[0]}/{stratum[1]}"
+        total = 0
+        for path in paths:
+            shard = load_shard(path)
+            if vocab_size is None:
+                vocab_size, fingerprint = shard.vocab_size, shard.fingerprint
+            elif (shard.vocab_size, shard.fingerprint) != (vocab_size, fingerprint):
+                shard.close()
+                raise ValueError("havuzdaki shard'lar farkli sozluk kullaniyor")
+            for start, end in shard.document_spans():
+                tokens = np.asarray(shard.tokens[start:end])
+                if _hash_fraction(tokens, salt) >= holdout_fraction:
+                    total += int(tokens.shape[0])
+            shard.close()
+        pool_tokens[stratum] = total
+
+    assert vocab_size is not None and fingerprint is not None
+    pool_total = sum(pool_tokens.values())
+    unique_target_total = SIZE_FRACTIONS[size_name] * pool_total
+    inclusion: dict[tuple[str, str], float] = {}
+    for (lang, cat), tokens_in_pool in pool_tokens.items():
+        share = CATEGORY_SHARES.get(cat, CATEGORY_SHARES["general"])
+        target = (unique_target_total / 2.0) * share
+        inclusion[(lang, cat)] = min(1.0, target / max(1, tokens_in_pool))
+
+    writers: dict[tuple[str, str], _ShardWriter] = {}
+    holdout_writers: dict[tuple[str, str], _ShardWriter] = {}
+    strata_stats: dict[str, dict] = {}
+    holdout_tokens = 0
+
+    def writer_for(store: dict, stratum: tuple[str, str], subdir: Path) -> _ShardWriter:
+        if stratum not in store:
+            store[stratum] = _ShardWriter(
+                subdir / stratum[0] / stratum[1], vocab_size, fingerprint, shard_max_tokens
+            )
+        return store[stratum]
+
+    for stratum, paths in strata_paths.items():
+        salt = f"{seed}:{stratum[0]}/{stratum[1]}"
+        threshold = holdout_fraction + inclusion[stratum] * (1.0 - holdout_fraction)
+        subset_writer = writer_for(writers, stratum, output)
+        holdout_writer = writer_for(holdout_writers, stratum, output.parent / "holdout")
+        included_docs = 0
+        for path in paths:
+            shard = load_shard(path)
+            for start, end in shard.document_spans():
+                tokens = np.asarray(shard.tokens[start:end])
+                fraction = _hash_fraction(tokens, salt)
+                if fraction < holdout_fraction:
+                    holdout_writer.add_document(tokens)
+                    holdout_tokens += int(tokens.shape[0])
+                elif fraction < threshold:
+                    subset_writer.add_document(tokens)
+                    included_docs += 1
+            shard.close()
+        strata_stats[f"{stratum[0]}/{stratum[1]}"] = {
+            "pool_tokens": pool_tokens[stratum],
+            "unique_tokens": subset_writer.tokens,
+            "documents_included": included_docs,
+            "inclusion": inclusion[stratum],
+        }
+    for writer in writers.values():
+        writer.flush()
+    for writer in holdout_writers.values():
+        writer.flush()
+
+    unique_total = sum(int(s["unique_tokens"]) for s in strata_stats.values())
+    nominal = get_model_config(size_name).parameter_count
+    target_seen = TOKENS_PER_PARAM * nominal
+    epochs = max(1, min(MAX_EPOCHS, math.ceil(target_seen / max(1, unique_total))))
+    manifest = {
+        "size": size_name,
+        "seed": seed,
+        "unique_fraction_of_pool": SIZE_FRACTIONS[size_name],
+        "pool_tokens": pool_total,
+        "unique_tokens": unique_total,
+        "holdout_tokens": holdout_tokens,
+        "recommended_epochs": epochs,
+        "seen_tokens": unique_total * epochs,
+        "tokens_per_parameter_seen": (unique_total * epochs) / nominal,
+        "vocab_size": vocab_size,
+        "vocab_fingerprint": fingerprint,
+        "strata": strata_stats,
+    }
+    output.mkdir(parents=True, exist_ok=True)
+    (output / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    return manifest
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Boyut bazli alt kume uretimi.")
+    parser.add_argument("--master", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--size", choices=sorted(SIZE_FRACTIONS), required=True)
+    parser.add_argument("--seed", type=int, default=0)
+    args = parser.parse_args()
+    manifest = build_subset(args.master, args.output, args.size, seed=args.seed)
+    print(
+        f"size={manifest['size']} unique={manifest['unique_tokens']:,} "
+        f"epochs={manifest['recommended_epochs']} manifest={args.output / 'manifest.json'}"
+    )
+
+
+if __name__ == "__main__":
+    main()
