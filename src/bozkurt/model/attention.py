@@ -15,6 +15,7 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 
 from bozkurt.config import ModelConfig
+from bozkurt.model.norm import RMSNorm
 from bozkurt.model.rope import RotaryEmbedding, apply_rotary_embedding
 
 
@@ -31,6 +32,8 @@ class SelfAttention(nn.Module):
         kv_dim = (config.n_heads + 2 * self.n_kv_heads) * config.head_dim
         self.qkv_proj = nn.Linear(config.d_model, kv_dim, bias=False)
         self.out_proj = nn.Linear(config.d_model, config.d_model, bias=False)
+        self.q_norm = RMSNorm(config.head_dim, config.norm_eps) if config.qk_norm else None
+        self.k_norm = RMSNorm(config.head_dim, config.norm_eps) if config.qk_norm else None
 
     def forward(self, x: Tensor) -> Tensor:
         batch, seq_len, _ = x.shape
@@ -40,6 +43,10 @@ class SelfAttention(nn.Module):
         query = qkv[:, :, : self.n_heads].transpose(1, 2)
         key = qkv[:, :, self.n_heads : self.n_heads + self.n_kv_heads].transpose(1, 2)
         value = qkv[:, :, self.n_heads + self.n_kv_heads :].transpose(1, 2)
+
+        if self.q_norm is not None:
+            query = self.q_norm(query)
+            key = self.k_norm(key)
 
         cosine, sine = self.rotary.cos_sin(seq_len, x.device, x.dtype)
         query = apply_rotary_embedding(query, cosine, sine)
