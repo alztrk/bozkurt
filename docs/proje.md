@@ -179,8 +179,10 @@ boyut bazında hesaplar: `research/kv-cache-context-memory.md`.
 2. Transformer mimarisi (v0.1–v0.4 + MTP/spekülatif üretim) — **tamamlandı**
 3. Veri hattı araçları (Rust filtre + dil etiketi, Rust tokenizer, Python
    dataset paketi, denetim) — **tamamlandı**; derlem planı hazır
-   (MIT-only, TR/EN eşit, kod/matematik/tarih/kültür: `research/corpus-plan.md`),
-   gerçek indirme kod/tarih kategorisi kararlarıyla başlayacak
+   (MIT-only + onaylı istisnalar, TR/EN eşit, beş kategori:
+   `research/corpus-plan.md`, 20B araştırması: `research/corpus-20b.md`);
+   boyuta göre iç içe alt kümeler hazır (`dataset/subset.py`),
+   gerçek indirme kaynak onaylarıyla başlayacak
 4. Tokenizer — **tamamlandı** (bkz. madde 3; gerçek sözlük, derlem gelince eğitilecek)
 5. Eğitim hattı (eğitim/değerlendirme/örnek araçları) — **tamamlandı**;
    kısa pilot koşu gerçek derlemle yapılacak

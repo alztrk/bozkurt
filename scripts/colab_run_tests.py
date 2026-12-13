@@ -1,7 +1,7 @@
 """Colab VM'inde test takimini kosar (zip yuklenmis olmali).
 
 Kullanim (yerel terminalden):
-    python -m zipfile -c bozkurt_test.zip src tests
+    python -m zipfile -c bozkurt_test.zip src tests scripts
     colab new -s agent-test --gpu T4
     colab upload -s agent-test bozkurt_test.zip /content/bozkurt_test.zip
     colab exec -s agent-test -f scripts/colab_run_tests.py
