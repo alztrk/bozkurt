@@ -563,28 +563,30 @@ fn trim_to_utf8(slice: &[u8]) -> &[u8] {
     }
 }
 
-fn count_substrings(texts: &[String], counts: &mut HashMap<Vec<u8>, u64>) {
+fn count_substrings<'a>(texts: &'a [String], counts: &mut HashMap<&'a [u8], u64>) {
     for text in texts {
         let bytes = text.as_bytes();
-        for i in 0..bytes.len() {
-            for len in 2..=8usize {
-                if i + len > bytes.len() {
+        let boundaries: Vec<usize> = text
+            .char_indices()
+            .map(|(i, _)| i)
+            .chain(std::iter::once(bytes.len()))
+            .collect();
+        for (char_index, &start) in boundaries.iter().enumerate() {
+            for char_len in 2..=8usize {
+                let Some(&end) = boundaries.get(char_index + char_len) else {
                     break;
-                }
-                let sub = &bytes[i..i + len];
-                if std::str::from_utf8(sub).is_ok() {
-                    *counts.entry(sub.to_vec()).or_insert(0) += 1;
-                }
+                };
+                *counts.entry(&bytes[start..end]).or_insert(0) += 1;
             }
         }
     }
 }
 
 fn select_entries(
-    counts: &HashMap<Vec<u8>, u64>,
+    counts: &HashMap<&[u8], u64>,
     wanted: usize,
 ) -> Vec<Vec<u8>> {
-    let mut scored: Vec<(&Vec<u8>, u64)> = counts.iter().map(|(k, &v)| (k, v)).collect();
+    let mut scored: Vec<(&&[u8], u64)> = counts.iter().map(|(k, &v)| (k, v)).collect();
     scored.sort_by(|a, b| {
         let score_a = b.1 * (b.0.len() as u64 - 1);
         let score_b = a.1 * (a.0.len() as u64 - 1);
@@ -593,7 +595,7 @@ fn select_entries(
             .then(b.0.len().cmp(&a.0.len()))
             .then(a.0.cmp(b.0))
     });
-    scored.into_iter().take(wanted).map(|(k, _)| k.clone()).collect()
+    scored.into_iter().take(wanted).map(|(k, _)| k.to_vec()).collect()
 }
 
 /// Sozluk egitimi: shard basina deterministik ornekleme + siklik*uzunluk siralamasi.
@@ -633,11 +635,13 @@ pub fn train_vocab(
 }
 
 /// Dil manifestinden dengeli ornekleme: her dil ayni bayt butcesini alir.
+/// `root` manifest'teki goreceli yollarin kokudur (or. "tr/general/shard_00000.txt").
 pub fn train_vocab_balanced(
     shards: &[PathBuf],
     manifest_path: &Path,
     vocab_size: usize,
     sample_bytes_per_shard: usize,
+    root: Option<&Path>,
 ) -> Result<Vec<Vec<u8>>, String> {
     if !(260..=65535).contains(&vocab_size) {
         return Err("vocab_size 260..=65535 araliginda olmali (u16 token siniri)".to_string());
@@ -669,17 +673,30 @@ pub fn train_vocab_balanced(
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let relative_name = format!("{parent_name}/{shard_name}");
+        let root_relative_name = match root {
+            Some(root_path) => shard
+                .strip_prefix(root_path)
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_else(|_| relative_name.clone()),
+            None => relative_name.clone(),
+        };
         let text = fs::read_to_string(shard).map_err(|e| e.to_string())?;
         for (index, record) in split_records(&text).iter().enumerate() {
             let lang = lang_of
-                .get(&(relative_name.clone(), index + 1))
+                .get(&(root_relative_name.clone(), index + 1))
+                .or_else(|| lang_of.get(&(relative_name.clone(), index + 1)))
                 .or_else(|| lang_of.get(&(shard_name.clone(), index + 1)))
                 .cloned()
                 .unwrap_or_else(|| "other".to_string());
             by_lang.entry(lang).or_default().push(record.clone());
         }
     }
-    let languages: Vec<String> = by_lang.keys().cloned().collect();
+    // TR ve EN ikisi de varsa diger etiketleri (other/und) orneklem disina al:
+    // amac iki dilde esit butce; kod kayitlari byte fallback ile yine kodlanir.
+    let mut languages: Vec<String> = by_lang.keys().cloned().collect();
+    if languages.iter().any(|l| l == "tr") && languages.iter().any(|l| l == "en") {
+        languages.retain(|l| l == "tr" || l == "en");
+    }
     if languages.is_empty() {
         return Err("manifestte dil bulunamadi".to_string());
     }
@@ -744,6 +761,27 @@ pub fn read_btok(path: &Path) -> Result<(usize, u64, Vec<u16>), String> {
     Ok((vocab_size, fingerprint, tokens))
 }
 
+/// Dizin agacindaki tum .txt dosyalarini sirali dondurur (recursive).
+pub fn collect_txt_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut files = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        for entry in fs::read_dir(&current).map_err(|e| e.to_string())? {
+            let path = entry.map_err(|e| e.to_string())?.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
+            {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
 pub fn encode_doc_dir(
     vocab_path: &Path,
     input: &Path,
@@ -761,18 +799,7 @@ pub fn encode_doc_dir(
         return Err(format!("cikti dizini bos olmali: {}", output.display()));
     }
     fs::create_dir_all(output).map_err(|e| e.to_string())?;
-    let mut shards: Vec<PathBuf> = Vec::new();
-    for entry in fs::read_dir(input).map_err(|e| e.to_string())? {
-        let path = entry.map_err(|e| e.to_string())?.path();
-        if path.is_file()
-            && path
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
-        {
-            shards.push(path);
-        }
-    }
-    shards.sort();
+    let shards = collect_txt_files(input)?;
     let mut written = 0usize;
     for shard in &shards {
         let text = fs::read_to_string(shard).map_err(|e| e.to_string())?;
@@ -780,7 +807,11 @@ pub fn encode_doc_dir(
         for record in split_records(&text) {
             tokens.extend(vocab.encode_document(&record));
         }
-        let out_path = output.join(shard.file_name().unwrap()).with_extension("btok");
+        let relative = shard.strip_prefix(input).unwrap_or(shard.as_path());
+        let out_path = output.join(relative).with_extension("btok");
+        if let Some(parent) = out_path.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
         write_btok(&out_path, &tokens, vocab.total_size(), fingerprint)?;
         written += 1;
     }
@@ -1041,7 +1072,7 @@ mod tests {
         )
         .unwrap();
         let shards = vec![filtered.join("shard_00000.txt")];
-        let entries = train_vocab_balanced(&shards, &manifest, 512, 8192).unwrap();
+        let entries = train_vocab_balanced(&shards, &manifest, 512, 8192, None).unwrap();
         let has_tr = entries.iter().any(|e| e.windows(6).any(|w| w == b"Ankara"));
         let has_en = entries.iter().any(|e| e.windows(7).any(|w| w == b"Machine"));
         assert!(has_tr && has_en, "iki dilden de alt diziler bekleniyor");

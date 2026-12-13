@@ -2,7 +2,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use bozkurt_tools::{
-    decode_btok, encode_doc_dir, read_vocab, train_vocab, train_vocab_balanced, write_vocab,
+    collect_txt_files, decode_btok, encode_doc_dir, read_vocab, train_vocab,
+    train_vocab_balanced, write_vocab,
 };
 
 fn usage() -> ! {
@@ -14,19 +15,7 @@ fn usage() -> ! {
 }
 
 fn list_shards(dir: &Path) -> Result<Vec<PathBuf>, String> {
-    let mut shards = Vec::new();
-    for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
-        let path = entry.map_err(|e| e.to_string())?.path();
-        if path.is_file()
-            && path
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
-        {
-            shards.push(path);
-        }
-    }
-    shards.sort();
-    Ok(shards)
+    collect_txt_files(dir)
 }
 
 fn main() -> ExitCode {
@@ -52,6 +41,7 @@ fn main() -> ExitCode {
                         Path::new(manifest),
                         vocab_size,
                         sample_kib * 1024,
+                        Some(Path::new(&args[1])),
                     )?
                 } else {
                     train_vocab(&shards, vocab_size, sample_kib * 1024)?
