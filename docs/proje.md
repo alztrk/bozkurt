@@ -144,6 +144,16 @@ kolunda Google'ın TurboQuant araştırması (3–4 bit, ölçülebilir kayıps�
 eksenleri ayrıca çalışılacak (`research/turboquant-improvements.md`).
 MLA gibi gizil sıkıştırma da aday ama en karmaşık yol.
 
+Eğitim belleği ayrı bir cephedir ve ayrıca çalışılacak: 128k bağlamda
+eğitim hesabının %91–97'si dikkatten gelir; yani tam dikkatle uzun eğitim
+ekonomik değildir. Yolumuz: gradient checkpointing, parçalı cross-entropy
+(logitler 128k'da tek başına 12 GiB tutar), FlashAttention ve en önemlisi
+kısa bağlamda ucuz öğrenip uzun bağlamı sonda kısa aşamalarla öğretmek;
+32k+ kademelerinde kayan pencereli/hibrit dikkat hız için zorunlu aday
+olacak. Optimizer tarafında da AdamW durumu 1B'de 7,5 GiB tuttuğu için
+8-bit Adam ve Muon aynı düzende karşılaştırılacak. Ayrıntılar:
+`research/training-memory-128k.md`.
+
 Sıralama bilinçli: önce transformer tasarlanacak (v0.1), context ve KV cache
 bu sırada öğrenilecek, örnek kodlar incelenecek; bellek verimli yapı bu
 bilgilerle tasarımın içine yazılacak, sonradan yamanmayacak. Ayrıntılar ve
