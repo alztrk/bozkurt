@@ -104,6 +104,24 @@ class ModelSizeTests(unittest.TestCase):
             ModelConfig(**base, sandwich_norm=True).parameter_count, 30_368,
         )
 
+    def test_yarn_config_validation_and_factor(self) -> None:
+        config = ModelConfig(
+            d_model=512, n_layers=2, n_heads=8, ffn_dim=1408,
+            max_seq_len=4096, rope_scaling="yarn", original_max_seq_len=1024,
+        )
+        self.assertEqual(config.rope_scaling_factor, 4.0)
+        self.assertEqual(ModelConfig(
+            d_model=512, n_layers=2, n_heads=8, ffn_dim=1408,
+        ).rope_scaling_factor, 1.0)
+        base = dict(d_model=512, n_layers=2, n_heads=8, ffn_dim=1408)
+        with self.assertRaises(ValueError):
+            ModelConfig(**base, rope_scaling="yarn")  # orijinal uzunluk yok
+        with self.assertRaises(ValueError):
+            ModelConfig(
+                **base, rope_scaling="yarn", original_max_seq_len=2048,
+                max_seq_len=2048,
+            )  # orijinal < hedef olmali
+
     def test_unknown_size_rejected(self) -> None:
         with self.assertRaises(ValueError):
             get_model_config("2b")

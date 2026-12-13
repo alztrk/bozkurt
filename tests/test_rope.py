@@ -84,6 +84,37 @@ class RotaryEmbeddingTests(unittest.TestCase):
         rope(x, cos, sin).sum().backward()
         self.assertTrue(torch.isfinite(x.grad).all())
 
+    def test_yarn_keeps_high_frequencies_and_scales_low(self) -> None:
+        plain = RotaryEmbedding(head_dim=64, base=10_000.0)
+        yarn = RotaryEmbedding(
+            head_dim=64, base=10_000.0, scaling_factor=4.0,
+            original_max_seq_len=1024,
+        )
+        p = plain.inverse_frequency
+        y = yarn.inverse_frequency
+        # En yuksek frekans (indeks 0) degismeden kalir.
+        self.assertAlmostEqual(y[0].item(), p[0].item(), places=7)
+        # En dusuk frekans belirgin bicimde enterpole edilir (1/4'e yakin).
+        self.assertLess(y[-1].item(), 0.5 * p[-1].item())
+        # Tum oranlar [1/4, 1] araliginda.
+        ratios = y / p
+        self.assertTrue((ratios >= 0.25 - 1e-6).all())
+        self.assertTrue((ratios <= 1.0 + 1e-6).all())
+
+    def test_yarn_attention_temperature_scale(self) -> None:
+        yarn = RotaryEmbedding(
+            head_dim=8, scaling_factor=4.0, original_max_seq_len=1024,
+        )
+        expected_scale = 0.1 * math.log(4.0) + 1.0
+        cos, sin = yarn.cos_sin(1, torch.device("cpu"), torch.float32)
+        # Konum 0'da cos=1 -> olcek dogrudan gorunur.
+        self.assertAlmostEqual(cos[0, 0, 0, 0].item(), expected_scale, places=6)
+        self.assertAlmostEqual(sin[0, 0, 0, 0].item(), 0.0, places=7)
+
+    def test_yarn_requires_original_length(self) -> None:
+        with self.assertRaises(ValueError):
+            RotaryEmbedding(head_dim=8, scaling_factor=4.0)
+
     def test_invalid_args_rejected(self) -> None:
         with self.assertRaises(ValueError):
             RotaryEmbedding(head_dim=7)

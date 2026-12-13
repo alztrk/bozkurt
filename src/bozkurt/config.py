@@ -16,6 +16,7 @@ ileri asamda gercek modelle karsilastirilarak dogrulanacaktir.
 """
 
 from dataclasses import dataclass
+from typing import Literal
 
 VOCAB_SIZE = 16_384
 HEAD_DIM = 64
@@ -45,6 +46,11 @@ class ModelConfig:
     qk_norm: bool = False
     sandwich_norm: bool = False
     scale_embedding_by_sqrt_d: bool = False
+    # --- Baglam uzatma (YaRN; varsayilan olceksiz RoPE) ---
+    rope_scaling: Literal["none", "yarn"] = "none"
+    original_max_seq_len: int | None = None
+    yarn_beta_fast: float = 32.0
+    yarn_beta_slow: float = 1.0
 
     def __post_init__(self) -> None:
         if self.d_model <= 0 or self.n_layers <= 0 or self.n_heads <= 0 or self.ffn_dim <= 0:
@@ -74,6 +80,15 @@ class ModelConfig:
                 raise ValueError("global_layer_interval en az 2 olmali")
         if self.global_rope_base is not None and self.global_rope_base <= 1.0:
             raise ValueError("global_rope_base 1'den buyuk olmali")
+        if self.rope_scaling not in ("none", "yarn"):
+            raise ValueError("rope_scaling 'none' veya 'yarn' olmali")
+        if self.rope_scaling == "yarn":
+            if self.original_max_seq_len is None or self.original_max_seq_len < 1:
+                raise ValueError("YaRN icin pozitif original_max_seq_len gerekli")
+            if self.original_max_seq_len >= self.max_seq_len:
+                raise ValueError("original_max_seq_len, max_seq_len'den kucuk olmali")
+            if not (self.yarn_beta_fast > self.yarn_beta_slow > 0):
+                raise ValueError("yarn_beta_fast > yarn_beta_slow > 0 olmali")
 
     @property
     def head_dim(self) -> int:
@@ -94,6 +109,13 @@ class ModelConfig:
     def layer_window_size(self, layer_index: int) -> int | None:
         """Katmanin dikkat penceresi; global katmanda None (tam dikkat)."""
         return None if self.is_global_layer(layer_index) else self.attention_window_size
+
+    @property
+    def rope_scaling_factor(self) -> float:
+        if self.rope_scaling == "yarn":
+            assert self.original_max_seq_len is not None
+            return self.max_seq_len / self.original_max_seq_len
+        return 1.0
 
     def layer_rope_base(self, layer_index: int) -> float:
         """Katmanin RoPE tabani; global katmanlarda global_rope_base (varsa) kullanilir."""
