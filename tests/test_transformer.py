@@ -500,5 +500,35 @@ class ReviewFixTests(unittest.TestCase):
             layer.write(3, torch.empty(1, 2, 2, 4), torch.empty(1, 2, 2, 4))
 
 
+class LoopedModelTests(unittest.TestCase):
+    def _looped_model(self) -> CausalTransformer:
+        config = ModelConfig(
+            d_model=32, n_layers=2, n_heads=4, ffn_dim=64,
+            vocab_size=300, max_seq_len=16, loop_count=3,
+        )
+        return CausalTransformer(config).eval()
+
+    def test_looped_chunked_matches_full(self) -> None:
+        torch.manual_seed(0)
+        model = self._looped_model()
+        ids = torch.randint(0, 300, (1, 6))
+        with torch.no_grad():
+            full = model(ids)
+            _, past = model(ids[:, :4], use_cache=True)
+            self.assertEqual(len(past.layers), 6)  # 2 benzersiz x 3 yineleme
+            tail = model(ids[:, 4:], past_key_values=past)
+        self.assertTrue(torch.allclose(full[:, 4:], tail, atol=1e-5))
+
+    def test_looped_generate_and_param_count(self) -> None:
+        torch.manual_seed(0)
+        model = self._looped_model()
+        prompt = torch.randint(0, 300, (1, 3))
+        out = model.generate(prompt, max_new_tokens=4)
+        self.assertEqual(out.shape, (1, 7))
+        with torch.device("meta"):
+            meta = CausalTransformer(model.config)
+        self.assertEqual(meta.parameter_count(), model.config.parameter_count)
+
+
 if __name__ == "__main__":
     unittest.main()

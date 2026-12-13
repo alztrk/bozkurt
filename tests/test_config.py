@@ -165,6 +165,17 @@ class ModelSizeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ModelConfig(**base, mtp_depth=9)
 
+    def test_loop_count_effective_depth_and_params(self) -> None:
+        base = dict(d_model=32, n_layers=2, n_heads=4, ffn_dim=64,
+                    vocab_size=300, max_seq_len=64)
+        plain = ModelConfig(**base)
+        looped = ModelConfig(**base, loop_count=4)
+        self.assertEqual(looped.effective_n_layers, 8)
+        # Parametre sayisi benzersiz bloklara gore: yineleme sayisi degistirmez.
+        self.assertEqual(looped.parameter_count, plain.parameter_count)
+        with self.assertRaises(ValueError):
+            ModelConfig(**base, loop_count=0)
+
     def test_unknown_size_rejected(self) -> None:
         with self.assertRaises(ValueError):
             get_model_config("2b")

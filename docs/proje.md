@@ -203,7 +203,9 @@ için geçerlidir; opsiyonel alanlar varsayılanlarıyla birlikte şunlardır:
 `gated_attention=False`, `rope_fraction=1.0`, `nope_layer_interval=None`,
 `final_logit_softcap=None`, `gradient_checkpointing=False`,
 `rope_scaling="none"`, `original_max_seq_len=None`,
-`yarn_beta_fast=32`, `yarn_beta_slow=1`, `mtp_depth=0`.
+`yarn_beta_fast=32`, `yarn_beta_slow=1`, `mtp_depth=0`, `loop_count=1`
+(yinelemeli derinlik: benzersiz bloklar bu kez çalışır; parametre sayısı
+benzersiz bloklara göredir — `research/looped-transformer.md`).
 (Bu alanlar parametre sayısını etkileyebilir; analitik formül hepsini hesaba katar.)
 
 | Boyut | Gizli genişlik | Katman | Başlık | FFN | Bağlam | Parametre |

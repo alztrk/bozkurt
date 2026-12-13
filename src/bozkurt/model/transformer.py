@@ -83,27 +83,33 @@ class CausalTransformer(nn.Module):
             hidden = hidden * math.sqrt(self.config.d_model)
 
         presents: list[KeyValue] = []
-        for index, block in enumerate(self.blocks):
-            past = None if past_key_values is None else past_key_values.layers[index]
-            if static_cache is not None:
-                hidden, _ = block(
-                    hidden,
-                    absolute_offset=past_len,
-                    static_layer=static_cache.layers[index],
+        for loop_index in range(self.config.loop_count):
+            for index, block in enumerate(self.blocks):
+                effective_index = loop_index * self.config.n_layers + index
+                past = (
+                    None
+                    if past_key_values is None
+                    else past_key_values.layers[effective_index]
                 )
-            elif use_cache:
-                hidden, present = block(
-                    hidden, past, absolute_offset=past_len, use_cache=True
-                )
-                presents.append(present)
-            else:
-                hidden = block(
-                    hidden,
-                    past,
-                    absolute_offset=past_len,
-                    use_cache=False,
-                    key_padding_mask=key_padding_mask,
-                )
+                if static_cache is not None:
+                    hidden, _ = block(
+                        hidden,
+                        absolute_offset=past_len,
+                        static_layer=static_cache.layers[effective_index],
+                    )
+                elif use_cache:
+                    hidden, present = block(
+                        hidden, past, absolute_offset=past_len, use_cache=True
+                    )
+                    presents.append(present)
+                else:
+                    hidden = block(
+                        hidden,
+                        past,
+                        absolute_offset=past_len,
+                        use_cache=False,
+                        key_padding_mask=key_padding_mask,
+                    )
         return self.final_norm(hidden), presents
 
     def forward(
@@ -129,9 +135,9 @@ class CausalTransformer(nn.Module):
                 "statik cache yalnizca cikarimdadir; egitimde dinamik cache kullanin "
                 "(yerinde yazma geri yayilim surum sayacini bozar)"
             )
-        if static_cache is not None and len(static_cache.layers) != self.config.n_layers:
+        if static_cache is not None and len(static_cache.layers) != self.config.effective_n_layers:
             raise ValueError("statik cache, katman sayisi kadar tampon icermeli")
-        if past_key_values is not None and len(past_key_values.layers) != self.config.n_layers:
+        if past_key_values is not None and len(past_key_values.layers) != self.config.effective_n_layers:
             raise ValueError("cache, katman sayisi kadar (K, V) cifti icermeli")
         if static_cache is not None:
             past_len = static_cache.length
@@ -298,7 +304,7 @@ class CausalTransformer(nn.Module):
             else:
                 cache_dtype = next(self.parameters()).dtype
             static_cache = StaticKVCache.allocate(
-                layer_count=self.config.n_layers,
+                layer_count=self.config.effective_n_layers,
                 batch=input_ids.shape[0],
                 n_kv_heads=self.config.effective_n_kv_heads,
                 capacity=capacity,
@@ -374,7 +380,7 @@ class CausalTransformer(nn.Module):
             else:
                 cache_dtype = next(self.parameters()).dtype
             cache = StaticKVCache.allocate(
-                layer_count=self.config.n_layers,
+                layer_count=self.config.effective_n_layers,
                 batch=batch * num_beams,
                 n_kv_heads=self.config.effective_n_kv_heads,
                 capacity=prompt_len + remaining,
@@ -539,7 +545,7 @@ class CausalTransformer(nn.Module):
         else:
             cache_dtype = next(self.parameters()).dtype
         cache = StaticKVCache.allocate(
-            layer_count=self.config.n_layers,
+            layer_count=self.config.effective_n_layers,
             batch=1,
             n_kv_heads=self.config.effective_n_kv_heads,
             capacity=target_len,
