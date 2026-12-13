@@ -32,6 +32,23 @@ class ModelSizeTests(unittest.TestCase):
         for config in MODEL_SIZES.values():
             self.assertEqual(config.ffn_dim * 4, config.d_model * 11)
 
+    def test_context_scales_with_size(self) -> None:
+        expected = {
+            "50m": 2048,
+            "150m": 2048,
+            "300m": 4096,
+            "500m": 4096,
+            "750m": 8192,
+            "1b": 8192,
+        }
+        actual = {name: config.max_seq_len for name, config in MODEL_SIZES.items()}
+        self.assertEqual(actual, expected)
+        # Baglam parametre sayisina gore artar (azalmadan), hepsi 2'nin kuvveti.
+        contexts = list(actual.values())
+        self.assertEqual(contexts, sorted(contexts))
+        for ctx in contexts:
+            self.assertEqual(ctx & (ctx - 1), 0)
+
     def test_unknown_size_rejected(self) -> None:
         with self.assertRaises(ValueError):
             get_model_config("2b")
