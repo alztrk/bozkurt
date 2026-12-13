@@ -152,6 +152,16 @@ bağlam müfredatı fazlarında (örn. 512 token) denenebilir. Decode
 (üretim) verimi batch'li çıkarımda ayrıca ve daha yüksek olur — hedef
 eğitim adımıyla çıkarım akışı karıştırılmamalıdır.
 
+**Chunked LM-head deneyi (negatif sonuç):** Hidden üzerinden parçalı
+LM-head+CE uygulandı ve L4'te ölçüldü: seq1024/b12 71,6K → 46,5K,
+seq2048/b8 63,3K → 41,7K token/sn (belirgin yavaşlama). Sebep:
+`hidden_states()` derlenmiş forward'ı baypas edip gövdeyi eager çalıştırıyor
+ve parça döngüsü ek çekirdek başlatma getiriyor. Doğru yol, derlenmiş
+grafın içinde kalan Liger/Cut-CE benzeri fused kernel'dir; naif Python
+chunking'i kazandırmıyor. Eğitim yolu bu yüzden tam-logit + chunked CE'ye
+geri alındı (`hidden_states` ve chunked-from-hidden yardımcıları deney
+amacıyla korundu).
+
 ## 4. Kaynaklar
 
 1. Dao ve ark., *FlashAttention: Fast and Memory-Efficient Exact Attention
