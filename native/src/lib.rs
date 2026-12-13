@@ -1,4 +1,350 @@
-//! Bozkurt veri hatti ortak kutuphanesi (iskelet).
+//! Bozkurt veri hatti ortak kutuphanesi.
 //!
-//! BTID belirtec dosyasi bicimi ve CLI sozlesmesi buradaki uygulamadan
-//! bagimsiz olarak ayrica belgelenecektir (bkz. docs/proje.md).
+//! Format sozlesmesi: docs/btid-format.md (BTID v2).
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+
+pub const MAX_RECORD_BYTES: usize = 1024 * 1024;
+pub const MIN_RECORD_BYTES: usize = 200;
+pub const MIN_WORDS: usize = 30;
+pub const MIN_LETTER_RATIO: f64 = 0.55;
+pub const MAX_CONTROL_RATIO: f64 = 0.01;
+pub const MAX_REPEATED_RATIO: f64 = 0.45;
+
+/// Bos satirla (satir bosluk/tab icerebilir) ayrilmis kayitlari dondurur.
+/// CRLF satir sonlari LF'e normalize edilir.
+pub fn split_records(text: &str) -> Vec<String> {
+    let mut records = Vec::new();
+    let mut current: Vec<&str> = Vec::new();
+    for line in text.split('\n') {
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        if line.trim().is_empty() {
+            if !current.is_empty() {
+                records.push(current.join("\n"));
+                current.clear();
+            }
+        } else {
+            current.push(line);
+        }
+    }
+    if !current.is_empty() {
+        records.push(current.join("\n"));
+    }
+    records
+}
+
+fn is_cjk(ch: char) -> bool {
+    let c = ch as u32;
+    (0x3400..=0x4DBF).contains(&c)
+        || (0x4E00..=0x9FFF).contains(&c)
+        || (0xF900..=0xFAFF).contains(&c)
+        || (0x3040..=0x30FF).contains(&c) // Hiragana + Katakana
+        || (0xAC00..=0xD7AF).contains(&c) // Hangul heceler
+        || (0x0E00..=0x0E7F).contains(&c) // Thai
+}
+
+fn word_count(text: &str) -> usize {
+    let whitespace_words = text.split_whitespace().count();
+    let cjk_chars = text.chars().filter(|&ch| is_cjk(ch)).count();
+    whitespace_words + cjk_chars
+}
+
+/// Kopya anahtari: kucuk harf + tek bosluklara indirgenmis metin.
+pub fn normalize_for_dedup(text: &str) -> String {
+    text.split_whitespace()
+        .map(|word| word.to_lowercase())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Tek kaydin reddedilme nedeni; None = kabul.
+pub fn rejection_reason(text: &str) -> Option<&'static str> {
+    let bytes = text.len();
+    if bytes > MAX_RECORD_BYTES {
+        return Some("too_large");
+    }
+    if bytes < MIN_RECORD_BYTES {
+        return Some("too_short");
+    }
+    let mut visible = 0usize;
+    let mut alphanumeric = 0usize;
+    let mut controls = 0usize;
+    let mut char_counts: HashMap<char, usize> = HashMap::new();
+    for ch in text.chars() {
+        if ch == '\n' || ch == '\t' || ch == '\r' {
+            continue;
+        }
+        if ch.is_control() {
+            controls += 1;
+            continue;
+        }
+        if ch.is_whitespace() {
+            continue;
+        }
+        visible += 1;
+        if ch.is_alphanumeric() {
+            alphanumeric += 1;
+        }
+        *char_counts.entry(ch).or_insert(0) += 1;
+    }
+    if visible == 0 {
+        return Some("too_short");
+    }
+    if controls as f64 / visible as f64 > MAX_CONTROL_RATIO {
+        return Some("control_noise");
+    }
+    if word_count(text) < MIN_WORDS {
+        return Some("too_few_words");
+    }
+    if (alphanumeric as f64) / (visible as f64) < MIN_LETTER_RATIO {
+        return Some("low_letter_ratio");
+    }
+    let max_repeat = char_counts.values().copied().max().unwrap_or(0);
+    if max_repeat as f64 / visible as f64 > MAX_REPEATED_RATIO {
+        return Some("repeated_char");
+    }
+    None
+}
+
+#[derive(Default)]
+pub struct FilterReport {
+    pub accepted: usize,
+    pub rejected: HashMap<&'static str, usize>,
+    pub rows: Vec<(String, usize, String)>,
+}
+
+/// Castirici adim: input dir altindaki .txt shard'lari sirayla filtreler.
+/// Cikti dizini yeni ya da bos olmalidir; girdi dosyalarina dokunulmaz.
+/// (Paralellik sonraki adimda eklenecek.)
+pub fn run_filter(input: &Path, output: &Path) -> Result<FilterReport, String> {
+    if !input.is_dir() {
+        return Err(format!("girdi dizini yok: {}", input.display()));
+    }
+    let input_abs = fs::canonicalize(input)
+        .map_err(|e| format!("girdi cozümlenemedi: {e}"))?;
+    if output.exists() {
+        if !output.is_dir() {
+            return Err(format!("cikti bir dizin degil: {}", output.display()));
+        }
+        if fs::read_dir(output).map_err(|e| e.to_string())?.next().is_some() {
+            return Err(format!("cikti dizini bos olmali: {}", output.display()));
+        }
+        let output_abs = fs::canonicalize(output)
+            .map_err(|e| format!("cikti cozümlenemedi: {e}"))?;
+        if output_abs == input_abs {
+            return Err("cikti dizini girdi ile ayni olamaz".to_string());
+        }
+    } else {
+        fs::create_dir_all(output).map_err(|e| format!("cikti olusturulamadi: {e}"))?;
+    }
+
+    let mut shards: Vec<PathBuf> = Vec::new();
+    for entry in fs::read_dir(input).map_err(|e| e.to_string())? {
+        let path = entry.map_err(|e| e.to_string())?.path();
+        let is_txt = path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"));
+        if path.is_file() && is_txt {
+            shards.push(path);
+        }
+    }
+    shards.sort();
+
+    let mut report = FilterReport::default();
+    let mut seen: HashSet<String> = HashSet::new();
+    for shard in &shards {
+        let shard_name = shard
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let bytes = fs::read(shard).map_err(|e| e.to_string())?;
+        let raw_records = split_raw_records(&bytes);
+        let mut out = fs::File::create(output.join(&shard_name))
+            .map_err(|e| format!("cikti shard olusturulamadi: {e}"))?;
+        for (index, raw) in raw_records.iter().enumerate() {
+            let record_number = index + 1;
+            let text = match std::str::from_utf8(raw) {
+                Ok(t) => t.to_string(),
+                Err(_) => {
+                    reject(&mut report, &shard_name, record_number, "invalid_utf8");
+                    continue;
+                }
+            };
+            if let Some(reason) = rejection_reason(&text) {
+                reject(&mut report, &shard_name, record_number, reason);
+                continue;
+            }
+            if !seen.insert(normalize_for_dedup(&text)) {
+                reject(&mut report, &shard_name, record_number, "duplicate");
+                continue;
+            }
+            report.accepted += 1;
+            writeln!(out, "{text}\n").map_err(|e| e.to_string())?;
+        }
+    }
+
+    let mut csv = String::from("shard,record,reason\n");
+    for (shard, number, reason) in &report.rows {
+        csv.push_str(&format!("{shard},{number},{reason}\n"));
+    }
+    fs::write(output.join("filter_report.csv"), csv)
+        .map_err(|e| format!("rapor yazilamadi: {e}"))?;
+    Ok(report)
+}
+
+fn reject(report: &mut FilterReport, shard: &str, number: usize, reason: &'static str) {
+    *report.rejected.entry(reason).or_insert(0) += 1;
+    report.rows.push((shard.to_string(), number, reason.to_string()));
+}
+
+/// UTF-8 denetimi oncesi ham bayt kayitlari (bos satir ayiricilar dahil bolme).
+fn split_raw_records(bytes: &[u8]) -> Vec<Vec<u8>> {
+    let mut records = Vec::new();
+    let mut current: Vec<u8> = Vec::new();
+    for chunk in bytes.split(|b| *b == b'\n') {
+        let line: &[u8] = chunk.strip_suffix(b"\r").unwrap_or(chunk);
+        let blank = line.iter().all(|b| *b == b' ' || *b == b'\t' || *b == b'\r');
+        if blank {
+            if !current.is_empty() {
+                records.push(std::mem::take(&mut current));
+            }
+        } else {
+            if !current.is_empty() {
+                current.push(b'\n');
+            }
+            current.extend_from_slice(line);
+        }
+    }
+    if !current.is_empty() {
+        records.push(current);
+    }
+    records
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn long_text(_fill: char, words: usize) -> String {
+        // >=200 bayt, kelime sayisi yeterli, cesitli harfli ornek metin
+        let mut text = (0..words)
+            .map(|i| format!("soz{i:03}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut extra = 0;
+        while text.len() < 220 {
+            text.push_str(&format!(" eksoz{extra}"));
+            extra += 1;
+        }
+        text
+    }
+
+    #[test]
+    fn splits_on_blank_lines_with_crlf_and_spaces() {
+        let text = "bir\niki\r\n \t\nuc\r\ndort\n\n\nbes";
+        assert_eq!(split_records(text), vec!["bir\niki", "uc\ndort", "bes"]);
+    }
+
+    #[test]
+    fn accepts_normal_record() {
+        assert_eq!(rejection_reason(&long_text('a', 40)), None);
+    }
+
+    #[test]
+    fn rejects_short() {
+        assert_eq!(rejection_reason("kisa metin"), Some("too_short"));
+    }
+
+    #[test]
+    fn rejects_too_few_words() {
+        let text = "a".repeat(300);
+        assert_eq!(rejection_reason(&text), Some("too_few_words"));
+    }
+
+    #[test]
+    fn rejects_low_letter_ratio() {
+        let text = "!".repeat(300) + " " + &"kelime ".repeat(35);
+        // gorunur karakterlerin cogu noktalama
+        assert_eq!(rejection_reason(&text), Some("low_letter_ratio"));
+    }
+
+    #[test]
+    fn rejects_repeated_char() {
+        let mut text = "a".repeat(500);
+        text.push_str(&" b".repeat(35));
+        assert_eq!(rejection_reason(&text), Some("repeated_char"));
+    }
+
+    #[test]
+    fn rejects_control_noise() {
+        let mut text = long_text('b', 40);
+        text.push('\u{1}');
+        text.push('\u{2}');
+        text.push('\u{7}');
+        assert_eq!(rejection_reason(&text), Some("control_noise"));
+    }
+
+    #[test]
+    fn dedup_normalizes_case_and_whitespace() {
+        let a = normalize_for_dedup("Merhaba  Dunya\nIyi");
+        let b = normalize_for_dedup("merhaba dunya iyi");
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn run_filter_end_to_end() {
+        let base = std::env::temp_dir().join(format!(
+            "bozkurt-filter-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let input = base.join("in");
+        let output = base.join("out");
+        fs::create_dir_all(&input).unwrap();
+        let good = long_text('g', 40);
+        let dup = good.to_uppercase();
+        let invalid: &[u8] = b"\xff\xfe bozuk \xff";
+        let mut shard = String::new();
+        shard.push_str(&good);
+        shard.push_str("\n\n");
+        shard.push_str(&dup);
+        shard.push_str("\n\n");
+        shard.push_str("kisa\n");
+        let mut bytes = shard.into_bytes();
+        bytes.extend_from_slice(b"\n\n");
+        bytes.extend_from_slice(invalid);
+        bytes.push(b'\n');
+        fs::write(input.join("shard_00000.txt"), &bytes).unwrap();
+
+        let report = run_filter(&input, &output).unwrap();
+        assert_eq!(report.accepted, 1);
+        assert_eq!(report.rejected.get("duplicate"), Some(&1));
+        assert_eq!(report.rejected.get("too_short"), Some(&1));
+        assert_eq!(report.rejected.get("invalid_utf8"), Some(&1));
+        let kept = fs::read_to_string(output.join("shard_00000.txt")).unwrap();
+        assert!(kept.contains(&good));
+        assert!(output.join("filter_report.csv").exists());
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn run_filter_rejects_nonempty_output() {
+        let base = std::env::temp_dir().join(format!(
+            "bozkurt-filter-test2-{}",
+            std::process::id()
+        ));
+        let input = base.join("in");
+        let output = base.join("out");
+        fs::create_dir_all(&input).unwrap();
+        fs::create_dir_all(&output).unwrap();
+        fs::write(output.join("x.txt"), "x").unwrap();
+        assert!(run_filter(&input, &output).is_err());
+        fs::remove_dir_all(&base).unwrap();
+    }
+}
