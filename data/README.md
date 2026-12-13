@@ -2,7 +2,7 @@
 
 | Alt dizin | İçerik |
 | --- | --- |
-| `raw/<dil>/<kategori>/` | Ham metin shard'ları (dil: `tr`/`en`; kategori: `code`, `math`, `history`, `culture`) |
+| `raw/<dil>/<kategori>/` | Ham metin shard'ları (dil: `tr`/`en`; kategori: `code`, `math`, `history`, `culture`, `general`) |
 | `filtered/` | Rust filtresinden geçmiş metin shard'ları + `language_manifest.csv` |
 | `tokenized/` | BTID biçiminde belirteç shard'ları (eğitimin okuduğu girdi) |
 | `tokenizer_16k_v2.vocab` | Öğrenilmiş sözlük (henüz eğitilmedi) |

@@ -132,26 +132,27 @@ REGISTRY = {
 
 PENDING = {
     ("en", "code"): "bigcode/the-stack: lisans 'other' + kapili erisim; karar bekleniyor (bkz. corpus-plan.md)",
-    ("en", "culture"): "segyges/OpenWebText2: MIT dogrulandi; streaming ornekleme adimi yazilacak",
+    ("en", "general"): "segyges/OpenWebText2: MIT dogrulandi; streaming ornekleme adimi yazilacak",
     ("en", "history"): "ayri MIT tarih derlemi yok; genel metinden anahtar-kelime etiketi plani",
-    ("tr", "culture"): "NumanKaanKaratas/turkish-sentences eklenecek (asagida aktif)",
+    ("en", "culture"): "genel havuzdan anahtar-kelime etiketi plani; hazir MIT kaynak yok",
+    ("tr", "culture"): "genel havuzdan anahtar-kelime etiketi plani; hazir MIT kaynak yok",
     ("tr", "history"): "MIT'li Turkce tarih/genel metin bulunamadi; lisans esnetme karari bekleniyor",
     ("tr", "code"): "MIT'li Turkce kod derlemi bulunamadi; bkz. corpus-plan.md bolum 3",
 }
-REGISTRY[("tr", "culture")] = (download_turkish_sentences, "NumanKaanKaratas/turkish-sentences (MIT)")
+REGISTRY[("tr", "general")] = (download_turkish_sentences, "NumanKaanKaratas/turkish-sentences (MIT)")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="MIT'li HF derlem indirici (TR/EN kategorili).")
     parser.add_argument("--lang", choices=("tr", "en", "all"), default="all")
-    parser.add_argument("--category", choices=("code", "math", "history", "culture"))
+    parser.add_argument("--category", choices=("code", "math", "history", "culture", "general"))
     parser.add_argument("--out-root", type=Path, default=ROOT / "data" / "raw")
     parser.add_argument("--limit", type=int, help="veri seti basina kayit siniri (smoke icin)")
     args = parser.parse_args()
 
     langs = ("tr", "en") if args.lang == "all" else (args.lang,)
     categories = (
-        (args.category,) if args.category else ("code", "math", "history", "culture")
+        (args.category,) if args.category else ("code", "math", "history", "culture", "general")
     )
     for lang in langs:
         for category in categories:
