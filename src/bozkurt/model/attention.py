@@ -26,7 +26,12 @@ class SelfAttention(nn.Module):
         self.head_dim = config.head_dim
         self.window_size = config.layer_window_size(layer_index)
         self.rotary = RotaryEmbedding(
-            config.head_dim, config.layer_rope_base(layer_index)
+            config.head_dim,
+            config.layer_rope_base(layer_index),
+            scaling_factor=config.rope_scaling_factor,
+            original_max_seq_len=config.original_max_seq_len,
+            beta_fast=config.yarn_beta_fast,
+            beta_slow=config.yarn_beta_slow,
         )
         kv_dim = (config.n_heads + 2 * self.n_kv_heads) * config.head_dim
         self.qkv_proj = nn.Linear(config.d_model, kv_dim, bias=False)
