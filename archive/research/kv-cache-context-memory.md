@@ -100,6 +100,32 @@ hâlidir; ama atılan bilgi geri gelmez.
 Bunlar mimariye sonradan eklenebilir; o yüzden v0.1'de KV cache tasarımının
 nicemlemeye uygun arayüzle (ölçek grupları vb.) yazılması yeterli.
 
+### 3.2b TurboQuant (Google Research, 2025/2026)
+
+TurboQuant, KV nicemlemede KIVI'nin halefi sayılabilecek bir yöntemdir: bf16
+yerine element başına 3–4 bit ile, ölçülebilir kalite kaybı olmadan ≥6× küçülme
+bildiriyor (LongBench ve iğne testlerinde tam puan civarı; Gemma, Mistral ve
+Llama-3.1-8B üzerinde). İki bileşeni var:
+
+- **PolarQuant:** Vektör rastgele döndürülür (Hadamard rotasyonu); döndürülmüş
+  koordinatlar kutupsal (polar) gösterime çevrilince açılar bilinen, dar bir
+  dağılımda toplanır. Böylece klasik blok nicemlemenin her blok için sakladığı
+  ölçek/ek yük (~1–2 bit/element) ortadan kalkar — asıl kazanç budur; yoksa
+  "3 bit" dediğiniz şey ölçeklerle 5 bit olurdu.
+- **QJL (1 bit artık):** İlk aşamanın artığına işaret-biti nicemleme uygulanır;
+  bu, dikkat skorundaki yanlılığı giderir. Yani toplam bütçe ~3–4 bit:
+  çoğunluğu PolarQuant, 1 biti QJL.
+
+Teorik iddia güçlü: makale, TurboQuant'ın her bit genişliğinde alt sınıra yakın
+optimal bozulma oranına ulaştığını kanıtlıyor (küçük sabit çarpan içinde).
+Pratik anlamı bizim için: GQA gibi mimari bir çarpanla birleşince çarpımsal
+kazanç büyür — örn. 1B'de GQA kv=4 (8×) + TurboQuant 4 bit (4×) = 32×
+(19,0 GiB → ~0,6 GiB, %96,9). Dikkat: bu çarpım, rotasyonun başlık boyutu 64'e
+uygulanabilirliğine ve bizim küçük modellerde iğne/perplexity ölçümlerimize
+bağlıdır; blog sayıları 8B sınıfı modellerden. Yine de nicemleme kolunda
+ilk denenecek yöntemlerden biri olmalı; çevrimiçi (streaming) çalıştığı için
+KV cache'in token-token yazım düzenine de uygundur.
+
 ### 3.3 Birleşim: %90 hedefi nasıl tutar?
 
 Azaltmalar çarpımsaldir. 1B @ 128k (baz: 19,0 GiB, MHA bf16) için örnekler:
@@ -152,4 +178,9 @@ anlamak için):
    https://arxiv.org/abs/2309.17453
 5. *Cost-Optimal Grouped-Query Attention for Long-Context Modeling*, 2025.
    https://arxiv.org/abs/2503.09579
-6. Proje içi: `research/transformer-nedir.md`, `research/dense-vs-moe.md`.
+6. Zandieh ve ark., *TurboQuant: Online Vector Quantization with Near-optimal
+   Distortion Rate*, 2025. https://arxiv.org/abs/2504.19874
+   (Google Research blogu: https://research.google/blog/turboquant-redefining-ai-efficiency-with-extreme-compression/)
+7. Han ve ark., *PolarQuant: Quantizing KV Caches with Polar Transformation*,
+   2025. https://arxiv.org/abs/2502.02617
+8. Proje içi: `research/transformer-nedir.md`, `research/dense-vs-moe.md`.
