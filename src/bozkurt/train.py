@@ -202,6 +202,11 @@ def train(settings: TrainSettings) -> Path:
         )
     fused_ce_fn = None
     compiled_trunk = None
+    if settings.fused_ce and config.final_logit_softcap is not None:
+        raise ValueError(
+            "fused CE (Liger) logit softcap desteklemiyor; "
+            "softcap icin fused_ce=False kullanin (veya Unsloth CE yolu)"
+        )
     if settings.fused_ce:
         try:
             from liger_kernel.transformers.functional import (
