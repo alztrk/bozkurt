@@ -168,7 +168,8 @@ boyut bazında hesaplar: `research/kv-cache-context-memory.md`.
 | `native/` | Rust araçları: `tokenizer`, `filter` |
 | `tests/` | Python birim testleri |
 | `scripts/` | Yardımcı betikler (örn. ortam kontrolü) |
-| `data/`, `checkpoints/` | Veri ve eğitim çıktıları (henüz yok, veri hattı adımında kurulacak) |
+| `data/` | Veri hattı aşamaları: `raw/` → `filtered/` → `tokenized/` (sözleşme: `docs/btid-format.md`) |
+| `checkpoints/` | Eğitim çıktıları |
 | `research/` | Araştırma notları (matris temsili, dense–MoE) |
 | `archive/` | Yok — ilk koşu silindi |
 
