@@ -5,6 +5,8 @@ Semalar (olcek alpha = satir ortalama mutlak degeri):
 - "dual5":  {-1, -r, 0, +r, +1} * alpha (ara olcek r; kullanici onerisi {0.3, 1})
 - "asym":  pozitif taraf alpha katlari (adim alpha, 0..2), negatif taraf
   (r*alpha) katlari (adim r*alpha, -2..0); r=0.2 ornegi. Asimetrik izgara.
+- "asym2": asym + taraf-bazli olcekler (alpha+ pozitif ort. mutlak,
+  alpha- negatif ort. mutlak); dagilim asimetrikse uyum saglar.
 
 Ileri geciste agirlik dequantize edilir; geri yayilim STE ile gizli fp32
 agirliga identity olarak tasinir. Nicemleme fp32'de hesaplanir (bf16
@@ -17,7 +19,7 @@ import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
 
-QuantScheme = Literal["ternary", "dual5", "asym"]
+QuantScheme = Literal["ternary", "dual5", "asym", "asym2"]
 
 
 def quantize_weight(w: Tensor, scheme: QuantScheme = "ternary", ratio: float = 0.3) -> Tensor:
@@ -37,6 +39,15 @@ def quantize_weight(w: Tensor, scheme: QuantScheme = "ternary", ratio: float = 0
         q_pos = torch.clamp(torch.round(scaled), 0.0, 2.0) * alpha
         q_neg = torch.clamp(torch.round(scaled / ratio), -2.0 / ratio, 0.0) * (alpha * ratio)
         return torch.where(w >= 0, q_pos, q_neg)
+    if scheme == "asym2":
+        pos = w >= 0
+        cnt_pos = pos.sum(dim=1, keepdim=True).clamp(min=1)
+        cnt_neg = (~pos).sum(dim=1, keepdim=True).clamp(min=1)
+        alpha_pos = (torch.where(pos, w, torch.zeros_like(w)).sum(dim=1, keepdim=True) / cnt_pos).clamp(min=1e-8)
+        alpha_neg = (torch.where(pos, torch.zeros_like(w), w.abs()).sum(dim=1, keepdim=True) / cnt_neg).clamp(min=1e-8)
+        q_pos = torch.clamp(torch.round(w / alpha_pos), 0.0, 2.0) * alpha_pos
+        q_neg = torch.clamp(torch.round(w / (ratio * alpha_neg)), -2.0 / ratio, 0.0) * (ratio * alpha_neg)
+        return torch.where(pos, q_pos, q_neg)
     raise ValueError(f"bilinmeyen quant semasi: {scheme!r}")
 
 

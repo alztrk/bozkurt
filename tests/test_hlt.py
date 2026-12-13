@@ -116,6 +116,24 @@ class TestQuantSchemes(unittest.TestCase):
         for v in levels:
             self.assertTrue(any(abs(v - t) < 1e-5 for t in (-1.0, -0.3, 0.0, 0.3, 1.0)), msg=str(v))
 
+    def test_asym2_separate_scales(self) -> None:
+        from bozkurt.model.ternary import QuantizedLinear
+
+        layer = QuantizedLinear(3, 1, scheme="asym2", ratio=0.2)
+        with torch.no_grad():
+            # pozitifler kucuk (0.05), negatifler buyuk (-1.0): alpha- >> alpha+
+            layer.weight.copy_(torch.tensor([[0.05, 0.05, -1.0]]))
+        q = layer.quantized_weight()[0]
+        # pozitifler alpha+ = 0.05 olcegiyle: 0.05 -> 1*alpha+ = 0.05 korunur
+        self.assertAlmostEqual(float(q[0]), 0.05, places=5)
+        # negatif: alpha- = 1.0, adim 0.2 -> -1.0 korunur
+        self.assertAlmostEqual(float(q[2]), -1.0, places=5)
+        # asym (tek olcek) ayni satirda pozitifi 0'a yuvarlardi:
+        layer1 = QuantizedLinear(3, 1, scheme="asym", ratio=0.2)
+        with torch.no_grad():
+            layer1.weight.copy_(torch.tensor([[0.05, 0.05, -1.0]]))
+        self.assertAlmostEqual(float(layer1.quantized_weight()[0, 0]), 0.0, places=5)
+
     def test_scheme_validation(self) -> None:
         with self.assertRaises(ValueError):
             tiny_hlt(quant_scheme="yok")
