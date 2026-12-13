@@ -251,6 +251,8 @@ class CausalTransformer(nn.Module):
             raise ValueError("top_k, beam search ile birlikte kullanilamaz")
         if beam_length_penalty < 0:
             raise ValueError("beam_length_penalty negatif olamaz")
+        if self.config.latent_kv_dim is not None and num_beams > 1:
+            raise ValueError("latent KV beam search desteklemiyor (statik cache gerekli)")
         if input_ids.ndim != 2 or input_ids.shape[1] == 0:
             raise ValueError("input_ids bos olmayan [batch, sequence] olmali")
         if input_ids.shape[1] > self.config.max_seq_len:
@@ -304,6 +306,17 @@ class CausalTransformer(nn.Module):
                 repetition_penalty=repetition_penalty,
                 length_penalty_alpha=beam_length_penalty,
                 pad_token_id=pad_token_id if pad_token_id is not None else eos_token_id,
+            )
+
+        if self.config.latent_kv_dim is not None:
+            return self._generate_dynamic(
+                input_ids,
+                max_new_tokens,
+                temperature=temperature,
+                top_k=top_k,
+                eos_token_id=eos_token_id,
+                repetition_penalty=repetition_penalty,
+                pad_token_id=pad_token_id,
             )
 
         was_training = self.training
@@ -511,6 +524,61 @@ class CausalTransformer(nn.Module):
             self.train(was_training)
 
     @torch.inference_mode()
+    def _generate_dynamic(
+        self,
+        input_ids: Tensor,
+        max_new_tokens: int,
+        temperature: float,
+        top_k: int | None,
+        eos_token_id: int,
+        repetition_penalty: float,
+        pad_token_id: int | None,
+    ) -> Tensor:
+        """Latent KV icin dinamik cache'li uretim (statik yol latent desteklemez)."""
+        was_training = self.training
+        self.eval()
+        try:
+            remaining = min(
+                max_new_tokens, self.config.max_seq_len - input_ids.shape[1]
+            )
+            if remaining == 0:
+                return input_ids
+            generated = input_ids
+            logits, cache = self.forward(
+                input_ids, use_cache=True, logits_to_keep=1
+            )
+            next_logits = logits[:, -1, :].float()
+            finished = torch.zeros(
+                input_ids.shape[0], dtype=torch.bool, device=input_ids.device
+            )
+            pad_value = pad_token_id if pad_token_id is not None else eos_token_id
+            for step in range(remaining):
+                if repetition_penalty != 1.0:
+                    next_logits = self._apply_repetition_penalty(
+                        next_logits, generated, repetition_penalty
+                    )
+                sampled = self._sample_next(next_logits, temperature, top_k)
+                next_token = torch.where(
+                    finished.view(-1, 1),
+                    torch.full_like(sampled, pad_value),
+                    sampled,
+                )
+                generated = torch.cat((generated, next_token), dim=1)
+                finished = finished | (next_token.squeeze(1) == eos_token_id)
+                if bool(finished.all()) or step == remaining - 1:
+                    break
+                logits, cache = self.forward(
+                    next_token,
+                    past_key_values=cache,
+                    use_cache=True,
+                    logits_to_keep=1,
+                )
+                next_logits = logits[:, -1, :].float()
+            return generated
+        finally:
+            self.train(was_training)
+
+    @torch.inference_mode()
     def generate_speculative(
         self,
         input_ids: Tensor,
@@ -526,6 +594,8 @@ class CausalTransformer(nn.Module):
         """
         if self.config.mtp_depth == 0:
             raise RuntimeError("spekulatif uretim MTP basliklari gerektirir")
+        if self.config.latent_kv_dim is not None:
+            raise RuntimeError("latent KV spekülatif uretimi desteklemiyor")
         if max_new_tokens < 0:
             raise ValueError("max_new_tokens negatif olamaz")
         if input_ids.ndim != 2 or input_ids.shape[1] == 0:
