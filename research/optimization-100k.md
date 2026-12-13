@@ -71,6 +71,24 @@ deneme eksenleri: Float8LinearConfig varyantları (önceden hesaplanmış
 çıktı vb.), derleme sırası, ya da manuel `scaled_mm` autocast yolu.
 FP8 bu hâliyle kullanılabilir değildir; bf16+compile (72,6K) mevcut en iyi hâldir.
 
+## 1c. A100 Ölçümü (2026-12-13, Colab A100-SXM4-40GB)
+
+A100 tahsisi bu sefer başarılı oldu (önceki 503'ler geçici kapasite sorunuymuş):
+
+| Ayar | Token/sn | Tepe bellek |
+| --- | ---: | ---: |
+| seq1024/b12 eager logits | 154.134 | 6,83 GiB |
+| seq1024/b12 eager Liger | 162.441 | 5,22 GiB |
+| seq1024/b12 compiled+Liger | 309.793 | 3,62 GiB |
+| seq2048/b8 compiled+Liger | 297.703 | 4,51 GiB |
+| seq2048/b16 compiled+Liger | 339.549 | 8,29 GiB |
+| seq2048/b32 compiled+Liger | 363.421 | 15,85 GiB |
+| seq1024/b32 compiled+Liger | 376.047 | 8,28 GiB |
+
+100K tok/sn hedefi A100'de katbekat aşılıyor; 50M tam koşusu
+(1,093 milyar görülen token) seq2048/b32'de kuramsal ~50 dakika,
+eval/checkpoint payıyla gerçekte ~1 saat beklenir. L4'e kıyasla ~4-5× hız.
+
 ## 2. Sıralı deney planı
 
 1. **Fused CE (Liger) denemesi, Colab L4:** `liger-kernel` kur, chunked
