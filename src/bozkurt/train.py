@@ -43,6 +43,8 @@ class TrainSettings:
     precision: str = "bf16"
     training_window_mode: str = "stream"
     gradient_checkpointing: bool = False
+    compile_model: bool = False
+    compile_mode: str | None = None
     resume: Path | None = None
     init_from: Path | None = None
     metrics_path: Path | None = None
@@ -166,6 +168,14 @@ def train(settings: TrainSettings) -> Path:
         model.load_state_dict(payload["model"])
         tokens_processed = int(payload.get("tokens_processed", 0))
 
+    raw_model = model
+    if settings.compile_model:
+        model = (
+            torch.compile(model, mode=settings.compile_mode)
+            if settings.compile_mode
+            else torch.compile(model)
+        )
+
     metrics_path = settings.metrics_path or settings.output.with_suffix(".metrics.jsonl")
     metrics = MetricsWriter(metrics_path)
     train_batcher = TokenBatcher(
@@ -211,7 +221,7 @@ def train(settings: TrainSettings) -> Path:
 
     def checkpoint_payload(step: int) -> dict:
         return {
-            "model": model.state_dict(),
+            "model": raw_model.state_dict(),
             "optimizer": optimizer.state_dict(),
             "config": asdict(config),
             "step": step,
@@ -300,6 +310,11 @@ def main() -> None:
     parser.add_argument("--precision", choices=("bf16", "fp32"), default="bf16")
     parser.add_argument("--training-window-mode", choices=("stream", "document"), default="stream")
     parser.add_argument("--gradient-checkpointing", action="store_true")
+    parser.add_argument("--compile", action="store_true")
+    parser.add_argument(
+        "--compile-mode",
+        choices=("default", "reduce-overhead", "max-autotune", "max-autotune-no-cudagraphs"),
+    )
     parser.add_argument("--resume", type=Path)
     parser.add_argument("--init-from", type=Path)
     args = parser.parse_args()
@@ -315,6 +330,8 @@ def main() -> None:
         log_interval=args.log_interval, seed=args.seed, device=args.device,
         precision=args.precision, training_window_mode=args.training_window_mode,
         gradient_checkpointing=args.gradient_checkpointing,
+        compile_model=args.compile,
+        compile_mode=args.compile_mode,
         resume=args.resume, init_from=args.init_from,
     )
     output = train(settings)

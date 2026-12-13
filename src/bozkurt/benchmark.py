@@ -20,6 +20,7 @@ def run_benchmark(
     sequence_length: int | None = None,
     data_dir: str | None = None,
     compile_model: bool = False,
+    compile_mode: str | None = None,
     device_name: str = "cuda" if torch.cuda.is_available() else "cpu",
     seed: int = 41,
 ) -> dict:
@@ -31,7 +32,7 @@ def run_benchmark(
         config = replace(config, max_seq_len=sequence_length)
     model = CausalTransformer(config).to(device)
     if compile_model:
-        model = torch.compile(model)
+        model = torch.compile(model, mode=compile_mode) if compile_mode else torch.compile(model)
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=3e-4, fused=(device.type == "cuda")
     )
