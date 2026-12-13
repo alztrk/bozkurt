@@ -76,42 +76,63 @@ class Writer:
 def main() -> int:
     source_dir = FILTERED_EN / "general"
     if not source_dir.exists():
-        copied = FILTERED_EN / "general"
-        raise SystemExit(f"kaynak yok: {copied}")
-    lang_map: dict[tuple[str, int], tuple[str, float]] = {}
-    with open(FILTERED_EN / "general" / "language_manifest.csv", encoding="utf-8") as handle:
-        for row in csv.DictReader(handle):
-            lang_map[(row["shard"], int(row["record"]))] = (row["lang"], float(row["confidence"]))
-
-    staging = FILTERED_EN.parent / "en-unified-tmp"
-    if staging.exists():
-        shutil.rmtree(staging)
-    writers = {
-        category: Writer(staging, category)
-        for category in ("general", "culture", "history")
-    }
+        raise SystemExit(f"kaynak yok: {source_dir}")
     manifest_rows: list[tuple[str, int, str, float, str]] = []
     counts = {"general": 0, "culture": 0, "history": 0}
-    for shard_path in sorted(source_dir.glob("*.txt")):
-        text = shard_path.read_text(encoding="utf-8")
-        for record_number, record in enumerate(split_records(text), start=1):
-            lang, confidence = lang_map.get((shard_path.name, record_number), ("und", 0.0))
-            category = classify(record)
-            shard_name, out_record = writers[category].add(record, lang, confidence, category)
-            manifest_rows.append(
-                (f"{category}/{shard_name}", out_record, lang, confidence, category)
-            )
-            counts[category] += 1
-    for writer in writers.values():
-        writer.flush()
+    source_manifest = source_dir / "language_manifest.csv"
+    if not source_manifest.exists():
+        # Idempotent yol: havuz zaten ayrilmis; mevcut birlesik manifestin
+        # genel/tarih/kultur satirlarini koru, math+kod asagida tazelenir.
+        existing = FILTERED_EN / "language_manifest.csv"
+        if not existing.exists():
+            raise SystemExit(f"manifest yok: {source_manifest} ve {existing}")
+        with open(existing, encoding="utf-8") as handle:
+            for row in csv.DictReader(handle):
+                if row.get("category", "") in counts:
+                    manifest_rows.append(
+                        (
+                            row["shard"],
+                            int(row["record"]),
+                            row["lang"],
+                            float(row["confidence"]),
+                            row["category"],
+                        )
+                    )
+                    counts[row["category"]] += 1
+        print("havuz zaten ayrilmis; mevcut satirlar korunuyor:", counts)
+    else:
+        lang_map: dict[tuple[str, int], tuple[str, float]] = {}
+        with open(source_manifest, encoding="utf-8") as handle:
+            for row in csv.DictReader(handle):
+                lang_map[(row["shard"], int(row["record"]))] = (row["lang"], float(row["confidence"]))
 
-    # Eski dizinleri tek-havuz sonucuyla degistir.
-    for category in ("general", "culture", "history"):
-        target = FILTERED_EN / category
-        if target.exists():
-            shutil.rmtree(target)
-        shutil.move(str(staging / category), str(target))
-    shutil.rmtree(staging, ignore_errors=True)
+        staging = FILTERED_EN.parent / "en-unified-tmp"
+        if staging.exists():
+            shutil.rmtree(staging)
+        writers = {
+            category: Writer(staging, category)
+            for category in ("general", "culture", "history")
+        }
+        for shard_path in sorted(source_dir.glob("*.txt")):
+            text = shard_path.read_text(encoding="utf-8")
+            for record_number, record in enumerate(split_records(text), start=1):
+                lang, confidence = lang_map.get((shard_path.name, record_number), ("und", 0.0))
+                category = classify(record)
+                shard_name, out_record = writers[category].add(record, lang, confidence, category)
+                manifest_rows.append(
+                    (f"{category}/{shard_name}", out_record, lang, confidence, category)
+                )
+                counts[category] += 1
+        for writer in writers.values():
+            writer.flush()
+
+        # Eski dizinleri tek-havuz sonucuyla degistir.
+        for category in ("general", "culture", "history"):
+            target = FILTERED_EN / category
+            if target.exists():
+                shutil.rmtree(target)
+            shutil.move(str(staging / category), str(target))
+        shutil.rmtree(staging, ignore_errors=True)
 
     # Matematik + kod manifest satirlarini ekle (dizinler oldugu gibi kalir).
     for category in ("math", "code"):
