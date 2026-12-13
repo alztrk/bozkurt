@@ -98,6 +98,20 @@ class TransformerTests(unittest.TestCase):
             logits = model(torch.randint(0, 300, (2, 4)))
         self.assertTrue((logits.abs() <= 5.0 + 1e-6).all())
 
+    def test_padding_mask_matches_unpadded(self) -> None:
+        torch.manual_seed(0)
+        model = small_model().eval()
+        padded = torch.tensor([[10, 20, 30, 299, 299], [40, 50, 60, 70, 80]])
+        mask = torch.tensor([[1, 1, 1, 0, 0], [1, 1, 1, 1, 1]])
+        with torch.no_grad():
+            batched = model(padded, attention_mask=mask)
+            single = model(padded[0:1, :3])
+        self.assertTrue(torch.allclose(batched[0, :3], single[0], atol=1e-5))
+        with self.assertRaises(ValueError):
+            model(padded, attention_mask=torch.ones(2, 4, dtype=torch.long))
+        with self.assertRaises(ValueError):
+            model(padded, attention_mask=mask, use_cache=True)
+
     def test_default_config_is_50m(self) -> None:
         with torch.device("meta"):
             model = CausalTransformer()

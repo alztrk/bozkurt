@@ -63,6 +63,7 @@ class CausalTransformer(nn.Module):
         use_cache: bool = False,
         logits_to_keep: int | None = None,
         static_cache: StaticKVCache | None = None,
+        attention_mask: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, Cache | StaticKVCache]:
         if input_ids.ndim != 2:
             raise ValueError("input_ids [batch, sequence] biciminde olmali")
@@ -88,6 +89,15 @@ class CausalTransformer(nn.Module):
             )
         if logits_to_keep is not None and not 1 <= logits_to_keep <= seq_len:
             raise ValueError("logits_to_keep bu parcanin uzunlugu icinde olmali")
+        key_padding_mask = None
+        if attention_mask is not None:
+            if past_key_values is not None or static_cache is not None or use_cache:
+                raise ValueError("padding maskesi yalnizca cachesiz forward'da desteklenir")
+            if attention_mask.shape != input_ids.shape:
+                raise ValueError("attention_mask, input_ids ile ayni bicimde olmali")
+            key_padding_mask = attention_mask.bool().view(
+                input_ids.shape[0], 1, 1, seq_len
+            )
 
         hidden = self.token_embedding(input_ids)
         if torch.is_autocast_enabled(input_ids.device.type):
@@ -108,7 +118,13 @@ class CausalTransformer(nn.Module):
                 )
                 presents.append(present)
             else:
-                hidden = block(hidden, past, absolute_offset=past_len, use_cache=False)
+                hidden = block(
+                    hidden,
+                    past,
+                    absolute_offset=past_len,
+                    use_cache=False,
+                    key_padding_mask=key_padding_mask,
+                )
 
         hidden = self.final_norm(hidden)
         if logits_to_keep is not None:

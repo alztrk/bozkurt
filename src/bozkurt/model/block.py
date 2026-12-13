@@ -29,12 +29,14 @@ class TransformerBlock(nn.Module):
         x: Tensor,
         past_key_value: KeyValue | None = None,
         absolute_offset: int = 0,
+        key_padding_mask: Tensor | None = None,
     ) -> Tensor:
         x = x + self.attention(
             self.attention_norm(x),
             past_key_value,
             absolute_offset=absolute_offset,
             use_cache=False,
+            key_padding_mask=key_padding_mask,
         )
         if self.attention_post_norm is not None:
             x = self.attention_post_norm(x)
@@ -50,6 +52,7 @@ class TransformerBlock(nn.Module):
         absolute_offset: int = 0,
         use_cache: bool = False,
         static_layer: StaticKVLayer | None = None,
+        key_padding_mask: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, KeyValue | None]:
         if use_cache or static_layer is not None:
             result = self.attention(
@@ -72,8 +75,9 @@ class TransformerBlock(nn.Module):
             and self.training
             and torch.is_grad_enabled()
             and past_key_value is None
+            and key_padding_mask is None
         ):
             return torch.utils.checkpoint.checkpoint(
                 self._forward_impl, x, use_reentrant=False
             )
-        return self._forward_impl(x, past_key_value, absolute_offset)
+        return self._forward_impl(x, past_key_value, absolute_offset, key_padding_mask)
