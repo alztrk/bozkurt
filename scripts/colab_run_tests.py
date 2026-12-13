@@ -21,6 +21,7 @@ def main() -> int:
     if ZIP_PATH.exists() and not (ROOT / "tests").exists():
         with zipfile.ZipFile(ZIP_PATH) as archive:
             archive.extractall(ROOT)
+    sys.path.insert(0, str(ROOT))
     sys.path.insert(0, str(ROOT / "src"))
     suite = unittest.TestLoader().discover(start_dir=str(ROOT / "tests"))
     result = unittest.TextTestRunner(verbosity=1).run(suite)

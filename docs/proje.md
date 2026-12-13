@@ -177,9 +177,12 @@ boyut bazında hesaplar: `research/kv-cache-context-memory.md`.
 
 1. Proje iskeleti ve ortam — **yapıldı** (venv, paket iskeleti, Rust iskeleti, testler yeşil)
 2. Transformer mimarisi (v0.1–v0.4 + MTP/spekülatif üretim) — **tamamlandı**
-3. Veri hattı: derlem toplama, dil etiketleme, filtreleme
-4. Tokenizer
-5. Eğitim hattı ve kısa bir pilot koşu
+3. Veri hattı araçları (Rust filtre + dil etiketi, Rust tokenizer, Python
+   dataset paketi, denetim) — **tamamlandı**; gerçek derlemin toplanması
+   (kaynak/lisans/TR-EN oranı) kullanıcı kararıyla sıradaki iş
+4. Tokenizer — **tamamlandı** (bkz. madde 3; gerçek sözlük, derlem gelince eğitilecek)
+5. Eğitim hattı (eğitim/değerlendirme/örnek araçları) — **tamamlandı**;
+   kısa pilot koşu gerçek derlemle yapılacak
 6. Değerlendirme ve üretim örnekleri
 7. Uzun koşu ve uzun bağlam aşaması
 
