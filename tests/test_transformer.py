@@ -112,6 +112,32 @@ class TransformerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             model(padded, attention_mask=mask, use_cache=True)
 
+    def test_mtp_heads_shapes_and_trunk_unchanged(self) -> None:
+        base = dict(
+            d_model=32, n_layers=2, n_heads=4, ffn_dim=64,
+            vocab_size=300, max_seq_len=16,
+        )
+        torch.manual_seed(0)
+        mtp_model = CausalTransformer(ModelConfig(**base, mtp_depth=2)).eval()
+        ids = torch.randint(0, 300, (1, 5))
+        with torch.no_grad():
+            logits, futures = mtp_model.forward_with_mtp(ids)
+            plain_logits = mtp_model(ids)
+        self.assertEqual(logits.shape, (1, 5, 300))
+        self.assertEqual(len(futures), 2)
+        self.assertTrue(all(f.shape == (1, 5, 300) for f in futures))
+        # MTP basliklari govdeyi degistirmez: ana logitler forward ile ayni.
+        self.assertTrue(torch.allclose(logits, plain_logits, atol=1e-6))
+        with torch.device("meta"):
+            meta_model = CausalTransformer(ModelConfig(**base, mtp_depth=2))
+        self.assertEqual(
+            meta_model.parameter_count(), mtp_model.config.parameter_count
+        )
+
+    def test_mtp_disabled_by_default(self) -> None:
+        with self.assertRaises(RuntimeError):
+            small_model().forward_with_mtp(torch.randint(0, 300, (1, 4)))
+
     def test_default_config_is_50m(self) -> None:
         with torch.device("meta"):
             model = CausalTransformer()

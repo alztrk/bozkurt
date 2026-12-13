@@ -18,6 +18,7 @@ from bozkurt.config import ModelConfig
 from bozkurt.model.attention import KVCache, KeyValue, SelfAttention, StaticKVCache
 from bozkurt.model.block import TransformerBlock
 from bozkurt.model.ffn import SwiGLU
+from bozkurt.model.mtp import MTPHead
 from bozkurt.model.norm import RMSNorm
 
 Cache = KVCache
@@ -35,6 +36,9 @@ class CausalTransformer(nn.Module):
             for index in range(self.config.n_layers)
         )
         self.final_norm = RMSNorm(self.config.d_model, self.config.norm_eps)
+        self.mtp_heads = nn.ModuleList(
+            MTPHead(self.config) for _ in range(self.config.mtp_depth)
+        )
         self.apply(self._initialize_weights)
         self._initialize_residual_projections()
 
@@ -139,6 +143,45 @@ class CausalTransformer(nn.Module):
         if use_cache:
             return logits, KVCache(tuple(presents), past_len + seq_len)
         return logits
+
+    def forward_with_mtp(
+        self, input_ids: Tensor
+    ) -> tuple[Tensor, tuple[Tensor, ...]]:
+        """Ana logitler + gelecek konum logitleri (MTP basliklari).
+
+        Yalnizca cachesiz forward; egitim kaybi ve spekülatif taslak
+        kullanimi ileride bu ciktilar uzerinden kurulacak.
+        """
+        if self.config.mtp_depth == 0:
+            raise RuntimeError("MTP basliklari bu konfigurasyonda kapali")
+        if input_ids.ndim != 2:
+            raise ValueError("input_ids [batch, sequence] biciminde olmali")
+        if input_ids.dtype != torch.long:
+            raise TypeError("input_ids torch.long olmali")
+        seq_len = input_ids.shape[1]
+        if seq_len == 0:
+            raise ValueError("sira uzunlugu sifir olamaz")
+        if seq_len > self.config.max_seq_len:
+            raise ValueError("sira uzunlugu azami degeri asiyor")
+
+        hidden = self.token_embedding(input_ids)
+        if torch.is_autocast_enabled(input_ids.device.type):
+            hidden = hidden.to(torch.get_autocast_dtype(input_ids.device.type))
+        for block in self.blocks:
+            hidden = block(hidden)
+        hidden = self.final_norm(hidden)
+        logits = F.linear(hidden, self.token_embedding.weight)
+        if self.config.final_logit_softcap is not None:
+            cap = self.config.final_logit_softcap
+            logits = cap * torch.tanh(logits / cap)
+        futures = tuple(
+            head(hidden, self.token_embedding.weight) for head in self.mtp_heads
+        )
+        futures = tuple(
+            cap * torch.tanh(f / cap) if self.config.final_logit_softcap else f
+            for f in futures
+        )
+        return logits, futures
 
     @torch.inference_mode()
     def generate(
