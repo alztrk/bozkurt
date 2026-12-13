@@ -232,6 +232,45 @@ def download_fine_news_tr(writer: ShardWriter, limit: int | None, keywords: list
     writer.flush()
 
 
+def download_fine_news_tr_bulk(writer: ShardWriter, limit: int | None) -> None:
+    """TR parquet dosyalarini karistirip ornekleme ile toplu indirme (zaman yaniligini onler)."""
+    if limit is None:
+        raise SystemExit("Fine-News toplu indirme icin --limit gerekli (tamami cok buyuk)")
+    import random
+
+    import pyarrow.parquet as pq
+    from huggingface_hub import HfApi, hf_hub_download
+
+    files = [
+        f for f in HfApi().list_repo_files("ksolovev/fine-news", repo_type="dataset")
+        if "/tur_Latn/" in f and f.endswith(".parquet")
+    ]
+    files.sort()
+    random.Random(42).shuffle(files)
+    print(f"Fine-News TR parquet dosya sayisi: {len(files)}")
+    written_start = writer.total_records
+    for repo_file in files:
+        if writer.total_records - written_start >= limit:
+            break
+        try:
+            local = hf_hub_download(
+                "ksolovev/fine-news", repo_file, repo_type="dataset"
+            )
+            parquet_file = pq.ParquetFile(local)
+            for batch in parquet_file.iter_batches(batch_size=1024, columns=["text"]):
+                for text in batch.column(0).to_pylist():
+                    if text and str(text).strip():
+                        writer.add(str(text))
+                    if writer.total_records - written_start >= limit:
+                        break
+                if writer.total_records - written_start >= limit:
+                    break
+        except Exception as error:
+            print(f"  atlandi ({repo_file}): {error}", file=sys.stderr)
+            continue
+    writer.flush()
+
+
 def download_the_stack(writer: ShardWriter, limit: int | None) -> None:
     try:
         dataset = _load("bigcode/the-stack", "python", streaming=True)
@@ -327,6 +366,7 @@ def main() -> int:
     parser.add_argument("--category", choices=("code", "math", "history", "culture", "general"))
     parser.add_argument("--out-root", type=Path, default=ROOT / "data" / "raw")
     parser.add_argument("--limit", type=int, help="veri seti basina kayit siniri (smoke icin)")
+    parser.add_argument("--source", choices=("all", "wiki", "finenews"), default="all")
     args = parser.parse_args()
 
     langs = ("tr", "en") if args.lang == "all" else (args.lang,)
@@ -337,7 +377,17 @@ def main() -> int:
         for category in categories:
             key = (lang, category)
             writer = ShardWriter(args.out_root / lang / category)
-            if key in REGISTRY:
+            if lang == "tr" and category == "general" and args.source == "finenews":
+                print("[tr/general-news] Fine-News TR toplu ornekleme indiriliyor...")
+                news_writer = ShardWriter(args.out_root / lang / "general-news")
+                download_fine_news_tr_bulk(news_writer, args.limit)
+                print(f"  yazilan kayit: {news_writer.total_records}")
+            elif lang == "tr" and category == "general" and args.source == "wiki":
+                print("[tr/general] Wikipedia TR indiriliyor...")
+                download_wikipedia(writer, "tr", args.limit)
+                writer.flush()
+                print(f"  yazilan kayit: {writer.total_records}")
+            elif key in REGISTRY:
                 func, label = REGISTRY[key]
                 print(f"[{lang}/{category}] {label} indiriliyor...")
                 func(writer, args.limit)

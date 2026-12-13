@@ -85,6 +85,16 @@ verimliliğiyle netleşecek. Faz-1 hedefi (dil başına 500M) için bir sonraki
 ölçek adımı Wikipedia-TR'nin tamamı (~630K makale) + Fine-News TR
 genişletmesidir; kod kategorisi TR'de yok (bkz. §3-3).
 
+**Toplu indirme güncellemesi (2026-12-13):** Wikipedia-TR'nin tamamı
+(534.987 makale, 918 MB → `raw/tr/general/`) ve Fine-News TR'den 300.000
+haber belgesi (754 MB → `raw/tr/general-news/`) indirildi. Kategori
+dizinleriyle birlikte ham TR metin toplamı ~1,75 GB'dır; ~500M token
+hedefi ham hacim olarak karşılanmıştır (net benzersiz token, kategori
+çakışmaları ve filtre kayıpları sonrası tokenizer/alt-küme adımında ölçülecek).
+Tarih/kültür dizinleri Wikipedia-TR'nin anahtar-kelimeli alt kümeleridir
+(aynı makaleler genel havuzunda da vardır; nihai derlem dedup'lanacak).
+Filtreleme toplu indirme sonrası, toplu olarak yapılacaktır.
+
 ## 3. Kararlar (2026-12-13 verildi)
 
 1. **Wikipedia-TR (CC BY-SA) onaylandı** — TR genel/tarih/kültürün bel kemiği;
