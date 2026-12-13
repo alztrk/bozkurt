@@ -101,6 +101,14 @@ mmap'siz rastgele erişimi de mümkün kılar; ancak eğitim okuyucusu bunu
 gerçek 16K sözlükte oran değişebilir, zstd zlib'den tipik olarak biraz
 daha iyidir.
 
+**Transfer akışı (kararlaştırılan):** Yerelde hazırla → tokenize et →
+shard'ları zlib ile paketle (`scripts/pack_dataset.py`, ~3,7×) → HF Hub'a
+gizli repo olarak yükle → Colab'da indirip aç (`scripts/unpack_dataset.py`) →
+eğitim mmap ile. Sıkıştırılmış veri eğitimde VRAM'i etkilemez: açma CPU/disk
+tarafında olur, GPU yalnızca batch'leri görür. VRAM duvarı model +
+optimizer + aktivasyonlardır; veri tarafında karşılığı gradient
+checkpointing, parçalı CE ve micro-batch'tir (bkz. training-memory-128k).
+
 ## 5. Öneri
 
 1. **Faz 1 (şimdi):** Senaryo C'nin MIT kısmı — EN matematik + TR matematik +
