@@ -143,7 +143,8 @@ class CacheAndGenerateTests(unittest.TestCase):
         model = CausalTransformer(config).eval()
         with torch.no_grad():
             _, past = model(torch.randint(0, 300, (2, 5)), use_cache=True)
-        for key, value in past:
+        self.assertEqual(past.length, 5)
+        for key, value in past.layers:
             self.assertEqual(key.shape, (2, 2, 5, 8))
             self.assertEqual(value.shape, (2, 2, 5, 8))
 
@@ -160,6 +161,42 @@ class CacheAndGenerateTests(unittest.TestCase):
             _, past = model(ids[:, :4], use_cache=True)
             tail = model(ids[:, 4:], past_key_values=past)
         self.assertTrue(torch.allclose(full[:, 4:], tail, atol=1e-5))
+
+    def test_local_layer_cache_is_bounded_by_window(self) -> None:
+        config = ModelConfig(
+            d_model=32, n_layers=2, n_heads=4, ffn_dim=64,
+            vocab_size=300, max_seq_len=16,
+            attention_window_size=2, global_layer_interval=2,
+        )
+        model = CausalTransformer(config).eval()
+        with torch.no_grad():
+            _, past = model(torch.randint(0, 300, (1, 6)), use_cache=True)
+        self.assertEqual(past.length, 6)
+        # Yerel katman (0): yalnizca pencere kadar KV saklanir.
+        self.assertEqual(past.layers[0][0].shape[2], 2)
+        # Global katman (1): tam gecmis saklanir.
+        self.assertEqual(past.layers[1][0].shape[2], 6)
+
+    def test_gradient_checkpointing_matches_plain(self) -> None:
+        base = dict(
+            d_model=32, n_layers=2, n_heads=4, ffn_dim=64,
+            vocab_size=300, max_seq_len=16,
+        )
+        torch.manual_seed(0)
+        plain = CausalTransformer(ModelConfig(**base))
+        torch.manual_seed(0)
+        checked = CausalTransformer(
+            ModelConfig(**base, gradient_checkpointing=True)
+        )
+        ids = torch.randint(0, 300, (1, 5))
+        plain.train(); checked.train()
+        out_plain = plain(ids)
+        out_checked = checked(ids)
+        self.assertTrue(torch.allclose(out_plain, out_checked, atol=1e-6))
+        out_checked.sum().backward()
+        grad = checked.token_embedding.weight.grad
+        self.assertIsNotNone(grad)
+        self.assertTrue(torch.isfinite(grad).all())
 
     def test_greedy_generate_matches_manual_argmax(self) -> None:
         prompt = torch.randint(0, 300, (1, 3))

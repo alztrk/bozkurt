@@ -15,12 +15,12 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 
 from bozkurt.config import ModelConfig
-from bozkurt.model.attention import KeyValue, SelfAttention
+from bozkurt.model.attention import KVCache, KeyValue, SelfAttention
 from bozkurt.model.block import TransformerBlock
 from bozkurt.model.ffn import SwiGLU
 from bozkurt.model.norm import RMSNorm
 
-Cache = tuple[KeyValue, ...]
+Cache = KVCache
 
 
 class CausalTransformer(nn.Module):
@@ -70,9 +70,9 @@ class CausalTransformer(nn.Module):
         seq_len = input_ids.shape[1]
         if seq_len == 0:
             raise ValueError("sira uzunlugu sifir olamaz")
-        if past_key_values is not None and len(past_key_values) != self.config.n_layers:
+        if past_key_values is not None and len(past_key_values.layers) != self.config.n_layers:
             raise ValueError("cache, katman sayisi kadar (K, V) cifti icermeli")
-        past_len = 0 if past_key_values is None else past_key_values[0][0].shape[2]
+        past_len = 0 if past_key_values is None else past_key_values.length
         if past_len + seq_len > self.config.max_seq_len:
             raise ValueError(
                 f"toplam uzunluk {past_len + seq_len}, azami "
@@ -87,12 +87,14 @@ class CausalTransformer(nn.Module):
 
         presents: list[KeyValue] = []
         for index, block in enumerate(self.blocks):
-            past = None if past_key_values is None else past_key_values[index]
+            past = None if past_key_values is None else past_key_values.layers[index]
             if use_cache:
-                hidden, present = block(hidden, past, use_cache=True)
+                hidden, present = block(
+                    hidden, past, absolute_offset=past_len, use_cache=True
+                )
                 presents.append(present)
             else:
-                hidden = block(hidden, past, use_cache=False)
+                hidden = block(hidden, past, absolute_offset=past_len, use_cache=False)
 
         hidden = self.final_norm(hidden)
         if logits_to_keep is not None:
@@ -102,7 +104,7 @@ class CausalTransformer(nn.Module):
             cap = self.config.final_logit_softcap
             logits = cap * torch.tanh(logits / cap)
         if use_cache:
-            return logits, tuple(presents)
+            return logits, KVCache(tuple(presents), past_len + seq_len)
         return logits
 
     @torch.inference_mode()
