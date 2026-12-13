@@ -11,8 +11,9 @@ Olcekleme kurali (tum boyutlarda ayni):
   Baglam uzunlugu parametre sayisini etkilemez; yalnizca hesaplama ve
   egitim bellegini etkiler.
 
-Parametre sayisi, transformer henuz yazilmadan once analitik olarak hesaplanir;
-ileri asamda gercek modelle karsilastirilarak dogrulanacaktir.
+Parametre sayisi analitik hesaplanir ve gercek modelle testlerde
+(meta cihazda) butun boyutlarda ve opsiyonel bayrak kombinasyonlarinda
+birebir dogrulanir.
 """
 
 from dataclasses import dataclass

@@ -1,4 +1,4 @@
-"""CausalTransformer: decoder-only model govdesi (v0.2: KV onbellegi + uretim).
+"""CausalTransformer: decoder-only model govdesi (v0.4: KV onbellegi, uretim, MTP).
 
 forward(input_ids, past_key_values=None, use_cache=False, logits_to_keep=None)
 - use_cache=False: yalnizca logitler doner (varsayilan v0.1 davranisi).
