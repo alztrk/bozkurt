@@ -14,7 +14,10 @@ from bozkurt.config import ModelConfig
 from bozkurt.evaluate import evaluate_checkpoint
 from bozkurt.model.transformer import CausalTransformer
 from bozkurt.sample import decode_text, generate_sample
-from tests.test_train import make_dataset, small_settings
+try:
+    from tests.test_train import make_dataset, small_settings
+except ImportError:  # Colab gibi kok dizinin sys.path'te olmadigi ortamlar
+    from test_train import make_dataset, small_settings
 from bozkurt.train import train
 
 
