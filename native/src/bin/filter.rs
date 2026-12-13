@@ -9,20 +9,20 @@ fn main() -> ExitCode {
         eprintln!("kullanim: filter <girdi_dizini> <cikti_dizini> [worker_sayisi]");
         return ExitCode::from(2);
     }
-    if args.len() == 3 {
+    let workers = if args.len() == 3 {
         match args[2].parse::<usize>() {
-            Ok(workers) if (1..=64).contains(&workers) => {
-                if workers > 1 {
-                    eprintln!("uyari: bu surum sirali calisir; worker sayisi sonraki adimda aktif edilecek");
-                }
-            }
+            Ok(workers) if (1..=64).contains(&workers) => workers,
             _ => {
                 eprintln!("hata: worker sayisi 1-64 araliginda tam sayi olmali");
                 return ExitCode::from(2);
             }
         }
-    }
-    match run_filter(Path::new(&args[0]), Path::new(&args[1])) {
+    } else {
+        std::thread::available_parallelism()
+            .map(|n| n.get().min(8))
+            .unwrap_or(1)
+    };
+    match run_filter(Path::new(&args[0]), Path::new(&args[1]), workers) {
         Ok(report) => {
             println!("kabul edilen: {}", report.accepted);
             for (reason, count) in &report.rejected {
