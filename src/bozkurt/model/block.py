@@ -76,6 +76,7 @@ class TransformerBlock(nn.Module):
             and torch.is_grad_enabled()
             and past_key_value is None
             and key_padding_mask is None
+            and absolute_offset == 0
         ):
             return torch.utils.checkpoint.checkpoint(
                 self._forward_impl, x, use_reentrant=False
