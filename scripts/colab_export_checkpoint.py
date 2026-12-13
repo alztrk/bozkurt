@@ -5,9 +5,9 @@ from pathlib import Path
 
 import torch
 
-CKPT = Path("/content/checkpoints/bozkurt-50m.pt")
-OUT = Path("/content/bozkurt-50m-bf16.pt")
-METRICS = Path("/content/checkpoints/bozkurt-50m.metrics.jsonl")
+CKPT = Path("/content/checkpoints/bozkurt-50m-v2.pt")
+OUT = Path("/content/bozkurt-50m-v2-bf16.pt")
+METRICS = Path("/content/checkpoints/bozkurt-50m-v2.metrics.jsonl")
 
 
 def main() -> int:
