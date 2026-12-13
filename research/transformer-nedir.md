@@ -154,10 +154,10 @@ Mimari sürümler hâlinde, her sürüm bir öncekini bozmadan ve testlerle yaz�
 
 | Sürüm | Kapsam | Doğrulama kapısı |
 | --- | --- | --- |
-| **v0.1** | Tokene gömme, ön-norm RMSNorm blokları, nedensel çok başlıklı öz-dikkat (MHA, başlık boyutu 64), RoPE, SwiGLU FFN, final norm, paylaşımlı çıkış. Yalnızca ileri geçiş (forward). | Parametre sayısı altı boyutun analitik sayılarıyla birebir; nedensellik testi (geleceği değiştirmek geçmiş logitleri değiştirmemeli); sonlu gradyanlar |
-| **v0.2** | KV önbelleği ve token üretimi (greedy / sıcaklık-örnekleme) | Önbellekli ve önbelleksiz üretimin aynı sonucu vermesi |
-| **v0.3** | Eğitim uyumu: SDPA/flash arka ucu seçimi, derleme ile uyumluluk, RoPE ölçekleme seçeneği (örn. YaRN) | Küçük adım sayısı eğitim smoke testi; backend'ler arası yakın sonuç |
-| **v0.4** | GQA seçeneği (KV başlığı sayısı config'e) — büyük boyutlarda üretim belleği için; ~%90 azaltma hedefinin bileşimi burada ölçülür | Parametre sayımının GQA formülüyle güncellenmesi ve testi; KV/token tablosu |
+| **v0.1** | Tokene gömme, ön-norm RMSNorm blokları, nedensel çok başlıklı öz-dikkat (MHA, başlık boyutu 64), RoPE, SwiGLU FFN, final norm, paylaşımlı çıkış. Yalnızca ileri geçiş (forward). — **tamamlandı** | Parametre sayısı altı boyutun analitik sayılarıyla birebir; nedensellik testi (geleceği değiştirmek geçmiş logitleri değiştirmemeli); sonlu gradyanlar |
+| **v0.2** | KV önbelleği ve token üretimi (greedy / sıcaklık-örnekleme) — **tamamlandı** (statik cache, beam search ve sol-padding desteğiyle) | Önbellekli ve önbelleksiz üretimin aynı sonucu vermesi |
+| **v0.3** | Eğitim uyumu: SDPA/flash arka ucu seçimi, derleme ile uyumluluk, RoPE ölçekleme seçeneği (örn. YaRN) — **kısmen tamamlandı** (YaRN var; doğrudan Flash yolu Linux/Colab adımında) | Küçük adım sayısı eğitim smoke testi; backend'ler arası yakın sonuç |
+| **v0.4** | GQA seçeneği (KV başlığı sayısı config'e) — büyük boyutlarda üretim belleği için; ~%90 azaltma hedefinin bileşimi burada ölçülür — **tamamlandı** (yerel/global hibrit ve çift RoPE tabanıyla birlikte) | Parametre sayımının GQA formülüyle güncellenmesi ve testi; KV/token tablosu |
 | **v0.5** | Bağlam uzatma aşamaları: YaRN/NTK ölçekleme + kademeli ince ayar (örn. 2048 → 8192 → 32k → 128k), uzun dokümanlı devam eğitimi | Her kademede perplexity + uzun bağlam geri çağırma (iğne) testi; claim edilen değil ölçülen bağlam |
 | **v1.0** | Çıkarım hızlandırma kolu: MTP başlıkları ve DFlash tarzı blok difüzyon taslağı (ayrı araştırma dosyası); MoE kolu iptal edildi, tüm boyutlar dense | Kabul uzunluğu ve duvar saati hızlanması; kayıpsız doğrulama ile birebir aynı çıktı |
 

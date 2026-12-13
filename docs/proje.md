@@ -175,9 +175,9 @@ boyut bazında hesaplar: `research/kv-cache-context-memory.md`.
 ### Sıra
 
 1. Proje iskeleti ve ortam — **yapıldı** (venv, paket iskeleti, Rust iskeleti, testler yeşil)
-2. Veri hattı: derlem toplama, dil etiketleme, filtreleme
-3. Tokenizer
-4. Transformer mimarisi, en küçük çalışan hâlden başlayarak
+2. Transformer mimarisi (v0.1–v0.4 + MTP/spekülatif üretim) — **tamamlandı**
+3. Veri hattı: derlem toplama, dil etiketleme, filtreleme
+4. Tokenizer
 5. Eğitim hattı ve kısa bir pilot koşu
 6. Değerlendirme ve üretim örnekleri
 7. Uzun koşu ve uzun bağlam aşaması
@@ -188,9 +188,18 @@ Her adımda bir öncekinin testleri yeşil olmadan sonrakine geçilmeyecek.
 
 Model tek boyutta değil; altı boyutlu bir aile olarak tanımlı. Hepsinde sözlük
 (16.384), başlık boyutu (64) ve FFN oranı (2,75 × gizli genişlik) aynı; boyutlar
-yalnızca gizli genişlik ve katman sayısıyla büyüyor. Yapılandırmalar
-`src/bozkurt/config.py` içinde, parametre sayıları analitik hesaplanıp testlerle
-sabitlenmiştir:
+yalnızca gizli genişlik, katman sayısı ve bağlam uzunluğuyla büyüyor.
+Yapılandırmalar `src/bozkurt/config.py` içinde, parametre sayıları analitik
+hesaplanıp testlerle sabitlenmiştir. Aşağıdaki tablo **varsayılan** ayarlar
+için geçerlidir; opsiyonel alanlar varsayılanlarıyla birlikte şunlardır:
+`n_kv_heads=None` (MHA), `attention_window_size=None` (tam dikkat),
+`global_layer_interval=None`, `global_rope_base=None`,
+`qk_norm=False`, `sandwich_norm=False`, `scale_embedding_by_sqrt_d=False`,
+`gated_attention=False`, `rope_fraction=1.0`, `nope_layer_interval=None`,
+`final_logit_softcap=None`, `gradient_checkpointing=False`,
+`rope_scaling="none"`, `original_max_seq_len=None`,
+`yarn_beta_fast=32`, `yarn_beta_slow=1`, `mtp_depth=0`.
+(Bu alanlar parametre sayısını etkileyebilir; analitik formül hepsini hesaba katar.)
 
 | Boyut | Gizli genişlik | Katman | Başlık | FFN | Bağlam | Parametre |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

@@ -8,8 +8,9 @@ sonuçları `docs/proje.md` dökümanında belgelenmiştir. İlk koşunun kodu,
 verisi ve checkpoint'leri 2026-12-13'te tamamen silindi (12,9 GB); geriye yalnızca
 döküman kayıtları kaldı.
 
-Artık her şey — transformer mimarisi de dâhil — adım adım sıfırdan yeniden yazılacak.
-Yeni kod, yeni yapılandırma ve yeni veri hattı sıralı adımlarla burada kurulacaktır.
+Transformer mimarisi sıfırdan yeniden yazıldı ve tamamlandı (v0.4: dense gövde,
+GQA/hibrit dikkat, KV cache, üretim ve MTP başlıkları; 94 test yeşil).
+Sıradaki adım veri hattıdır.
 
 ## Bilgi Bankası (aktif)
 

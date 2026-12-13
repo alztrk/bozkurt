@@ -7,8 +7,8 @@
 **Kısa cevap:** Ana hat dense. MoE, bu ölçeklerde de — doğru tasarlanıp yeterli
 token ile eğitilirse — dense'i geçebiliyor; fakat bizim koşullarımızda (birkaç
 milyar token mertebesindeki derlem, tek GPU'da bellek sınırı, adım adım sıfırdan
-yazma hedefi) MoE'nin kazanç koşulları henüz sağlanmıyor. MoE, 750M/1B'de ayrı bir
-deney kolu olarak, dense baz çizgiler ölçüldükten sonra açılmalı.
+yazma hedefi) MoE'nin kazanç koşulları henüz sağlanmıyor. (Ara karar MoE'nin
+750M/1B'de deney kolu olarak açılmasıydı; aynı gün tamamen iptal edildi.)
 
 Bu not, literatürün ne söylediğini, çelişkili görünen bulguların neden çeliştiğini
 ve bu bulguların bizim sayılara nasıl oturduğunu kaydeder.
@@ -155,22 +155,27 @@ sonucunun yorumu da yapılamaz.
 
 ## 4. Karar
 
-1. **Tüm boyutlarda ana hat dense.** 50M–500M'de MoE kolu açılmaz; 750M ve 1B'de
-   dense baz çizgiler tamamlandıktan sonra (bulut GPU ile) MoE deney kolu açılır.
-2. **MoE kolunun tasarımı günün tasarımına göre olur:** ince taneli uzmanlar,
-   paylaşılan uzman, top-k büyütme; kaba top-2 tasarımı yapılmaz.
-3. **Karşılaştırma iki eksende ayrı raporlanır:** eşit toplam parametre ve eşit
-   hesap bütçesi. İkisi karıştırılırsa sonuç yanıltıcı olur.
-4. **Config esnek tutulur:** dense varsayılan; ileride uzman sayısı gibi alanlar
-   `ModelConfig`'e opsiyonel eklenir, mevcut boyutların parametre sayıları
-   değişmez (dense tanımı korunur).
-5. **Yeniden değerlendirme tetikleyicileri:** derlem ≥ ~10 milyar token olursa,
-   A100 sınıfı GPU erişimi düzenli hâle gelirse veya 500M dense baz çizgisinde
-   dil (TR/EN) uzmanlaşmasına dair güçlü bir hipotez belirirse MoE kolu öne çekilir.
+**Güncellenmiş karar (2026-12-13): MoE kolu tamamen iptal; tüm boyutlarda tam
+dense ilerlenecek.** Aşağıdaki maddeler asıl araştırmadaki ara karardır
+(dense ana hat + büyük boyutlarda deney kolu); proje sahibi aynı gün
+sadeleştirme isteğiyle kolu tamamen kaldırdı. Gerekçeler (token bütçesi,
+bellek, karmaşıklık) aynen geçerlidir; değişen, deney kolunun da açılmayacak
+olmasıdır. Güncel kayıt: `docs/proje.md`.
+
+1. (Ara karar) Tüm boyutlarda ana hat dense; MoE kolu 750M/1B'de baz çizgiler
+   sonrası açılacaktı — **iptal edildi**.
+2. (Ara karar) MoE tasarımı ince taneli + paylaşılan uzman olacaktı —
+   **iptal edildi** (kol yok).
+3. Karşılaştırma eksenleri ilkesi (eşit toplam parametre / eşit hesap) genel
+   deney disiplini olarak korunur.
+4. Config esnek tutulur ilkesi korundu; ancak uzman alanları yerine GQA,
+   hibrit dikkat ve MTP alanları eklendi.
+5. Yeniden değerlendirme tetikleyicileri **iptal edildi**; MoE bu projede
+   yeniden açılmayacak.
 
 Bu karar, "MoE küçük ölçekte kazanamaz" genellemesine dayanmıyor; literatür bunun
 aksini, yeterli token ve doğru tasarımla gösteriyor. Karar, bizim token, bellek ve
-karmaşıklık bütçemize dayanıyor.
+karmaşıklık bütçemize ve "tam dense ilerle" sadeleştirmesine dayanıyor.
 
 ## 5. Kaynaklar
 
