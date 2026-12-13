@@ -1,4 +1,4 @@
-"""SwiGLU ileri beslemeli katman: down(silu(gate(x)) * up(x))."""
+"""SwiGLU FFN: down(silu(gate(x)) * up(x)), gate+up tek fused GEMM'de."""
 
 import torch
 from torch import Tensor, nn
@@ -18,11 +18,29 @@ class SwiGLU(nn.Module):
             penalty=config.quant_penalty, debias=config.quant_debias,
             ema=config.quant_ema,
         )
-        self.gate_proj = make_linear(ternary, config.d_model, config.ffn_dim, scheme, ratio, **extra)
-        self.up_proj = make_linear(ternary, config.d_model, config.ffn_dim, scheme, ratio, **extra)
+        self.ffn_dim = config.ffn_dim
+        self.gate_up_proj = make_linear(
+            ternary, config.d_model, 2 * config.ffn_dim, scheme, ratio, **extra
+        )
         self.down_proj = make_linear(ternary, config.ffn_dim, config.d_model, scheme, ratio, **extra)
         self.sub_norm = RMSNorm(config.d_model, config.norm_eps) if config.subln else None
 
     def forward(self, x: Tensor) -> Tensor:
         h = self.sub_norm(x) if self.sub_norm is not None else x
-        return self.down_proj(F.silu(self.gate_proj(h)) * self.up_proj(h))
+        gate, up = self.gate_up_proj(h).chunk(2, dim=-1)
+        return self.down_proj(F.silu(gate) * up)
+
+    def _load_from_state_dict(self, state_dict, prefix, local_metadata, strict,
+                              missing_keys, unexpected_keys, error_msgs) -> None:
+        # Eski checkpoint uyumlulugu: ayri gate_proj/up_proj agirliklarini birlestir.
+        gate_key = f"{prefix}gate_proj.weight"
+        up_key = f"{prefix}up_proj.weight"
+        fused_key = f"{prefix}gate_up_proj.weight"
+        if gate_key in state_dict and up_key in state_dict and fused_key not in state_dict:
+            state_dict[fused_key] = torch.cat(
+                [state_dict.pop(gate_key), state_dict.pop(up_key)], dim=0
+            )
+        super()._load_from_state_dict(
+            state_dict, prefix, local_metadata, strict,
+            missing_keys, unexpected_keys, error_msgs,
+        )

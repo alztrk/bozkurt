@@ -127,9 +127,29 @@ class SwiGLUTests(unittest.TestCase):
     def test_zero_gate_gives_zero_output(self) -> None:
         ffn = SwiGLU(small_config())
         with torch.no_grad():
-            ffn.gate_proj.weight.zero_()
+            ffn.gate_up_proj.weight[: ffn.ffn_dim].zero_()
         x = torch.randn(2, 4, 32)
         self.assertTrue(torch.equal(ffn(x), torch.zeros(2, 4, 32)))
+
+    def test_fused_matches_separate_and_old_checkpoint_loads(self) -> None:
+        cfg = small_config()
+        ffn = SwiGLU(cfg)
+        gate_w = torch.randn_like(ffn.gate_up_proj.weight[: ffn.ffn_dim])
+        up_w = torch.randn_like(ffn.gate_up_proj.weight[ffn.ffn_dim:])
+        down_w = torch.randn_like(ffn.down_proj.weight)
+        old_state = {
+            "gate_proj.weight": gate_w.clone(),
+            "up_proj.weight": up_w.clone(),
+            "down_proj.weight": down_w.clone(),
+        }
+        ffn.load_state_dict(old_state)  # eski ayri format otomatik birlesmeli
+        x = torch.randn(2, 4, 32)
+        expected = torch.nn.functional.linear(
+            torch.nn.functional.silu(torch.nn.functional.linear(x, gate_w))
+            * torch.nn.functional.linear(x, up_w),
+            down_w,
+        )
+        torch.testing.assert_close(ffn(x), expected, atol=1e-6, rtol=1e-5)
 
     def test_gradient_finite(self) -> None:
         ffn = SwiGLU(small_config())

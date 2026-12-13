@@ -319,8 +319,19 @@ def train(settings: TrainSettings) -> Path:
                 inputs, targets = validation_batcher.next_batch()
                 inputs, targets = inputs.to(device), targets.to(device)
                 with autocast_context():
-                    logits = model(inputs)
-                    loss = chunked_cross_entropy(logits, targets)
+                    if fused_ce_fn is not None:
+                        # Tam logit materializasyonu yok: chunked CE hidden uzerinden.
+                        if compiled_trunk is not None:
+                            val_hidden = compiled_trunk(inputs)
+                        else:
+                            val_hidden = raw_model.hidden_states(inputs)
+                        loss = chunked_cross_entropy_from_hidden(
+                            val_hidden, raw_model.token_embedding.weight, targets,
+                            softcap=config.final_logit_softcap,
+                        )
+                    else:
+                        logits = model(inputs)
+                        loss = chunked_cross_entropy(logits, targets)
                 total_loss = total_loss + loss.detach()
         avg = float(total_loss.item()) / settings.eval_batches
         metrics.write({

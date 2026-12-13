@@ -20,6 +20,9 @@ from bozkurt.model.rope import RotaryEmbedding, apply_rotary_embedding
 from bozkurt.model.ternary import make_linear
 
 
+_FLEX_MASK_CACHE: dict[tuple[int, int, int, torch.device], object] = {}
+
+
 def _window_mask_mod(window_size: int):
     """FlexAttention pencere maskesi: kv <= q ve q - kv < pencere."""
     def mask_mod(_b, _h, q_idx, kv_idx):
@@ -199,7 +202,6 @@ class SelfAttention(nn.Module):
             else None
         )
         self.window_backend = config.window_backend
-        self._flex_masks: dict[tuple[int, int, torch.device], object] = {}
 
     def forward(
         self,
@@ -415,8 +417,8 @@ class SelfAttention(nn.Module):
 
         seq_len = query.shape[2]
         total_len = key.shape[2]
-        cache_key = (seq_len, total_len, query.device)
-        block_mask = self._flex_masks.get(cache_key)
+        cache_key = (int(self.window_size), seq_len, total_len, query.device)
+        block_mask = _FLEX_MASK_CACHE.get(cache_key)
         if block_mask is None:
             block_mask = create_block_mask(
                 _window_mask_mod(int(self.window_size)),
@@ -426,7 +428,7 @@ class SelfAttention(nn.Module):
                 total_len,
                 device=query.device,
             )
-            self._flex_masks[cache_key] = block_mask
+            _FLEX_MASK_CACHE[cache_key] = block_mask
         return flex_attention(
             query, key, value, block_mask=block_mask, enable_gqa=enable_gqa
         )
