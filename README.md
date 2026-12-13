@@ -52,10 +52,10 @@ Dil kararı: `docs/adr-0001-languages.md` — eğitim Python/PyTorch, veri araç
 | Yol | Dil | İçerik |
 | --- | --- | --- |
 | `src/bozkurt/` | Python | Model, eğitim ve değerlendirme paketi |
+| `src/bozkurt/dataset/` | Python | Veri seti paketi (BTID shard okuma ve veri yükleme kodu burada olacak) |
 | `tests/` | Python | Birim testleri (`python -m unittest discover -s tests`) |
 | `scripts/` | Python | Ortam kontrolü gibi yardımcı betikler |
 | `native/` | Rust | `tokenizer` ve `filter` binary'leri (Cargo projesi) |
-| `data/` | — | `raw/` → `filtered/` → `tokenized/` veri hattı aşamaları (içerik gitignore'lu) |
 | `checkpoints/` | — | Eğitim çıktıları (gitignore'lu) |
 | `docs/`, `research/` | — | Makale, deney günlüğü, ADR'ler, araştırma notları |
 
