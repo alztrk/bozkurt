@@ -127,5 +127,29 @@ class BatcherTests(unittest.TestCase):
             shard.close()
 
 
+class AuditTests(unittest.TestCase):
+    def test_exact_duplicate_and_long_doc_counts(self) -> None:
+        from bozkurt.dataset import audit_datasets
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            shared_doc = [256] + list(range(300, 380)) + [257]
+            for index in range(20):
+                if index == 19:
+                    tokens = shared_doc + [256] + list(range(400, 460)) + [257]
+                elif index == 0:
+                    tokens = shared_doc
+                else:
+                    tokens = [256] + list(range(260, 300)) + [257]
+                write_btok_file(directory / f"shard_{index:05d}.btok", tokens, 512, 7)
+            summary = audit_datasets(directory, context_length=16)
+            self.assertEqual(summary["train_documents"], 19)
+            self.assertEqual(summary["validation_documents"], 2)
+            self.assertEqual(summary["exact_duplicate_validation_documents"], 1)
+            self.assertGreater(
+                summary["train_documents_longer_than_context"], 0
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
