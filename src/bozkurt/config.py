@@ -54,6 +54,7 @@ class ModelConfig:
     final_logit_softcap: float | None = None
     gradient_checkpointing: bool = False
     mtp_depth: int = 0
+    loop_count: int = 1
     # --- Baglam uzatma (YaRN; varsayilan olceksiz RoPE) ---
     rope_scaling: Literal["none", "yarn"] = "none"
     original_max_seq_len: int | None = None
@@ -96,6 +97,8 @@ class ModelConfig:
             raise ValueError("final_logit_softcap pozitif olmali")
         if not 0 <= self.mtp_depth <= 8:
             raise ValueError("mtp_depth [0, 8] araliginda olmali")
+        if self.loop_count < 1:
+            raise ValueError("loop_count en az 1 olmali")
         if self.rope_scaling not in ("none", "yarn"):
             raise ValueError("rope_scaling 'none' veya 'yarn' olmali")
         if self.rope_scaling == "yarn":
@@ -109,6 +112,15 @@ class ModelConfig:
     @property
     def head_dim(self) -> int:
         return self.d_model // self.n_heads
+
+    @property
+    def effective_n_layers(self) -> int:
+        """Yinelemeli derinlik: benzersiz bloklar loop_count kez calisir.
+
+        Parametre sayisi benzersiz bloklarla hesaplanir; etkin derinlik
+        cache/hesap uzunlugunu belirler (bkz. research/looped-transformer.md).
+        """
+        return self.n_layers * self.loop_count
 
     @property
     def effective_n_kv_heads(self) -> int:
