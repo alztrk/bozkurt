@@ -432,9 +432,15 @@ class CausalTransformer(nn.Module):
                 ).reshape(-1)
 
                 seqs = seqs[parent_global]
+                written = cache.length
                 for layer in cache.layers:
-                    layer.key_buffer = layer.key_buffer[parent_global]
-                    layer.value_buffer = layer.value_buffer[parent_global]
+                    # Yalnizca yazilmis dilim siralanir; tam kapasite kopyalanmaz.
+                    layer.key_buffer[:, :, :written, :] = layer.key_buffer[
+                        parent_global
+                    ][:, :, :written, :]
+                    layer.value_buffer[:, :, :written, :] = layer.value_buffer[
+                        parent_global
+                    ][:, :, :written, :]
                 scores = flat_values
                 seqs = torch.cat((seqs, next_tokens.reshape(-1, 1)), dim=1)
 
@@ -457,10 +463,15 @@ class CausalTransformer(nn.Module):
             outputs: list[list[int]] = []
             for row in range(batch):
                 pool = list(finished[row])
-                for beam in range(num_beams):
-                    pool.append(
-                        (float(scores[row, beam]), seqs[row * num_beams + beam].tolist())
-                    )
+                if not pool:
+                    # Bitmis hipotez yoksa canli isinlardan en iyisi secilir.
+                    for beam in range(num_beams):
+                        pool.append(
+                            (
+                                float(scores[row, beam]),
+                                seqs[row * num_beams + beam].tolist(),
+                            )
+                        )
                 pool.sort(key=final_key, reverse=True)
                 outputs.append(pool[0][1])
             width = max(len(row) for row in outputs)
