@@ -25,7 +25,7 @@ adımdan sonra kayıp neredeyse plato yaptı; son 56 bin adımda yalnızca 0,07 
 azaldı.
 
 Bu yüzden ilk koşunun kodu, verisi ve checkpoint'leri silindi. Elimizde kalanlar
-bu döküman, metrik günlükleri ve öğrendiklerimiz.
+bu döküman ve öğrendiklerimiz.
 
 ## Neler öğrendik?
 
@@ -122,7 +122,7 @@ eksenlerinde ayrı ayrı raporlanacak.
 | `tests/` | Python birim testleri |
 | `scripts/` | Yardımcı betikler (örn. ortam kontrolü) |
 | `data/`, `checkpoints/` | Veri ve eğitim çıktıları (henüz yok, veri hattı adımında kurulacak) |
-| `research/` | Araştırma notları ve ilk koşunun metrik arşivi |
+| `research/` | Araştırma notları (matris temsili, dense–MoE) |
 | `archive/` | Yok — ilk koşu silindi |
 
 ### Sıra
