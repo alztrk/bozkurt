@@ -1,6 +1,7 @@
 # Dense mi MoE mi? — Bozkurt boyutları için ayrıntılı araştırma
 
 **Tarih:** 2026-12-13
+**Güncelleme:** Aynı gün proje kararı verildi: MoE kolu tamamen iptal, tüm boyutlarda tam dense ilerlenecek (bkz. `docs/proje.md`, "Dense mi MoE mi?" bölümü). Bu dosya araştırmanın kaydı olarak duruyor.
 **Soru:** 50M, 150M, 300M, 500M, 750M ve 1B boyutlarındaki modeller dense mi
 (yoğun) yoksa MoE (Mixture of Experts, uzman karışımı) olarak mı eğitilmeli?
 **Kısa cevap:** Ana hat dense. MoE, bu ölçeklerde de — doğru tasarlanıp yeterli

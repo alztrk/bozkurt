@@ -82,13 +82,13 @@ haberleşir; biri değişirse diğeri etkilenmez.
 
 ### Dense mi MoE mi?
 
-**Karar: bütün boyutlarda ana hat dense olacak.** MoE (uzman karışımı) kapısı
-kapanmış değil; 750M ve 1B'de, dense baz çizgiler ölçüldükten sonra ayrı bir
-deney kolu olarak açılacak. Bu kararın arkasında genel bir "MoE küçük ölçekte
-işe yaramaz" düşüncesi yok — literatür tam tersini, ince taneli uzmanlar ve
-yeterli token ile MoE'nin bu ölçeklerde de dense'i geçebildiğini gösteriyor
+**Karar: bütün boyutlarda tam dense ilerlenecek (2026-12-13).** MoE (uzman
+karışımı) kolu tamamen iptal edildi; büyük boyutlarda da ayrı bir MoE deneyi
+yapılmayacak. Bu kararın arkasında genel bir "MoE küçük ölçekte işe yaramaz"
+düşüncesi yok — literatür tam tersini, ince taneli uzmanlar ve yeterli token
+ile MoE'nin bu ölçeklerde de dense'i geçebildiğini gösteriyor
 (ayrıntılı araştırma: `research/dense-vs-moe.md`). Kararın gerekçesi bizim
-koşullarımız:
+koşullarımız ve sadeleşme isteğidir:
 
 - **Token bütçemiz yetmiyor.** MoE'nin kazancı, dense'den daha uzun eğitim
   ister. FLAME-MoE'nin en küçük modeli (100M toplam) bile 4,4 milyar token
@@ -106,12 +106,10 @@ koşullarımız:
   deney kolu olarak binmesi, her şeyi aynı anda öğrenmekten daha öğretici ve
   daha az riskli.
 
-MoE kolu şu koşullarda öne çekilebilir: derlem yaklaşık 10 milyar token
-mertebesine çıkarsa, A100 sınıfı GPU erişimi düzenli hâle gelirse ya da
-Türkçe/İngilizce uzmanlaşmasına dair güçlü bir hipotez oluşursa. O noktada
-tasarım, kaba top-2 yerine ince taneli uzmanlar ve paylaşılan uzman içeren
-güncel desenle yapılacak; karşılaştırma eşit toplam parametre ve eşit hesap
-eksenlerinde ayrı ayrı raporlanacak.
+Yani hat tek: her boyut dense eğitilecek. Hız ve kapasite cephesinde MoE'nin
+yerine, çıkarım hızlandırmaya odaklanacağız: çok-token tahmini (MTP) ve blok
+difüzyon taslak modeli (DFlash) araştırma kolu olarak ayrıca incelenecek
+(`research/dflash-mtp.md`).
 
 ### İki dil desteği
 
