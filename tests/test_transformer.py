@@ -434,5 +434,71 @@ class SpeculativeTests(unittest.TestCase):
             )
 
 
+class ReviewFixTests(unittest.TestCase):
+    def test_static_cache_rejected_during_training(self) -> None:
+        from bozkurt.model.attention import StaticKVCache
+
+        model = small_model()  # egitim modunda
+        cache = StaticKVCache.allocate(
+            layer_count=2, batch=1, n_kv_heads=4, capacity=8, head_dim=8,
+            device=torch.device("cpu"), dtype=torch.float32,
+        )
+        with self.assertRaises(RuntimeError):
+            model(torch.randint(0, 300, (1, 3)), static_cache=cache)
+        model.eval()
+        with torch.no_grad():
+            model(torch.randint(0, 300, (1, 3)), static_cache=cache)
+
+    def test_greedy_freezes_finished_rows(self) -> None:
+        torch.manual_seed(0)
+        model = small_model().eval()
+        prompt = torch.randint(0, 300, (2, 3))
+        with torch.no_grad():
+            first_row_token = int(model(prompt)[0, -1].argmax())
+        out = model.generate(prompt, max_new_tokens=6, eos_token_id=first_row_token)
+        row0 = out[0]
+        generated_part = row0[prompt.shape[1]:]
+        eos_positions = (generated_part == first_row_token).nonzero()
+        self.assertGreater(eos_positions.shape[0], 0)
+        first_eos = int(eos_positions[0])
+        # EOS sonrasi tum tokenlar pad (258) olmali.
+        self.assertTrue((generated_part[first_eos + 1 :] == 258).all())
+
+    def test_single_row_left_padding_stripped(self) -> None:
+        torch.manual_seed(0)
+        model = small_model().eval()
+        padded = torch.tensor([[258, 258, 10, 20, 30]])
+        trimmed = torch.tensor([[10, 20, 30]])
+        out_padded = model.generate(padded, max_new_tokens=3)
+        out_trimmed = model.generate(trimmed, max_new_tokens=3)
+        self.assertTrue(torch.equal(out_padded, out_trimmed))
+
+    def test_checkpointing_with_offset_matches_plain(self) -> None:
+        from bozkurt.model.block import TransformerBlock
+
+        config = ModelConfig(
+            d_model=32, n_layers=1, n_heads=4, ffn_dim=64,
+            vocab_size=300, max_seq_len=16, gradient_checkpointing=True,
+        )
+        block = TransformerBlock(config)
+        block.train()
+        x = torch.randn(1, 5, 32, requires_grad=True)
+        block.use_checkpointing = True
+        out_checked = block(x, absolute_offset=7)
+        block.use_checkpointing = False
+        out_plain = block(x, absolute_offset=7)
+        self.assertTrue(torch.allclose(out_checked, out_plain, atol=1e-6))
+
+    def test_static_write_offset_gap_rejected(self) -> None:
+        from bozkurt.model.attention import StaticKVLayer
+
+        layer = StaticKVLayer(
+            key_buffer=torch.empty(1, 2, 8, 4),
+            value_buffer=torch.empty(1, 2, 8, 4),
+        )
+        with self.assertRaises(ValueError):
+            layer.write(3, torch.empty(1, 2, 2, 4), torch.empty(1, 2, 2, 4))
+
+
 if __name__ == "__main__":
     unittest.main()

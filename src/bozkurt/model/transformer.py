@@ -124,6 +124,11 @@ class CausalTransformer(nn.Module):
             raise ValueError("sira uzunlugu sifir olamaz")
         if static_cache is not None and (past_key_values is not None or use_cache):
             raise ValueError("statik cache dinamik cache/use_cache ile birlikte kullanilamaz")
+        if static_cache is not None and self.training and torch.is_grad_enabled():
+            raise RuntimeError(
+                "statik cache yalnizca cikarimdadir; egitimde dinamik cache kullanin "
+                "(yerinde yazma geri yayilim surum sayacini bozar)"
+            )
         if static_cache is not None and len(static_cache.layers) != self.config.n_layers:
             raise ValueError("statik cache, katman sayisi kadar tampon icermeli")
         if past_key_values is not None and len(past_key_values.layers) != self.config.n_layers:
@@ -230,7 +235,7 @@ class CausalTransformer(nn.Module):
 
         # Sol-padding: baslangictaki pad tokenlari soyulur, satirlar tek tek
         # uretilir ve ciktilar saga pad_token_id ile hizalanir.
-        if pad_token_id is not None and input_ids.shape[0] > 1:
+        if pad_token_id is not None:
             trimmed_rows = []
             stripped_any = False
             for row in input_ids:
@@ -305,14 +310,25 @@ class CausalTransformer(nn.Module):
                 input_ids, static_cache=static_cache, logits_to_keep=1
             )
             next_logits = logits[:, -1, :].float()
+            finished = torch.zeros(
+                input_ids.shape[0], dtype=torch.bool, device=input_ids.device
+            )
+            pad_value = pad_token_id if pad_token_id is not None else eos_token_id
             for step in range(remaining):
                 if repetition_penalty != 1.0:
                     next_logits = self._apply_repetition_penalty(
                         next_logits, generated, repetition_penalty
                     )
-                next_token = self._sample_next(next_logits, temperature, top_k)
+                sampled = self._sample_next(next_logits, temperature, top_k)
+                # Bitmis satirlar dondurulur: EOS sonrasi pad token yazilir.
+                next_token = torch.where(
+                    finished.view(-1, 1),
+                    torch.full_like(sampled, pad_value),
+                    sampled,
+                )
                 generated = torch.cat((generated, next_token), dim=1)
-                if bool((next_token == eos_token_id).all()):
+                finished = finished | (next_token.squeeze(1) == eos_token_id)
+                if bool(finished.all()):
                     break
                 if step == remaining - 1:
                     break
@@ -549,7 +565,7 @@ class CausalTransformer(nn.Module):
 
             previous_len = len(fed)
             fed.extend(block[:accepted])
-            cache.length = len(fed)  # reddedilen yazilar geri alinir (uzerine yazilir)
+            cache.reset_length(len(fed))  # reddedilen yazilar geri alinir
             new_tokens = block[:accepted]
             if eos_token_id in new_tokens:
                 stop_at = previous_len + new_tokens.index(eos_token_id)

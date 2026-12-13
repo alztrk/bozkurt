@@ -40,12 +40,18 @@ class StaticKVLayer:
 
     key_buffer: Tensor
     value_buffer: Tensor
+    length: int = 0
 
     @property
     def capacity(self) -> int:
         return self.key_buffer.shape[2]
 
     def write(self, offset: int, key: Tensor, value: Tensor) -> None:
+        if offset != self.length:
+            raise ValueError(
+                f"statik cache yazma ofseti {offset}, beklenen {self.length} "
+                "(bosluk/geri sarma once reset_length ile yapilmali)"
+            )
         end = offset + key.shape[2]
         if end > self.capacity:
             raise ValueError(
@@ -57,6 +63,7 @@ class StaticKVLayer:
             raise ValueError("statik cache yazma bicimi uyusmuyor")
         self.key_buffer[:, :, offset:end, :].copy_(key)
         self.value_buffer[:, :, offset:end, :].copy_(value)
+        self.length = end
 
     def view(self, length: int) -> KeyValue:
         return (
@@ -102,6 +109,12 @@ class StaticKVCache:
             for _ in range(layer_count)
         ]
         return cls(layers=layers, length=0)
+
+    def reset_length(self, length: int) -> None:
+        """Toplam uzunlugu (ve katman uzunluklarin) geri alir (spekulatif rollback)."""
+        self.length = length
+        for layer in self.layers:
+            layer.length = length
 
 
 class SelfAttention(nn.Module):
@@ -186,6 +199,10 @@ class SelfAttention(nn.Module):
         else:
             if past_key_value is not None:
                 stored_past_len = past_key_value[0].shape[2]
+                if absolute_offset < stored_past_len:
+                    raise ValueError(
+                        "absolute_offset, saklanan gecmis uzunlugundan kucuk olamaz"
+                    )
                 key = torch.cat((past_key_value[0], key), dim=2)
                 value = torch.cat((past_key_value[1], value), dim=2)
             present = (key, value) if use_cache else None
