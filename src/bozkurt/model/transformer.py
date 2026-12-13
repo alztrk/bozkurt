@@ -60,6 +60,13 @@ class CausalTransformer(nn.Module):
     def parameter_count(self) -> int:
         return sum(parameter.numel() for parameter in self.parameters())
 
+    def _logits_from_hidden(self, hidden: Tensor) -> Tensor:
+        logits = F.linear(hidden, self.token_embedding.weight)
+        if self.config.final_logit_softcap is not None:
+            cap = self.config.final_logit_softcap
+            logits = cap * torch.tanh(logits / cap)
+        return logits
+
     def _run_trunk(
         self,
         input_ids: Tensor,
@@ -148,10 +155,7 @@ class CausalTransformer(nn.Module):
         )
         if logits_to_keep is not None:
             hidden = hidden[:, -logits_to_keep:, :]
-        logits = F.linear(hidden, self.token_embedding.weight)
-        if self.config.final_logit_softcap is not None:
-            cap = self.config.final_logit_softcap
-            logits = cap * torch.tanh(logits / cap)
+        logits = self._logits_from_hidden(hidden)
         if static_cache is not None:
             static_cache.length = past_len + seq_len
             return logits, static_cache
@@ -180,10 +184,7 @@ class CausalTransformer(nn.Module):
             raise ValueError("sira uzunlugu azami degeri asiyor")
 
         hidden, _ = self._run_trunk(input_ids, None, 0, False, None)
-        logits = F.linear(hidden, self.token_embedding.weight)
-        if self.config.final_logit_softcap is not None:
-            cap = self.config.final_logit_softcap
-            logits = cap * torch.tanh(logits / cap)
+        logits = self._logits_from_hidden(hidden)
         futures = tuple(
             head(hidden, self.token_embedding.weight) for head in self.mtp_heads
         )
@@ -301,6 +302,109 @@ class CausalTransformer(nn.Module):
             return generated
         finally:
             self.train(was_training)
+
+    @torch.inference_mode()
+    def generate_speculative(
+        self,
+        input_ids: Tensor,
+        max_new_tokens: int,
+        eos_token_id: int = 257,
+        pad_token_id: int = 258,
+    ) -> Tensor:
+        """MTP basliklarini taslak olarak kullanan greedy spekülatif uretim.
+
+        Ana model dogrulamasi kayipsizdir: cikti, generate(temperature=0)
+        ile birebir ayni tokenlari uretir. Satirlar bagimsiz islenir;
+        farkli uzunluklar saga pad_token_id ile doldurulur.
+        """
+        if self.config.mtp_depth == 0:
+            raise RuntimeError("spekulatif uretim MTP basliklari gerektirir")
+        if max_new_tokens < 0:
+            raise ValueError("max_new_tokens negatif olamaz")
+        if input_ids.ndim != 2 or input_ids.shape[1] == 0:
+            raise ValueError("input_ids bos olmayan [batch, sequence] olmali")
+        if max_new_tokens == 0:
+            return input_ids
+        outputs = [
+            self._speculative_row(row, max_new_tokens, eos_token_id)
+            for row in input_ids
+        ]
+        width = max(len(row) for row in outputs)
+        assembled = torch.full(
+            (len(outputs), width), pad_token_id,
+            dtype=input_ids.dtype, device=input_ids.device,
+        )
+        for index, row in enumerate(outputs):
+            assembled[index, : len(row)] = torch.tensor(
+                row, dtype=input_ids.dtype, device=input_ids.device
+            )
+        return assembled
+
+    def _speculative_row(
+        self, prompt: Tensor, max_new_tokens: int, eos_token_id: int
+    ) -> list[int]:
+        device = prompt.device
+        effective_new = min(
+            max_new_tokens, self.config.max_seq_len - prompt.shape[0]
+        )
+        target_len = prompt.shape[0] + effective_new
+        if effective_new == 0:
+            return prompt.tolist()
+        if torch.is_autocast_enabled(device.type):
+            cache_dtype = torch.get_autocast_dtype(device.type)
+        else:
+            cache_dtype = next(self.parameters()).dtype
+        cache = StaticKVCache.allocate(
+            layer_count=self.config.n_layers,
+            batch=1,
+            n_kv_heads=self.config.effective_n_kv_heads,
+            capacity=target_len,
+            head_dim=self.config.head_dim,
+            device=device,
+            dtype=cache_dtype,
+        )
+        hidden, _ = self._run_trunk(
+            prompt.unsqueeze(0), None, 0, False, cache
+        )
+        cache.length = prompt.shape[0]
+        fed = prompt.tolist()
+        hidden_last = hidden[:, -1:, :]
+        logits_last = self._logits_from_hidden(hidden_last)[:, -1, :]
+
+        while len(fed) < target_len:
+            first = int(logits_last.argmax(dim=-1).item())
+            futures = [
+                int(head(hidden_last, self.token_embedding.weight).argmax(dim=-1).item())
+                for head in self.mtp_heads
+            ]
+            block = ([first] + futures)[: target_len - len(fed)]
+            block_tensor = torch.tensor([block], dtype=torch.long, device=device)
+            hidden_block, _ = self._run_trunk(
+                block_tensor, None, len(fed), False, cache
+            )
+            logits_block = self._logits_from_hidden(hidden_block)[0]
+            predicted = logits_block.argmax(dim=-1).tolist()
+
+            accepted = 1
+            while accepted < len(block) and block[accepted] == predicted[accepted - 1]:
+                accepted += 1
+            bonus = int(predicted[accepted - 1])
+
+            previous_len = len(fed)
+            fed.extend(block[:accepted])
+            cache.length = len(fed)  # reddedilen yazilar geri alinir (uzerine yazilir)
+            new_tokens = block[:accepted]
+            if eos_token_id in new_tokens:
+                stop_at = previous_len + new_tokens.index(eos_token_id)
+                return fed[: stop_at + 1]
+            if len(fed) >= target_len:
+                break
+            if bonus == eos_token_id:
+                fed.append(bonus)
+                break
+            hidden_last = hidden_block[:, accepted - 1 : accepted, :]
+            logits_last = logits_block[accepted - 1].unsqueeze(0)
+        return fed
 
     @staticmethod
     def _apply_repetition_penalty(
