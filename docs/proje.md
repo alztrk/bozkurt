@@ -79,6 +79,15 @@ kaldırdık.
 İki taraf yalnızca dosya biçimi (BTID belirteç dosyaları) ve komut satırı üzerinden
 haberleşir; biri değişirse diğeri etkilenmez.
 
+### Dense mi MoE mi?
+
+Ana hat dense olacak. Literatür, ince taneli uzmanlarla ve yeterli token ile
+MoE'nin küçük ölçeklerde de dense'i geçebildiğini gösteriyor; ancak bizim
+koşullarımızda (birkaç milyar token mertebesinde derlem, tek GPU'da bellek
+sınırı, adım adım yazma) MoE'nin kazanç koşulları henüz oluşmadı. MoE, 750M ve
+1B'de dense baz çizgiler ölçüldükten sonra deney kolu olarak açılacak.
+Ayrıntılar ve hesaplar: `research/dense-vs-moe.md`.
+
 ### Dizin düzeni
 
 | Klasör | Ne var |
