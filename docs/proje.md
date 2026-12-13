@@ -140,7 +140,9 @@ projenin açık hedeflerinden biri. Azaltma tek hileyle değil, çarpımsal
 bileşimle geliyor: GQA (KV başlığını azaltma) tek başına 1B'de 16× verebiliyor;
 üstüne FP8/INT4 KV nicemleme gelirse %93–96 bandına çıkılıyor. Nicemleme
 kolunda Google'ın TurboQuant araştırması (3–4 bit, ölçülebilir kayıpsız)
-özellikle incelenecek. MLA gibi gizil sıkıştırma da aday ama en karmaşık yol.
+özellikle incelenecek ve küçük başlık boyutumuza göre iyileştirme
+eksenleri ayrıca çalışılacak (`research/turboquant-improvements.md`).
+MLA gibi gizil sıkıştırma da aday ama en karmaşık yol.
 
 Sıralama bilinçli: önce transformer tasarlanacak (v0.1), context ve KV cache
 bu sırada öğrenilecek, örnek kodlar incelenecek; bellek verimli yapı bu
