@@ -5,8 +5,9 @@
 Bu döküman projenin tek kaynağıdır: proje nedir, ilk denemede neler oldu, neden
 baştan başlıyoruz ve yeni kurulum nasıl ilerleyecek, hepsi burada yazılı.
 
-Bozkurt, yaklaşık 50 milyon parametreli küçük bir dil modelidir. Amacı, Türkçe
-ağırlıklı ve tutarlı metin üretebilen bir modeli tek bir GPU ile sıfırdan eğitmektir.
+Bozkurt, yaklaşık 50 milyon parametreli küçük bir dil modelidir. Amacı, Türkçe ve
+İngilizce tutarlı metin üretebilen iki dilli bir modeli tek bir GPU ile sıfırdan
+eğitmektir.
 Modelin kendisi PyTorch ile yazılır; veri tarafında ise tokenizer ve korpus filtresi
 gibi araçlar Rust ile geliştirilir.
 
@@ -111,6 +112,25 @@ Türkçe/İngilizce uzmanlaşmasına dair güçlü bir hipotez oluşursa. O nokt
 tasarım, kaba top-2 yerine ince taneli uzmanlar ve paylaşılan uzman içeren
 güncel desenle yapılacak; karşılaştırma eşit toplam parametre ve eşit hesap
 eksenlerinde ayrı ayrı raporlanacak.
+
+### İki dil desteği
+
+Model Türkçe ve İngilizce'yi tek bir modelde destekleyecek; ayrı ayrı iki model
+eğitilmeyecek. İki dillilik esas olarak veri ve değerlendirme katmanında çözülür,
+mimarinin kendisi dilden bağımsızdır:
+
+- Derlem, adımında dil etiketleriyle toplanacak; iki dilin oranı veri hattı
+  adımında kararlaştırılacak. İlk koşudaki gibi etiketsiz karışık veri kabul
+  edilmiyor.
+- Tokenizer sözlüğü iki dilden dengeli örneklemeyle eğitilecek. 16.384'lük
+  sözlük başlangıç değeri; tokenizer adımında her dil için "token verimliliği"
+  (fertility: kelime başına düşen token) ölçülüp dengesizlik görülürse sözlük
+  boyutu yeniden değerlendirilecek.
+- Doğrulama metrikleri dil başına ayrı raporlanacak; tek bir karışık loss değeri
+  yeterli sayılmayacak. Üretim örnekleri de iki dilde sabit istemlerle bakılacak.
+- İki dilin aynı Latin alfabesini ve bayt tabanlı sözlüğü paylaşması ortak bir
+  avantajdır; ancak Türkçe'nin eklemeli yapısı daha fazla alt-kelime birimi
+  isteyebilir. Bu, tahminle değil tokenizer adımındaki ölçümle kararlaştırılacak.
 
 ### Dizin düzeni
 
