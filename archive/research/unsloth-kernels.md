@@ -52,10 +52,31 @@ Mevcut hattımız: `torch.compile` (gövde) + Liger fused CE (87,6K token/sn
 - **FP8 yığını:** TorchAO'daki compile-NaN sorununa alternatif olarak
   izlenmeli; entegrasyon maliyeti yüksek (kendi yamama düzenine göre tasarlanmış).
 
-## 4. Öneri
+## 4. CE Karşılaştırması Ölçümü (2026-12-13, Colab L4)
+
+Aynı oturumda, seq1024/b12, derlenmiş model:
+
+| Yol | Token/sn | Tepe bellek | Final kayıp (30 adım) |
+| --- | ---: | ---: | ---: |
+| Chunked CE (logitler üzerinden) | 70.762 | 5,29 GiB | 4,346 |
+| Unsloth CE (derlenmiş model + fast CE) | 83.722 | 4,25 GiB | 4,470 |
+| Liger fused CE (derlenmiş gövde) | 81.351 | 3,62 GiB | 4,504 |
+
+Vendoring denemesi paket korumalarına takıldı ("Please install Unsloth");
+ölçüm tam `unsloth` kurulumuyla yapıldı. Sonuç: Unsloth CE, Liger ile
+aynı bantta (**her ikisi de chunked CE'nin ~%15-18 üstünde**). Kayıp
+eğrileri yakın (tekrarlı batch'te 30 adım sonunda küçük farklar).
+Softcap gerektiğinde Unsloth CE doğal destek veriyor; Liger yolunda
+softcap uygulanmıyor — config'de softcap açıksa fused CE kullanılmamalı.
+
+**Karar:** Mevcut Liger yolu yeterli; Unsloth tam kurulumu projeye
+alınmayacak. Softcap deneyleri gerekirse Unsloth CE vendoring'i yeniden
+değerlendirilir.
+
+## 5. Öneri
 
 1. Önce **CE karşılaştırması** (Colab L4): mevcut compiled+Liger yolu vs
-   compiled model + Unsloth CE (vendored tek dosya, atıflı). Kazanç yoksa konu kapanır.
+   compiled model + Unsloth CE (vendored tek dosya, atıflı). Kazanç yoksa konu kapanır. *(Yapıldı: bkz. §4 — Liger ile aynı bant.)*
 2. QK-norm A/B pilotu kazanırsa `qk_norm_rope` füzyonu aday olur.
 3. 8-bit optimizer ihtiyacı 750M+ koşularında belirirse önce bitsandbytes,
    Unsloth varyantı sonra.
