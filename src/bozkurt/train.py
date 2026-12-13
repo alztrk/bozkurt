@@ -216,6 +216,7 @@ def train(settings: TrainSettings) -> Path:
             "config": asdict(config),
             "step": step,
             "tokens_processed": tokens_processed,
+            "vocab_fingerprint": shards[0].fingerprint,
             "rng_python": random.getstate(),
             "rng_torch": torch.get_rng_state(),
             "rng_cuda": torch.cuda.get_rng_state_all() if device.type == "cuda" else None,
