@@ -46,6 +46,8 @@ class TrainSettings:
     compile_model: bool = False
     compile_mode: str | None = None
     fused_ce: bool = False
+    optimizer_name: str = "adamw"
+    muon_lr: float = 0.02
     resume: Path | None = None
     init_from: Path | None = None
     metrics_path: Path | None = None
@@ -164,7 +166,26 @@ def train(settings: TrainSettings) -> Path:
 
     model = CausalTransformer(config).to(device)
     lr_scales = [1.0]
-    if config.ternary_weights:
+    if settings.optimizer_name == "normuon":
+        from bozkurt.optimizer import HybridMuonAdamW
+
+        embed_id = id(model.token_embedding.weight)
+        matrix_params, other_params = [], []
+        for _name, param in model.named_parameters():
+            if param.ndim >= 2 and id(param) != embed_id:
+                matrix_params.append(param)
+            else:
+                other_params.append(param)
+        optimizer = HybridMuonAdamW(
+            [
+                {"params": matrix_params, "use_muon": True, "lr": settings.muon_lr},
+                {"params": other_params, "use_muon": False, "lr": settings.learning_rate},
+            ],
+            lr=settings.learning_rate,
+        )
+        quant_scale = config.quant_lr_scale if config.ternary_weights else 1.0
+        lr_scales = [settings.muon_lr / settings.learning_rate * quant_scale, 1.0]
+    elif config.ternary_weights:
         embed_id = id(model.token_embedding.weight)
         quant_params, other_params = [], []
         for _name, param in model.named_parameters():
@@ -398,6 +419,8 @@ def main() -> None:
     parser.add_argument("--quant-scheme", choices=("ternary", "dual5", "asym", "asym2", "adapt"), default="ternary")
     parser.add_argument("--quant-ratio", type=float, default=0.3)
     parser.add_argument("--quant-debias", action="store_true")
+    parser.add_argument("--optimizer", choices=("adamw", "normuon"), default="adamw")
+    parser.add_argument("--muon-lr", type=float, default=0.02)
     parser.add_argument("--compile", action="store_true")
     parser.add_argument("--fused-ce", action="store_true", help="Liger fused linear CE (Linux/Colab)")
     parser.add_argument(
@@ -438,6 +461,8 @@ def main() -> None:
         compile_model=args.compile,
         compile_mode=args.compile_mode,
         fused_ce=args.fused_ce,
+        optimizer_name=args.optimizer,
+        muon_lr=args.muon_lr,
         resume=args.resume, init_from=args.init_from,
     )
     output = train(settings)
