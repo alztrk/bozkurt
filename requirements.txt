@@ -1,0 +1,9 @@
+# Bozkurt - temel bagimliliklar (Python 3.12)
+# Kurulum: .venv\Scripts\python.exe -m pip install -r requirements.txt
+#
+# UYARI (Windows): PyPI varsayilani CPU-only torch kurar (cuda=False olur).
+# CUDA'li surum icin ayrica su komut gerekli (RTX 3060 / cu128):
+#   .venv\Scripts\python.exe -m pip install --force-reinstall torch --index-url https://download.pytorch.org/whl/cu128
+# Colab/Linux ortaminda onceden kurulu torch oldugu icin buna gerek yoktur.
+torch>=2.4
+numpy
