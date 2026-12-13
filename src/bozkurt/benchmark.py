@@ -27,8 +27,7 @@ def run_benchmark(
     device = torch.device(device_name)
     config = get_model_config(model_size)
     if sequence_length is not None:
-        if sequence_length > config.max_seq_len:
-            raise ValueError("sequence_length model azami degerini asiyor")
+        # Azami uzunluk genisletilebilir (uzatma deneyleri icin runtime olcumu).
         config = replace(config, max_seq_len=sequence_length)
     model = CausalTransformer(config).to(device)
     if compile_model:
