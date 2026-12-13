@@ -2,19 +2,25 @@
 
 | Alt dizin | İçerik |
 | --- | --- |
-| `raw/` | Ham metin shard'ları |
-| `filtered/` | Rust filtresinden geçmiş metin shard'ları |
+| `raw/<dil>/<kategori>/` | Ham metin shard'ları (dil: `tr`/`en`; kategori: `code`, `math`, `history`, `culture`) |
+| `filtered/` | Rust filtresinden geçmiş metin shard'ları + `language_manifest.csv` |
 | `tokenized/` | BTID biçiminde belirteç shard'ları (eğitimin okuduğu girdi) |
-| `*.vocab` | Öğrenilmiş sözlük dosyası (bu dizinin kökünde) |
+| `tokenizer_16k_v2.vocab` | Öğrenilmiş sözlük (henüz eğitilmedi) |
 
 Bu dizindeki dosyalar `.gitignore` ile dışarıda tutulur; yalnızca bu README izlenir.
 
-## Provenance (doldurulacak)
+## Provenance
 
-- Kaynak: [TBD]
-- Lisans: [TBD]
-- Diller ve oranları: [TBD — TR/EN kararı veri adımında verilecek]
+- Lisans kuralı: yalnızca **MIT** (HF kartı `license: mit`).
+- Diller: Türkçe ve İngilizce, token sayısı eşit hedefleniyor.
+- Kategoriler: kod, matematik, tarih, kültür.
+- Ayrıntılı plan ve doğrulanmış aday listesi: `research/corpus-plan.md`
+  (2026-12-13 HF API doğrulaması).
+- Etkin kaynaklar: `openai/gsm8k`, `EleutherAI/hendrycks_math`,
+  `berhaan/Turkish-gsm8k`, `NumanKaanKaratas/turkish-sentences` (hepsi MIT).
+  Kod ve tarih kategorilerinin kesin kaynakları karar bekliyor
+  (bkz. corpus-plan.md §3).
+- İndirme: `scripts/download_corpus.py` (`requirements-corpus.txt` kurulumu gerekir).
 
-Dil etiketi: ham dosyalar tek başına dil bilgisi taşımaz. Filtre adımında
-kayda dil etiketi/dağılımı eklenmesi planlanıyor; ayrıntılar veri hattı
-adımında netleşecek.
+Dil etiketi: filtre adımı her kabul edilen kayda `tr`/`en` etiketi üretir
+(`language_manifest.csv`); ham dosyalar tek başına dil bilgisi taşımaz.
