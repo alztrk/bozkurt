@@ -15,5 +15,9 @@ path = "src/bin/filter.rs"
 [dependencies]
 whatlang = "0.18"
 
+[lib]
+name = "bozkurt_tools"
+path = "src/lib.rs"
+
 [profile.release]
 opt-level = 3
