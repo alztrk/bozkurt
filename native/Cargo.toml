@@ -1,0 +1,16 @@
+[package]
+name = "bozkurt-tools"
+version = "0.1.0"
+edition = "2021"
+description = "Bozkurt veri hatti native araclari (tokenizer, corpus filtresi)"
+
+[[bin]]
+name = "tokenizer"
+path = "src/bin/tokenizer.rs"
+
+[[bin]]
+name = "filter"
+path = "src/bin/filter.rs"
+
+[profile.release]
+opt-level = 3

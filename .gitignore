@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+data/*
+!data/README.md
+checkpoints/
+*.pt
+native/target/
+*.egg-info/
+colab/*.zip
+colab/dist/

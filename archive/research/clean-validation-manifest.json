@@ -1,0 +1,30 @@
+{
+  "source_dataset": "D:\\projects\\bozkurt\\datasets\\tokenized_16k_v2",
+  "validation_modulus": 20,
+  "excluded_validation_documents": [
+    {
+      "shard": "shard_00020.btok",
+      "document_index": 639
+    },
+    {
+      "shard": "shard_00020.btok",
+      "document_index": 4912
+    },
+    {
+      "shard": "shard_00060.btok",
+      "document_index": 3710
+    },
+    {
+      "shard": "shard_00160.btok",
+      "document_index": 1808
+    },
+    {
+      "shard": "shard_00180.btok",
+      "document_index": 2832
+    },
+    {
+      "shard": "shard_00180.btok",
+      "document_index": 5432
+    }
+  ]
+}
