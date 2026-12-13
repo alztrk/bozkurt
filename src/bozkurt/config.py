@@ -40,6 +40,7 @@ class ModelConfig:
     norm_eps: float = 1e-5
     # --- Hazirlik alanlari (v0.4; varsayilanlar v0.1 davranisini korur) ---
     n_kv_heads: int | None = None
+    n_kv_heads_global: int | None = None
     attention_window_size: int | None = None
     global_layer_interval: int | None = None
     global_rope_base: float | None = None
@@ -90,6 +91,10 @@ class ModelConfig:
             self.n_kv_heads <= 0 or self.n_heads % self.n_kv_heads != 0
         ):
             raise ValueError("n_kv_heads, n_heads'i bolebilmelidir")
+        if self.n_kv_heads_global is not None and (
+            self.n_kv_heads_global <= 0 or self.n_heads % self.n_kv_heads_global != 0
+        ):
+            raise ValueError("n_kv_heads_global, n_heads'i bolebilmelidir")
         if self.attention_window_size is not None and not (
             1 <= self.attention_window_size <= self.max_seq_len
         ):
@@ -164,6 +169,16 @@ class ModelConfig:
             return False
         return (layer_index + 1) % self.global_layer_interval == 0
 
+    def layer_n_kv_heads(self, layer_index: int) -> int:
+        """Katmanin KV basi sayisi; global override varsa global katmanlar onu kullanir."""
+        if self.n_kv_heads_global is not None and self.is_global_layer(layer_index):
+            return self.n_kv_heads_global
+        return self.effective_n_kv_heads
+
+    def effective_kv_heads(self) -> list[int]:
+        """Etkin (loop dahil) her katman icin KV basi sayisi listesi."""
+        return [self.layer_n_kv_heads(i % self.n_layers) for i in range(self.effective_n_layers)]
+
     def layer_window_size(self, layer_index: int) -> int | None:
         """Katmanin dikkat penceresi; global katmanda None (tam dikkat)."""
         return None if self.is_global_layer(layer_index) else self.attention_window_size
@@ -208,25 +223,22 @@ class ModelConfig:
             extras += self.d_model * self.n_heads  # baslik kapisi izdusumu
         if self.subln:
             extras += 2 * self.d_model  # dikkat + FFN oncesi ek RMSNorm'lari
-        qkv = (self.n_heads + 2 * self.effective_n_kv_heads) * self.head_dim * self.d_model
-        per_layer = qkv + self.d_model**2 + 3 * self.d_model * self.ffn_dim + extras
-        if self.latent_kv_dim is None:
-            layers_total = self.n_layers * per_layer
-        else:
-            # Global katmanlar latent KV yolunu kullanir: Q + kv_down + k_rope
-            # + k_up + v_up + cikis. Pencere katmanlari normal yolda kalir.
-            n_kv = self.effective_n_kv_heads
-            latent_attn = (
-                self.d_model**2  # Q
-                + self.d_model * self.latent_kv_dim  # kv_down
-                + self.d_model * n_kv * self.latent_rope_dim  # k_rope proj
-                + self.latent_kv_dim * n_kv * (self.head_dim - self.latent_rope_dim)  # k_up
-                + self.latent_kv_dim * n_kv * self.head_dim  # v_up
-                + self.d_model**2  # cikis
-            )
-            per_latent_layer = latent_attn + 3 * self.d_model * self.ffn_dim + extras
-            n_global = sum(1 for i in range(self.n_layers) if self.is_global_layer(i))
-            layers_total = (self.n_layers - n_global) * per_layer + n_global * per_latent_layer
+        # Katman basina toplama: KV bas sayisi ve latent yola giris katmana gore degisebilir.
+        layers_total = 0
+        for i in range(self.n_layers):
+            n_kv = self.layer_n_kv_heads(i)
+            if self.latent_kv_dim is not None and self.is_global_layer(i):
+                attn = (
+                    self.d_model**2  # Q
+                    + self.d_model * self.latent_kv_dim  # kv_down
+                    + self.d_model * n_kv * self.latent_rope_dim  # k_rope proj
+                    + self.latent_kv_dim * n_kv * (self.head_dim - self.latent_rope_dim)  # k_up
+                    + self.latent_kv_dim * n_kv * self.head_dim  # v_up
+                    + self.d_model**2  # cikis
+                )
+            else:
+                attn = (self.n_heads + 2 * n_kv) * self.head_dim * self.d_model + self.d_model**2
+            layers_total += attn + 3 * self.d_model * self.ffn_dim + extras
         total = layers_total + self.vocab_size * self.d_model + self.d_model
         total += self.mtp_depth * (self.d_model**2 + self.d_model)  # MTP basliklari
         return total
@@ -309,6 +321,43 @@ def get_hlt_config(
         quant_scheme=quant_scheme,
         quant_ratio=quant_ratio,
         quant_penalty=quant_penalty,
+        quant_debias=quant_debias,
+        window_backend=window_backend,
+    )
+
+
+def get_hybrid_fp_config(
+    name: str,
+    *,
+    window_size: int = 512,
+    global_layer_interval: int = 3,
+    local_n_kv_heads: int = 4,
+    global_n_kv_heads: int = 8,
+    window_backend: Literal["mask", "flex"] = "flex",
+    max_seq_len: int | None = None,
+    ternary: bool = False,
+    quant_scheme: Literal["ternary", "dual5", "asym", "asym2", "adapt"] = "ternary",
+    quant_ratio: float = 0.3,
+    quant_debias: bool = False,
+) -> ModelConfig:
+    """Hybrid FP: lokal katmanlar GQA + pencere, global katmanlar tam MHA (latent yok).
+
+    Base ile HLT arasindaki ucuncu mimari adayi (bkz.
+    data/notes/base-vs-hlt-comparison.md). Parametre 50M'de 47.789.568.
+    """
+    base = get_model_config(name)
+    if max_seq_len is not None:
+        base = replace(base, max_seq_len=max_seq_len)
+    return replace(
+        base,
+        n_kv_heads=local_n_kv_heads,
+        n_kv_heads_global=global_n_kv_heads,
+        attention_window_size=window_size,
+        global_layer_interval=global_layer_interval,
+        latent_kv_dim=None,
+        ternary_weights=ternary,
+        quant_scheme=quant_scheme,
+        quant_ratio=quant_ratio,
         quant_debias=quant_debias,
         window_backend=window_backend,
     )

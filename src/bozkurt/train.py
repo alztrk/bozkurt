@@ -16,7 +16,13 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
-from bozkurt.config import MODEL_SIZES, ModelConfig, get_hlt_config, get_model_config
+from bozkurt.config import (
+    MODEL_SIZES,
+    ModelConfig,
+    get_hybrid_fp_config,
+    get_hlt_config,
+    get_model_config,
+)
 from bozkurt.dataset import TokenBatcher, load_shards, split_train_validation
 from bozkurt.model.transformer import CausalTransformer
 
@@ -417,6 +423,7 @@ def main() -> None:
     parser.add_argument("--training-window-mode", choices=("stream", "document"), default="stream")
     parser.add_argument("--gradient-checkpointing", action="store_true")
     parser.add_argument("--hlt", action="store_true", help="Hibrit Latent-Ternary preset'i uygula")
+    parser.add_argument("--hybrid-fp", action="store_true", help="Hybrid FP preseti: lokal GQA4+pencere, global MHA8")
     parser.add_argument("--ternary", action="store_true", help="Ternary agirliklar (HLT ile ya da tek basina)")
     parser.add_argument("--quant-scheme", choices=("ternary", "dual5", "asym", "asym2", "adapt"), default="ternary")
     parser.add_argument("--quant-ratio", type=float, default=0.3)
@@ -435,6 +442,14 @@ def main() -> None:
     config_override = None
     if args.hlt:
         config_override = get_hlt_config(
+            args.model_size, ternary=args.ternary,
+            quant_scheme=args.quant_scheme, quant_ratio=args.quant_ratio,
+            quant_debias=args.quant_debias,
+            window_backend="flex" if args.compile else "mask",
+            max_seq_len=args.sequence_length,
+        )
+    elif args.hybrid_fp:
+        config_override = get_hybrid_fp_config(
             args.model_size, ternary=args.ternary,
             quant_scheme=args.quant_scheme, quant_ratio=args.quant_ratio,
             quant_debias=args.quant_debias,

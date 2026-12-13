@@ -336,7 +336,7 @@ class CausalTransformer(nn.Module):
             static_cache = StaticKVCache.allocate(
                 layer_count=self.config.effective_n_layers,
                 batch=input_ids.shape[0],
-                n_kv_heads=self.config.effective_n_kv_heads,
+                n_kv_heads=self.config.effective_kv_heads(),
                 capacity=capacity,
                 head_dim=self.config.head_dim,
                 device=input_ids.device,
@@ -412,7 +412,7 @@ class CausalTransformer(nn.Module):
             cache = StaticKVCache.allocate(
                 layer_count=self.config.effective_n_layers,
                 batch=batch * num_beams,
-                n_kv_heads=self.config.effective_n_kv_heads,
+                n_kv_heads=self.config.effective_kv_heads(),
                 capacity=prompt_len + remaining,
                 head_dim=self.config.head_dim,
                 device=input_ids.device,
@@ -634,7 +634,7 @@ class CausalTransformer(nn.Module):
         cache = StaticKVCache.allocate(
             layer_count=self.config.effective_n_layers,
             batch=1,
-            n_kv_heads=self.config.effective_n_kv_heads,
+            n_kv_heads=self.config.effective_kv_heads(),
             capacity=target_len,
             head_dim=self.config.head_dim,
             device=device,
