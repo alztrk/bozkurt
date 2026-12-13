@@ -98,6 +98,9 @@ class CausalTransformer(nn.Module):
         if logits_to_keep is not None:
             hidden = hidden[:, -logits_to_keep:, :]
         logits = F.linear(hidden, self.token_embedding.weight)
+        if self.config.final_logit_softcap is not None:
+            cap = self.config.final_logit_softcap
+            logits = cap * torch.tanh(logits / cap)
         if use_cache:
             return logits, tuple(presents)
         return logits

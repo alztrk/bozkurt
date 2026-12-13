@@ -46,6 +46,12 @@ class ModelConfig:
     qk_norm: bool = False
     sandwich_norm: bool = False
     scale_embedding_by_sqrt_d: bool = False
+    gated_attention: bool = False
+    # --- Konum deseni: kismi RoPE ve NoPE katmanlari ---
+    rope_fraction: float = 1.0
+    nope_layer_interval: int | None = None
+    final_logit_softcap: float | None = None
+    gradient_checkpointing: bool = False
     # --- Baglam uzatma (YaRN; varsayilan olceksiz RoPE) ---
     rope_scaling: Literal["none", "yarn"] = "none"
     original_max_seq_len: int | None = None
@@ -80,6 +86,12 @@ class ModelConfig:
                 raise ValueError("global_layer_interval en az 2 olmali")
         if self.global_rope_base is not None and self.global_rope_base <= 1.0:
             raise ValueError("global_rope_base 1'den buyuk olmali")
+        if not 0.0 <= self.rope_fraction <= 1.0:
+            raise ValueError("rope_fraction [0, 1] araliginda olmali")
+        if self.nope_layer_interval is not None and self.nope_layer_interval < 2:
+            raise ValueError("nope_layer_interval en az 2 olmali")
+        if self.final_logit_softcap is not None and self.final_logit_softcap <= 0:
+            raise ValueError("final_logit_softcap pozitif olmali")
         if self.rope_scaling not in ("none", "yarn"):
             raise ValueError("rope_scaling 'none' veya 'yarn' olmali")
         if self.rope_scaling == "yarn":
@@ -110,6 +122,16 @@ class ModelConfig:
         """Katmanin dikkat penceresi; global katmanda None (tam dikkat)."""
         return None if self.is_global_layer(layer_index) else self.attention_window_size
 
+    def layer_rope_dim(self, layer_index: int) -> int:
+        """Katmanda RoPE uygulanan boyut sayisi; NoPE katmaninda 0."""
+        if (
+            self.nope_layer_interval is not None
+            and (layer_index + 1) % self.nope_layer_interval == 0
+        ):
+            return 0
+        raw = int(self.head_dim * self.rope_fraction)
+        return raw - (raw % 2)
+
     @property
     def rope_scaling_factor(self) -> float:
         if self.rope_scaling == "yarn":
@@ -137,6 +159,8 @@ class ModelConfig:
             per_layer += 2 * self.head_dim  # Q ve K icin baslik-basi RMSNorm agirliklari
         if self.sandwich_norm:
             per_layer += 2 * self.d_model  # alt katman sonrasi iki ek norm
+        if self.gated_attention:
+            per_layer += self.d_model * self.n_heads  # baslik kapisi izdusumu
         return self.n_layers * per_layer + self.vocab_size * self.d_model + self.d_model
 
 
