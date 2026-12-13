@@ -89,6 +89,14 @@ A100 tahsisi bu sefer başarılı oldu (önceki 503'ler geçici kapasite sorunuy
 (1,093 milyar görülen token) seq2048/b32'de kuramsal ~50 dakika,
 eval/checkpoint payıyla gerçekte ~1 saat beklenir. L4'e kıyasla ~4-5× hız.
 
+**Pilot koşu (2026-12-13, A100):** 50M, seq2048/b32, compile+Liger, LR 3e-4
+(2000 adım cosine), gerçek 50M alt kümesi (131M token işlendi):
+kayıp 50. adımda 8,15 → 2000. adımda 3,57 (validation 3,553, grad norm
+0,68–0,76 sağlıklı), sürdürülebilir hız **350,5K tok/sn**, tepe VRAM
+15,85 GiB. Tam koşu tahmini: 1,093 milyar token ≈ 52 dakika eğitim +
+eval/checkpoint payı. Örnek üretimde TR cümle yapısı belirginleşmiş
+(tekrar döngüleri var; 131M token / ~2,6 tok/parametre için beklenen).
+
 ## 2. Sıralı deney planı
 
 1. **Fused CE (Liger) denemesi, Colab L4:** `liger-kernel` kur, chunked
