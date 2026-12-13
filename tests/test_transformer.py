@@ -361,5 +361,44 @@ class CacheAndGenerateTests(unittest.TestCase):
         self.assertEqual(first.shape, (1, 8))
 
 
+class SpeculativeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        torch.manual_seed(0)
+        config = ModelConfig(
+            d_model=32, n_layers=2, n_heads=4, ffn_dim=64,
+            vocab_size=300, max_seq_len=32, mtp_depth=2,
+        )
+        self.model = CausalTransformer(config).eval()
+
+    def test_speculative_matches_greedy(self) -> None:
+        prompt = torch.randint(0, 300, (1, 4))
+        greedy = self.model.generate(prompt, max_new_tokens=8)
+        spec = self.model.generate_speculative(prompt, max_new_tokens=8)
+        self.assertTrue(torch.equal(spec, greedy))
+
+    def test_speculative_requires_mtp_heads(self) -> None:
+        config = ModelConfig(
+            d_model=32, n_layers=1, n_heads=4, ffn_dim=64,
+            vocab_size=300, max_seq_len=16,
+        )
+        plain = CausalTransformer(config).eval()
+        with self.assertRaises(RuntimeError):
+            plain.generate_speculative(torch.randint(0, 300, (1, 3)), 4)
+
+    def test_speculative_zero_tokens_and_batch(self) -> None:
+        prompt = torch.randint(0, 300, (2, 4))
+        self.assertTrue(
+            torch.equal(self.model.generate_speculative(prompt, 0), prompt)
+        )
+        batched = self.model.generate_speculative(prompt, max_new_tokens=6)
+        for row_index in range(2):
+            single = self.model.generate_speculative(
+                prompt[row_index : row_index + 1], max_new_tokens=6
+            )
+            self.assertTrue(
+                torch.equal(batched[row_index, : single.shape[1]], single[0])
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
