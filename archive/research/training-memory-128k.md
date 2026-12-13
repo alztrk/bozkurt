@@ -136,6 +136,22 @@ desteklemediği için aynı ayarlarda OOM verdi — ücretsiz katman eğitim
 ölçeği için yetersizdir; L4/A100 sınıfı gerekir. Tokenizer encode
 paralelleştirmesi (16 işçi) 79,8 sn → 7,6 sn (10,5×) iyileşme sağladı.
 
+**100K token/sn hedefi değerlendirmesi (L4, 50M):** Ayrı süreçte ölçülen
+en iyi ayarlar: seq1024/b12 compile 70,2K, seq2048/b8 compile 65,3K token/sn.
+Teorik hesap: seq2048'de token başına ~464M FLOP (6N + dikkat terimi) ile
+100K token/sn ≈ 46 TFLOPS sürekli üretim ister — L4'ün yoğun bf16 tavanının
+(mütevazı tahminle ~60 TFLOPS) ~%77'si verimlilik demektir, gerçekçi değildir.
+seq1024'te ~382M FLOP/token → 100K ≈ 38 TFLOPS (%63) — yine çok iddialı.
+Profil (seq1024/b16 compile): GEMM'ler baskın (%39 aten::mm + altında
+bf16 GEMM çekirdekleri), flash-attention geri yayılımı ~%9, CE'nin float
+kopyaları (`copy_`) ~%7. Kalan kaldıraçlar: LM-head'i parçalı hesaplayıp
+logit materializasyonunu kaldırmak (fused/chunked CE + hidden üzerinden
+kayıp), daha uzun ısınmayla `max-autotune` çekirdek seçimi. Bunlarla
+~75–80K bandı gerçekçi hedeftir; 100K, A100 sınıfı kartta veya daha kısa
+bağlam müfredatı fazlarında (örn. 512 token) denenebilir. Decode
+(üretim) verimi batch'li çıkarımda ayrıca ve daha yüksek olur — hedef
+eğitim adımıyla çıkarım akışı karıştırılmamalıdır.
+
 ## 4. Kaynaklar
 
 1. Dao ve ark., *FlashAttention: Fast and Memory-Efficient Exact Attention
