@@ -1,0 +1,107 @@
+"""Model yapilandirma ve olcek ailesi.
+
+Olcekleme kurali (tum boyutlarda ayni):
+- Sozluk boyutu sabit: 16.384 (bayt kimliklari + ozel belirtecler).
+- Baslik boyutu (head_dim) sabit: 64; baslik sayisi d_model/64 ile buyur.
+- FFN genisligi: 2,75 * d_model (SwiGLU).
+- Giris/cikis gommesi paylasimli (tied); dogrusal katmanlarda yanlilik yok.
+- Boyutlar yalnizca d_model ve katman sayisi ile farklilassir.
+
+Parametre sayisi, transformer henuz yazilmadan once analitik olarak hesaplanir;
+ileri asamda gercek modelle karsilastirilarak dogrulanacaktir.
+"""
+
+from dataclasses import dataclass
+
+VOCAB_SIZE = 16_384
+HEAD_DIM = 64
+FFN_RATIO = 2.75  # 11/4; 2.75 * d_model her zaman tam sayidir (d_model 512'nin kati)
+
+
+def _ffn_dim(d_model: int) -> int:
+    return int(d_model * 11 // 4)
+
+
+@dataclass(frozen=True, slots=True)
+class ModelConfig:
+    d_model: int
+    n_layers: int
+    n_heads: int
+    ffn_dim: int
+    vocab_size: int = VOCAB_SIZE
+    max_seq_len: int = 1_024
+    rope_base: float = 10_000.0
+    norm_eps: float = 1e-5
+
+    def __post_init__(self) -> None:
+        if self.d_model <= 0 or self.n_layers <= 0 or self.n_heads <= 0 or self.ffn_dim <= 0:
+            raise ValueError("boyutlar pozitif olmali")
+        if self.vocab_size < 260:
+            raise ValueError("vocab_size 256 bayt + 4 ozel kimlik icermeli")
+        if self.d_model % self.n_heads != 0:
+            raise ValueError("d_model, n_heads ile bolunebilmeli")
+        if self.head_dim % 2 != 0:
+            raise ValueError("RoPE icin baslik boyutu cift olmali")
+        if self.max_seq_len <= 0:
+            raise ValueError("max_seq_len pozitif olmali")
+        if self.rope_base <= 1.0 or self.norm_eps <= 0.0:
+            raise ValueError("rope_base > 1 ve norm_eps > 0 olmali")
+
+    @property
+    def head_dim(self) -> int:
+        return self.d_model // self.n_heads
+
+    @property
+    def parameter_count(self) -> int:
+        """Analitik parametre sayisi (paylasimli gomeyle).
+
+        Katman basina: dikkat 4*d^2 (QKV 3d^2 + cikis d^2, MHA) +
+        SwiGLU 3*d*ffn_dim + iki RMSNorm (2*d). Ayrica gom enerji
+        vocab*d ve son norm d.
+        """
+        per_layer = 4 * self.d_model**2 + 3 * self.d_model * self.ffn_dim + 2 * self.d_model
+        return self.n_layers * per_layer + self.vocab_size * self.d_model + self.d_model
+
+
+def _size(d_model: int, n_layers: int) -> ModelConfig:
+    return ModelConfig(
+        d_model=d_model,
+        n_layers=n_layers,
+        n_heads=d_model // HEAD_DIM,
+        ffn_dim=_ffn_dim(d_model),
+    )
+
+
+# Hedef boyuta gore secilmis katman sayilari; parametre sayilari hedeften
+# en fazla yaklasik %1 sapar (bkz. tests/test_config.py).
+MODEL_SIZES: dict[str, ModelConfig] = {
+    "50m": _size(d_model=512, n_layers=13),
+    "150m": _size(d_model=768, n_layers=19),
+    "300m": _size(d_model=1024, n_layers=22),
+    "500m": _size(d_model=1280, n_layers=24),
+    "750m": _size(d_model=1536, n_layers=25),
+    "1b": _size(d_model=2048, n_layers=19),
+}
+
+_NOMINAL: dict[str, int] = {
+    "50m": 50_000_000,
+    "150m": 150_000_000,
+    "300m": 300_000_000,
+    "500m": 500_000_000,
+    "750m": 750_000_000,
+    "1b": 1_000_000_000,
+}
+
+
+def get_model_config(name: str) -> ModelConfig:
+    """Boyut adindan (orn. '50m', '1b') yapilandirma dondurur."""
+    key = name.strip().lower()
+    if key not in MODEL_SIZES:
+        available = ", ".join(MODEL_SIZES)
+        raise ValueError(f"bilinmeyen model boyutu: {name!r} (secenekler: {available})")
+    return MODEL_SIZES[key]
+
+
+def nominal_parameter_count(name: str) -> int:
+    """Boyut adinin nominal parametre sayisi (hedef)."""
+    return _NOMINAL[name.strip().lower()]
