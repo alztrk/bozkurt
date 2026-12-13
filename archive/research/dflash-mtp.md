@@ -84,7 +84,61 @@ Bizim ölçekte dürüst değerlendirme:
 - **128k bağlamla etkileşim:** Spekülatif doğrulamada blok, KV cache'e tek
   geçişte yazılır; budanmış yerel KV ile birleşimi ayrıca sınanmalıdır.
 
-## 5. Kaynaklar
+## 5. Model ve DFlash'i paralel eğitmek olur mu?
+
+Kısa cevap: Evet, ama sıfırdan itibaren tam paralellik yerine **aşamalı
+birleşme** (hedef önce tek başına, sonra ortak ince ayar) daha sağlam.
+Gerekçeler:
+
+**Orijinal tarif sıralıdır.** DFlash taslağı, eğitilmiş ve dondurulmuş hedef
+modelin özelliklerinden öğrenir (gömme ve LM başlığı da dondurulur, yalnız
+taslak katmanları güncellenir). EAGLE de aynı düzendedir. Bunun nedeni
+öğretmenin sabit olmasıdır: taslak, sabit bir dağılıma uyum sağlar.
+
+**Sıfırdan paralellikte hedef hareketlidir.** İlk binlerce adımda hedef
+modelin özellikleri hızla değişir; taslak, daha olgunlaşmamış bir öğretmeni
+takip etmeye çalışır. Erken adımlar büyük ölçüde boşa gider ve kabul
+uzunluğu düşük ölçülür — bu, tasarımın değil zamanlamanın hatası olur.
+
+**Yine de paralelliğin gerçek avantajı var: veri verimliliği.** Sıralı düzende
+taslak eğitimi, derlemin ikinci bir geçişini (özellik çıkarmak için hedef
+ileri geçişleriyle) gerektirir. Ortak eğitimde taslak, ana eğitimin aynı
+token'larından öğrenir; derlemimiz birkaç milyar token ile sınırlıysa bu
+önemlidir. Birinci koşuda derlemin ancak ~1 dönüşü işlenmişti.
+
+**Maliyet hesabı:** Ortak aşamada adım başına ek yük, taslak ileri+geri
+geçişidir. 50M hedefte 3–5 katmanlı taslak, adım süresine kabaca
+%30–40 ekler; bütün koşuya yayılırsa toplamda ~%10 mertebesi. Bellek:
+taslağın optimizer durumu hedefinkine eklenir (1B hedefte taslak ~250M
+parametre → ~4 GiB ek durum) — yerel 12 GB'da ortak aşama 500M üstünde
+sıkışır, bulut gerekir.
+
+**Üç düzen, öneri sırasıyla:**
+
+1. **Aşamalı birleşme (önerilen):** Ana eğitimin ilk %70–80'i hedef tek
+   başına; son bölümde hedef düşük öğrenme hızıyla sürerken taslak aynı
+   batch'lerden, özellikleri **koparılmış (detached)** olarak eşzamanlı
+   eğitilir; gerekirse sonunda kısa bir dondurulmuş taslak cila aşaması.
+   Özellik dağılımı o noktada zaten yavaş değiştiği için hedef takibi
+   kararlıdır ve ikinci geçişe gerek kalmaz.
+2. **Sıralı klasik:** Hedef tamamen bitirilir, taslak sonra eğitilir.
+   En temiz kabul ölçümü budur; ablasyon baz çizgisi olarak kullanılmalı.
+3. **Sıfırdan tam paralel:** En risklisi. Yalnızca araştırma sorusu olarak:
+   "hareketli hedefe rağmen kabul uzunluğu sıralıya ne kadar yaklaşıyor?"
+   Öğretmen hedefi (EMA ağırlıklarından özellik) gibi yumuşatmalar
+   deneysel seçeneklerdir.
+
+Önemli bir ayrım: koparılmış özelliklerle ortak eğitim, hedef modeli
+değiştirmez. Gradyanın hedefe akmasına izin vermek (Medusa-2 tarzı ortak
+ince ayar) hedef kalitesini riske atar ve ayrı bir deney sorusudur.
+
+Sıralama önerisi: İlk eğitilmiş modelde önce (1) sıralı klasik düzenle
+taslak eğitilir, kabul uzunluğu baz çizgisi ölçülür. Sonra aynı taslak
+bütçesiyle aşamalı birleşme tekrarlanır; fark, makalenin çıkarım bölümünün
+verisi olur. MTP başlıkları bu sıralamanın dışında, gövdeyle eğitilen ucuz
+paralel yoldur ve ilk denenecek olandır.
+
+## 6. Kaynaklar
 
 1. Chen, Liang & Liu, *DFlash: Block Diffusion for Flash Speculative Decoding*,
    ICML 2026. https://arxiv.org/abs/2602.06036

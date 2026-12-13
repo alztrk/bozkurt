@@ -109,7 +109,9 @@ koşullarımız ve sadeleşme isteğidir:
 Yani hat tek: her boyut dense eğitilecek. Hız ve kapasite cephesinde MoE'nin
 yerine, çıkarım hızlandırmaya odaklanacağız: çok-token tahmini (MTP) ve blok
 difüzyon taslak modeli (DFlash) araştırma kolu olarak ayrıca incelenecek
-(`research/dflash-mtp.md`).
+(`research/dflash-mtp.md`). DFlash taslağının hedef modelle aşamalı ortak
+eğitimi (hedef önce tek başına, sonda birlikte) bu kolun deney sorularından
+biridir.
 
 ### İki dil desteği
 
