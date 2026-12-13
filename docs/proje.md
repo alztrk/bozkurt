@@ -199,8 +199,13 @@ yalnızca gizli genişlik, katman sayısı ve bağlam uzunluğuyla büyüyor.
 Yapılandırmalar `src/bozkurt/config.py` içinde, parametre sayıları analitik
 hesaplanıp testlerle sabitlenmiştir. Aşağıdaki tablo **varsayılan** ayarlar
 için geçerlidir; opsiyonel alanlar varsayılanlarıyla birlikte şunlardır:
-`n_kv_heads=None` (MHA), `attention_window_size=None` (tam dikkat),
-`global_layer_interval=None`, `global_rope_base=None`,
+`n_kv_heads=None` (MHA), `n_kv_heads_global=None` (global katman KV sayısı
+ayrı verilebilir), `attention_window_size=None` (tam dikkat),
+`global_layer_interval=None`, `global_rope_base=None`, `latent_kv_dim=None`
+(global katmanlarda latent KV), `latent_rope_dim=32`, `ternary_weights=False`,
+`quant_scheme="ternary"`, `quant_ratio=0.3`, `quant_penalty=0.01`,
+`quant_debias=False`, `quant_ema=0.0`, `quant_lr_scale=1.0`, `subln=False`,
+`window_backend="mask"`,
 `qk_norm=False`, `sandwich_norm=False`, `scale_embedding_by_sqrt_d=False`,
 `gated_attention=False`, `rope_fraction=1.0`, `nope_layer_interval=None`,
 `final_logit_softcap=None`, `gradient_checkpointing=False`,
@@ -237,9 +242,82 @@ değildir):
 | 4096, YaRN | — | 3,478 | 32,40 |
 | 8192, YaRN | — | 3,502 | 33,18 |
 
+### 2026-12-14 güncellemesi: hız bulguları ve hedefler
+
+50M modelin v1 tam koşusu (A100, seq2048, b32, compile+Liger) tamamlandı:
+1.092.878.336 token, validation 4,426 → 2,640. Metriklerin ağırlıklı
+yeniden hesabı önemli bir düzeltme getirdi: **genel ortalama 341.398
+token/sn** (daha önce raporlanan 351K, yalnızca normal aralıkların hızıydı;
+validation+checkpoint sonrası aralıklar ~276K). Ek yük ~89 saniye.
+
+| Metrik | v1 ölçülen | İlk hedef | İleri hedef |
+| --- | ---: | ---: | ---: |
+| Normal eğitim hızı | 351K | 370K | 400K |
+| Validation+checkpoint dahil | 341K | >350K | 390K |
+| Kısa benchmark (base) | 363K | 390K | 420K |
+
+Ek süreler aynen kalsa bile normal hızın ~360K olması genel ortalamayı
+350K'nın üstüne taşıyor. Donanım sınırları: nedensel FLOP hesabıyla
+(≈382,7 MFLOP/token) RTX 3060'ın kuramsal tavanı ~66K, L4'ün ~316K
+token/sn; 350K hedefi bu iki kartta mevcut mimariyle gerçekçi değil,
+A100'de (~815K tavan) makul. Kernel sonuçları özeti: `torch.compile`
+(+%64-90) ve Liger fused CE (+%21) benimsendi; naive chunked LM-head
+compile'ı baypas ettiği için yavaşladı ve geri alındı; FP8 yolu
+derleme altında 2. adımda NaN veriyor (A100'de native FP8 de yok);
+yoğun pencere maskesi −%30 yavaş, FlexAttention bunu kurtarıyor;
+seq4096'da HLT-flex base'i +%19 geçiyor; batch 64'ün kazancı +%2-4 ile
+sınırlı. Uygulanan hız düzeltmeleri (kazançları v2 sonrası A/B ile
+doğrulanacak): adım-başı CPU-GPU senkronlarının kaldırılması, validation'da
+hidden üzerinden chunked CE, batcher'ın vektörleştirilmesi, FFN'de fused
+gate/up projeksiyonu, paylaşılan Flex maske cache'i.
+
+### Mimari karşılaştırma: Base, HLT ve üçüncü yol (Hybrid FP)
+
+131M token'lık eşit bütçeli pilotlar (eval seq2048): base fp **3,511**,
+HLT (pencere+latent+seq4096) 3,676, HLT+asym2 ternary 3,695. Farkın
+~%90'ı HLT gövdesinden, ~%10'u ternary'den geliyor; yani asimetrik
+ternary'nin kendisi ucuz, gövde değişikliği pahalı. Bu yüzden arada
+üçüncü bir mimari tanımlandı ve koda preset olarak eklendi:
+**Hybrid FP** — lokal katmanlarda GQA4 + pencere 512, global katmanlarda
+tam MHA ve standart dikkat (latent yok), 47.789.568 parametre, KV cache
+@128K ~1,08 GB (base 3,49 GB, HLT ~0,20 GB). HLT'nin asıl vaadi uzun
+bağlam ve çıkarım belleği; Hybrid FP'nin vaadi base'e yakın kaliteyle
+hesaplama kazancı.
+
+### Bağımsız denetim bulguları ve düzeltmeler
+
+Harici denetimde bulunan ve (çoğu) düzeltilen başlıca sorunlar:
+global holdout'un değerlendirmede yeniden bölünmesi (`--holdout` bayrağı),
+resume'da örnekleyici RNG durumunun kaybolması (artık checkpoint'te) ve
+tokenizer fingerprint kontrolü, Türkçe manifestte 555 adet `record=0`
+satırı (yazıcı düzeltildi; veri yeniden üretilecek), HLT `v_up`
+projeksiyonunun nicemleme şemasını atlaması (düzeltildi), Hybrid FP
+preset'inin 150M/500M'de açılmaması (boyuta göre ölçekleniyor), NorMuon'da
+büyük Gram yönü + senkron maliyeti (düzeltildi), beam search'ün erken
+bitmesi (skor koşuluna bağlandı). Ayrıca bir pilot kolunun yarı token
+bütçesiyle koştuğu tespit edildi; o kolun "daha kötü" sonucu geri çekildi.
+
+### Odak önerisi (transformerin baştan aşağı incelemesi sonrası)
+
+Bileşen bazında verdict: RMSNorm/RoPE/SwiGLU/tied embedding korunacak
+(Fused gate/up ve norm füzyonu ölçülerek); tam dikkat referans kol olarak
+kalacak; GQA/pencere/latent yalnızca **ayrıştırılmış pilotlarla** (seq2048,
+aynı bütçe) değerlendirilecek; ternary ayrı bir kol olarak Base+asym2
+pilotuyla ölçülecek; NorMuon solo pilotla ölçülecek; MTP eğitim kaybı
+bağlanana, loop 1'de kalana kadar kapalı tutulacak; CoT, SFT verisi
+üretilmeden hedeflenmeyecek.
+
+Sıralama: (1) ölçüm güvenilirliği (holdout/TR-EN/kategori bazlı eval,
+TR manifestinin yeniden üretimi), (2) v2 bitince tek A100 oturumunda
+solo deney bloğu — gerçek yol profili, fused FFN A/B, batch 36/40,
+HLT@2048, Hybrid FP, Base+asym2, NorMuon — (3) kazanan tarifle 150M,
+(4) veri havuzu büyütülerek 300M+, (5) uzun bağlam kolu (seq4096+,
+YaRN, statik ring-cache) sonra.
+
 ## Hâlâ eksik olanlar
 
-- Ham derlemin kaynağı ve lisansı belgelenmedi; yayın öncesi mutlaka yazılmalı.
+- Ham derlemin kaynakları ve lisansları `research/corpus-plan.md`'de
+  belgeli; makalede kaynak başına atıf ve lisans beyanı yazılmalı.
 - Kurum bilgisi boş.
 - Makale için şekiller (mimari şeması, veri hattı, kayıp eğrisi) henüz üretilmedi.
 - Üretim kalitesini ölçecek insan değerlendirmesi ya da Türkçe alt-görev seti yok.
