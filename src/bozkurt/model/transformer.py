@@ -480,7 +480,13 @@ class CausalTransformer(nn.Module):
                 scores = flat_values
                 seqs = torch.cat((seqs, next_tokens.reshape(-1, 1)), dim=1)
 
-                if all(len(rows) >= num_beams for rows in finished):
+                # Erken bitirme: her satirda bitmis havuz dolmasi yetmez; canli
+                # isinlarin ham skoru bitmis en iyiyi gecemiyorsa dur (alpha>0'da durma).
+                if length_penalty_alpha == 0.0 and all(
+                    finished[row]
+                    and max(s for s, _ in finished[row]) >= float(scores[row].max())
+                    for row in range(batch)
+                ):
                     break
                 if step == remaining - 1:
                     break

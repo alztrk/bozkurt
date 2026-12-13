@@ -10,18 +10,21 @@ from torch import Tensor
 
 
 def _ns5(x: Tensor) -> Tensor:
-    """Klasik kuantum Newton-Schulz: tekill degerleri 1'e yakinsar (5 iter)."""
-    transposed = False
-    if x.shape[0] < x.shape[1]:
-        x = x.t()
-        transposed = True
+    """Klasik kuantum Newton-Schulz: tekill degerleri 1'e yakinsar (5 iter).
+
+    Gram yonunu kucuk boyuta gore sec: satir<=sutun ise XX^T (sol),
+    degilse X^TX (sag); tekill deger evrimi iki yonde de ayni kuantik.
+    """
     x = x / (x.norm() + 1e-30)
     a, b, c = 3.4445, -4.7750, 2.0315
-    for _ in range(5):
-        aa = x @ x.t()
-        x = a * x + (b * aa + c * (aa @ aa)) @ x
-    if transposed:
-        x = x.t()
+    if x.shape[0] <= x.shape[1]:
+        for _ in range(5):
+            aa = x @ x.t()
+            x = a * x + (b * aa + c * (aa @ aa)) @ x
+    else:
+        for _ in range(5):
+            aa = x.t() @ x
+            x = a * x + x @ (b * aa + c * (aa @ aa))
     return x
 
 
@@ -65,7 +68,7 @@ class HybridMuonAdamW(torch.optim.Optimizer):
                 state["row_v"] = torch.zeros(p.shape[0], device=p.device, dtype=torch.float32)
             buf = state["momentum_buf"]
             buf.mul_(beta1).add_(grad, alpha=1.0 - beta1)
-            ortho = _ns5(buf.clone())
+            ortho = _ns5(buf)
             row_v = state["row_v"]
             row_v.mul_(beta2).add_(
                 ortho.square().mean(dim=1), alpha=1.0 - beta2
@@ -74,7 +77,8 @@ class HybridMuonAdamW(torch.optim.Optimizer):
             eta_hat = 0.2 * lr * (p.numel() ** 0.5) / (scaled.norm() + 1e-30)
             if wd != 0.0:
                 p.add_(p, alpha=-lr * wd)
-            p.add_(scaled.to(p.dtype), alpha=-float(eta_hat))
+            # Tensor carpimi: float() senkronu yok.
+            p.add_(scaled.to(p.dtype) * (-eta_hat).to(p.dtype))
 
     def _adamw_step(self, group, lr: float, wd: float) -> None:
         b1, b2 = group["betas"]

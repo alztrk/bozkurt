@@ -99,6 +99,23 @@ class TestHybridFP(unittest.TestCase):
         kv = [model.blocks[i].attention.n_kv_heads for i in range(cfg.n_layers)]
         self.assertEqual(kv, [4, 4, 8, 4, 4, 8, 4, 4, 8, 4, 4, 8, 4])
 
+    def test_preset_scales_with_model_family(self) -> None:
+        from bozkurt.config import get_hybrid_fp_config
+
+        for name, local_kv, global_kv in (("150m", 6, 12), ("500m", 10, 20), ("1b", 16, 32)):
+            cfg = get_hybrid_fp_config(name)
+            self.assertEqual(cfg.n_kv_heads, local_kv, msg=name)
+            self.assertEqual(cfg.n_kv_heads_global, global_kv, msg=name)
+            self.assertEqual(cfg.n_kv_heads_global, cfg.n_heads, msg=name)
+
+    def test_v_up_uses_configured_scheme(self) -> None:
+        from bozkurt.model.ternary import QuantizedLinear
+
+        model = CausalTransformer(tiny_hlt(ternary_weights=True, quant_scheme="asym2"))
+        v_up = model.blocks[1].attention.v_up  # katman 1 global (latent)
+        self.assertIsInstance(v_up, QuantizedLinear)
+        self.assertEqual(v_up.scheme, "asym2")
+
     def test_forward_generate_and_validation(self) -> None:
         cfg = ModelConfig(
             d_model=64, n_layers=4, n_heads=4, ffn_dim=128, max_seq_len=64,

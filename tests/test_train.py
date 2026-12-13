@@ -118,6 +118,49 @@ class TrainLoopTests(unittest.TestCase):
             payload = torch.load(resumed.output, weights_only=True)
             self.assertEqual(payload["step"], 4)
 
+    def test_batcher_rng_state_roundtrip(self) -> None:
+        from bozkurt.dataset import TokenBatcher, load_shards
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = make_dataset(tmp)
+            shards = load_shards(data_dir)
+            batcher = TokenBatcher(shards, 16, 2, mode="stream", seed=17)
+            batcher.next_batch()
+            state = batcher._rng.bit_generator.state
+            expected = batcher.next_batch()
+            batcher._rng.bit_generator.state = state
+            replayed = batcher.next_batch()
+            self.assertTrue(torch.equal(expected[0], replayed[0]))
+            self.assertTrue(torch.equal(expected[1], replayed[1]))
+            for shard in shards:
+                shard.close()
+            del batcher, shards
+            import gc
+
+            gc.collect()
+
+    def test_resume_rejects_fingerprint_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = small_settings(tmp, steps=2)
+            train(settings)
+            other_dir = Path(tmp) / "other"
+            other_dir.mkdir()
+            write_btok(other_dir / "shard_00000.btok", [256, *range(260, 500), 257], fingerprint=99)
+            resumed = small_settings(
+                tmp, steps=4, resume=settings.output, data_dir=other_dir,
+                metrics_path=Path(tmp) / "resume2.metrics.jsonl",
+            )
+            raised = False
+            try:
+                train(resumed)
+            except ValueError:
+                raised = True
+            self.assertTrue(raised)
+            del resumed
+            import gc
+
+            gc.collect()
+
     def test_fused_ce_path_with_fake_liger(self) -> None:
         import sys
         import types

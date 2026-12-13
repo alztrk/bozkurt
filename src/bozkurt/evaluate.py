@@ -15,7 +15,9 @@ from bozkurt.train import chunked_cross_entropy
 
 
 def load_model(checkpoint: Path, device: torch.device) -> tuple[CausalTransformer, dict]:
-    payload = torch.load(checkpoint, map_location=device, weights_only=True)
+    # CPU'da oku: optimizer durumlari GPU bellekte yer kaplamasin (1B'de ~8 GiB).
+    payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
+    payload.pop("optimizer", None)
     config = ModelConfig(**payload["config"])
     model = CausalTransformer(config).to(device)
     model.load_state_dict(payload["model"])
@@ -32,14 +34,19 @@ def evaluate_checkpoint(
     seed: int = 2026,
     device_name: str = "cuda" if torch.cuda.is_available() else "cpu",
     precision: str = "bf16",
+    split_validation: bool = True,
 ) -> list[dict]:
     device = torch.device(device_name)
     shards = load_shards(data_dir)
     if not shards:
         raise ValueError(f"veri dizininde .btok yok: {data_dir}")
-    _, validation_shards = split_train_validation(shards)
-    if not validation_shards:
-        validation_shards = [shards[-1]]
+    if split_validation:
+        _, validation_shards = split_train_validation(shards)
+        if not validation_shards:
+            validation_shards = [shards[-1]]
+    else:
+        # Verilen dizin zaten holdout: yeniden bolme (her 20'de 1) yapma.
+        validation_shards = shards
 
     base_model, payload = load_model(checkpoint, device)
     base_config = base_model.config
@@ -108,6 +115,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--precision", choices=("bf16", "fp32"), default="bf16")
+    parser.add_argument("--holdout", action="store_true", help="veri dizini zaten holdout: yeniden bolme yapma")
     args = parser.parse_args()
     payload = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
     lengths = args.sequence_lengths or [payload["config"]["max_seq_len"]]
@@ -115,6 +123,7 @@ def main() -> None:
         args.checkpoint, args.data, lengths,
         batches=args.batches, batch_size=args.batch_size, seed=args.seed,
         device_name=args.device, precision=args.precision,
+        split_validation=not args.holdout,
     )
     for row in results:
         print(

@@ -185,9 +185,7 @@ class SelfAttention(nn.Module):
                 if body_dim > 0
                 else None
             )
-            self.v_up = make_linear(
-                ternary, self.latent_dim, self.n_kv_heads * config.head_dim
-            )
+            self.v_up = lin(self.latent_dim, self.n_kv_heads * config.head_dim)
         else:
             kv_dim = (config.n_heads + 2 * self.n_kv_heads) * config.head_dim
             self.qkv_proj = lin(config.d_model, kv_dim)

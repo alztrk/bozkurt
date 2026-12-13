@@ -217,11 +217,20 @@ def train(settings: TrainSettings) -> Path:
 
     start_step = 0
     tokens_processed = 0
+    restored_batcher_state = None
     if settings.resume is not None:
         payload = torch.load(settings.resume, map_location=device, weights_only=True)
         saved_config = ModelConfig(**payload["config"])
         if saved_config != config:
             raise ValueError("resume konfigurasyonu mevcut ayarlarla uyusmuyor")
+        expected_fp = payload.get("vocab_fingerprint")
+        if expected_fp is not None and shards and expected_fp != shards[0].fingerprint:
+            raise ValueError("resume tokenizer fingerprint'i mevcut veriyle uyusmuyor")
+        saved_settings = payload.get("train_settings") or {}
+        for field in ("batch_size", "gradient_accumulation", "warmup_steps"):
+            if field in saved_settings and saved_settings[field] != getattr(settings, field):
+                raise ValueError(f"resume ayar uyumsuzlugu: {field}")
+        restored_batcher_state = payload.get("batcher_rng_state")
         model.load_state_dict(payload["model"])
         optimizer.load_state_dict(payload["optimizer"])
         start_step = int(payload["step"])
@@ -285,6 +294,8 @@ def train(settings: TrainSettings) -> Path:
         validation_shards, seq_len, settings.batch_size,
         mode="document", seed=settings.seed + seq_len,
     )
+    if restored_batcher_state is not None:
+        train_batcher._rng.bit_generator.state = restored_batcher_state
 
     metrics.write({
         "event": "run_start", "step": start_step, "model_size": settings.model_size,
@@ -329,9 +340,22 @@ def train(settings: TrainSettings) -> Path:
             "rng_python": random.getstate(),
             "rng_torch": torch.get_rng_state(),
             "rng_cuda": torch.cuda.get_rng_state_all() if device.type == "cuda" else None,
+            "batcher_rng_state": train_batcher._rng.bit_generator.state,
+            "train_settings": {
+                "batch_size": settings.batch_size,
+                "gradient_accumulation": settings.gradient_accumulation,
+                "steps": settings.steps,
+                "warmup_steps": settings.warmup_steps,
+                "learning_rate": settings.learning_rate,
+                "seed": settings.seed,
+                "optimizer_name": settings.optimizer_name,
+            },
         }
 
     tokens_per_step = settings.batch_size * seq_len * settings.gradient_accumulation
+    # Kumülatif sonluluk bayraklari: senkron olmadan birikir, log/checkpoint'te tek seferde okunur.
+    loss_ok = torch.ones((), device=device)
+    grad_ok = torch.ones((), device=device)
     interval_start = time.time()
     interval_tokens = 0
     if device.type == "cuda":
@@ -362,11 +386,13 @@ def train(settings: TrainSettings) -> Path:
                     loss = chunked_cross_entropy(logits, targets)
             (loss / settings.gradient_accumulation).backward()
             micro_loss_sum = micro_loss_sum + loss.detach()
+            loss_ok = loss_ok * torch.isfinite(loss.detach()).float()
             tokens_processed += settings.batch_size * seq_len
             interval_tokens += settings.batch_size * seq_len
         grad_norm = torch.nn.utils.clip_grad_norm_(
             model.parameters(), settings.max_grad_norm
         )
+        grad_ok = grad_ok * torch.isfinite(grad_norm).float()
         optimizer.step()
 
         if step % settings.log_interval == 0 or step == settings.steps:
@@ -377,6 +403,8 @@ def train(settings: TrainSettings) -> Path:
             grad_norm_value = float(grad_norm)
             if not math.isfinite(grad_norm_value):
                 raise RuntimeError(f"sonlu olmayan gradyan normu (adim {step})")
+            if float(loss_ok.item()) == 0.0 or float(grad_ok.item()) == 0.0:
+                raise RuntimeError(f"sonlu olmayan deger tespit edildi (adim {step})")
             elapsed = max(time.time() - interval_start, 1e-9)
             record = {
                 "event": "train", "step": step,
@@ -392,10 +420,14 @@ def train(settings: TrainSettings) -> Path:
             metrics.write(record)
             interval_start = time.time()
             interval_tokens = 0
+            loss_ok = torch.ones((), device=device)
+            grad_ok = torch.ones((), device=device)
 
         if settings.eval_interval > 0 and step % settings.eval_interval == 0:
             run_validation(step)
         if settings.checkpoint_interval > 0 and step % settings.checkpoint_interval == 0:
+            if float(loss_ok.item()) == 0.0 or float(grad_ok.item()) == 0.0:
+                raise RuntimeError(f"sonlu olmayan deger; checkpoint kaydedilmedi (adim {step})")
             _save_checkpoint(settings.output, checkpoint_payload(step))
 
     _save_checkpoint(settings.output, checkpoint_payload(settings.steps))
