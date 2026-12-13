@@ -1,0 +1,322 @@
+"""Egitim dongusu: BTID shard'larindan pencere ornekleme, AdamW, kosinus LR.
+
+Checkpointler atomik yazilir (gecici dosya + rename). --resume optimizer ve
+adimi geri yukler; --init-from yalnizca agirliklari alir (yeni asama baslangici).
+"""
+
+import argparse
+import json
+import math
+import random
+import time
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path
+
+import numpy as np
+import torch
+from torch.nn import functional as F
+
+from bozkurt.config import MODEL_SIZES, ModelConfig, get_model_config
+from bozkurt.dataset import TokenBatcher, load_shards, split_train_validation
+from bozkurt.model.transformer import CausalTransformer
+
+
+@dataclass(slots=True)
+class TrainSettings:
+    data_dir: Path
+    output: Path
+    steps: int
+    model_size: str = "50m"
+    model_config_override: ModelConfig | None = None
+    sequence_length: int | None = None
+    batch_size: int = 8
+    learning_rate: float = 3e-4
+    warmup_steps: int = 100
+    gradient_accumulation: int = 1
+    max_grad_norm: float = 1.0
+    eval_interval: int = 500
+    eval_batches: int = 20
+    checkpoint_interval: int = 500
+    log_interval: int = 50
+    seed: int = 17
+    device: str = "cuda" if torch.cuda.is_available() else "cpu"
+    precision: str = "bf16"
+    training_window_mode: str = "stream"
+    gradient_checkpointing: bool = False
+    resume: Path | None = None
+    init_from: Path | None = None
+    metrics_path: Path | None = None
+
+
+def chunked_cross_entropy(logits: torch.Tensor, targets: torch.Tensor, chunk_tokens: int = 4096) -> torch.Tensor:
+    """Logitlerin fp32 kopyasini tum matriste olusturmadan parcali CE."""
+    flat_logits = logits.reshape(-1, logits.shape[-1])
+    flat_targets = targets.reshape(-1)
+    total = flat_logits.new_zeros(())
+    for start in range(0, flat_targets.shape[0], chunk_tokens):
+        total = total + F.cross_entropy(
+            flat_logits[start : start + chunk_tokens].float(),
+            flat_targets[start : start + chunk_tokens],
+            reduction="sum",
+        )
+    return total / flat_targets.shape[0]
+
+
+def _lr_at(step: int, settings: TrainSettings) -> float:
+    if step < settings.warmup_steps:
+        return settings.learning_rate * (step + 1) / max(1, settings.warmup_steps)
+    progress = (step - settings.warmup_steps) / max(1, settings.steps - settings.warmup_steps)
+    progress = min(progress, 1.0)
+    cosine = 0.5 * (1.0 + math.cos(math.pi * progress))
+    min_lr = settings.learning_rate * 0.1
+    return min_lr + (settings.learning_rate - min_lr) * cosine
+
+
+class MetricsWriter:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+    def write(self, record: dict) -> None:
+        with open(self.path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record) + "\n")
+
+
+def _save_checkpoint(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    torch.save(payload, temporary)
+    temporary.replace(path)
+
+
+def _resolve_config(settings: TrainSettings) -> ModelConfig:
+    config = (
+        settings.model_config_override
+        if settings.model_config_override is not None
+        else get_model_config(settings.model_size)
+    )
+    if settings.sequence_length is not None:
+        if settings.sequence_length > config.max_seq_len:
+            raise ValueError("sequence_length, modelin azami uzunlugunu asamiyor")
+        config = replace(config, max_seq_len=settings.sequence_length)
+    if settings.gradient_checkpointing:
+        config = replace(config, gradient_checkpointing=True)
+    return config
+
+
+def train(settings: TrainSettings) -> Path:
+    if settings.resume is not None and settings.init_from is not None:
+        raise ValueError("--resume ve --init-from birlikte kullanilamaz")
+    if settings.steps < 1 or settings.batch_size < 1:
+        raise ValueError("steps/batch_size pozitif olmali")
+    random.seed(settings.seed)
+    np.random.seed(settings.seed)
+    torch.manual_seed(settings.seed)
+    device = torch.device(settings.device)
+    if settings.precision == "bf16" and device.type != "cuda":
+        # CPU autocast bf16 destekler; sorun degil, yine de logla.
+        pass
+
+    shards = load_shards(settings.data_dir)
+    if not shards:
+        raise ValueError(f"veri dizininde .btok bulunamadi: {settings.data_dir}")
+    fingerprints = {shard.fingerprint for shard in shards}
+    if len(fingerprints) != 1:
+        raise ValueError("shard gruplari farkli sozluk parmak izine sahip")
+    train_shards, validation_shards = split_train_validation(shards)
+    if not validation_shards:
+        validation_shards = [shards[-1]]
+        train_shards = shards[:-1] or shards
+
+    config = _resolve_config(settings)
+    if shards[0].vocab_size != config.vocab_size:
+        raise ValueError(
+            f"veri sozluk boyutu {shards[0].vocab_size}, model {config.vocab_size}"
+        )
+    seq_len = config.max_seq_len
+
+    model = CausalTransformer(config).to(device)
+    optimizer = torch.optim.AdamW(
+        model.parameters(),
+        lr=settings.learning_rate,
+        fused=(device.type == "cuda"),
+    )
+
+    start_step = 0
+    tokens_processed = 0
+    if settings.resume is not None:
+        payload = torch.load(settings.resume, map_location=device, weights_only=True)
+        saved_config = ModelConfig(**payload["config"])
+        if saved_config != config:
+            raise ValueError("resume konfigurasyonu mevcut ayarlarla uyusmuyor")
+        model.load_state_dict(payload["model"])
+        optimizer.load_state_dict(payload["optimizer"])
+        start_step = int(payload["step"])
+        tokens_processed = int(payload["tokens_processed"])
+        random.setstate(payload["rng_python"])
+        torch.set_rng_state(payload["rng_torch"].cpu())
+        if device.type == "cuda" and "rng_cuda" in payload:
+            torch.cuda.set_rng_state_all(payload["rng_cuda"])
+    elif settings.init_from is not None:
+        payload = torch.load(settings.init_from, map_location=device, weights_only=True)
+        saved = payload["config"]
+        for field in ("d_model", "n_layers", "n_heads", "ffn_dim", "vocab_size"):
+            if saved[field] != getattr(config, field):
+                raise ValueError(f"init-from uyumsuz alan: {field}")
+        model.load_state_dict(payload["model"])
+        tokens_processed = int(payload.get("tokens_processed", 0))
+
+    metrics_path = settings.metrics_path or settings.output.with_suffix(".metrics.jsonl")
+    metrics = MetricsWriter(metrics_path)
+    train_batcher = TokenBatcher(
+        train_shards, seq_len, settings.batch_size,
+        mode=settings.training_window_mode, seed=settings.seed,
+    )
+    validation_batcher = TokenBatcher(
+        validation_shards, seq_len, settings.batch_size,
+        mode="document", seed=settings.seed + seq_len,
+    )
+
+    metrics.write({
+        "event": "run_start", "step": start_step, "model_size": settings.model_size,
+        "config": asdict(config), "device": str(device),
+        "precision": settings.precision, "batch_size": settings.batch_size,
+        "seed": settings.seed, "resume": bool(settings.resume),
+        "init_from": bool(settings.init_from),
+    })
+
+    def autocast_context():
+        if settings.precision == "bf16":
+            return torch.autocast(device.type, dtype=torch.bfloat16)
+        return torch.autocast(device.type, enabled=False)
+
+    def run_validation(step: int) -> None:
+        model.eval()
+        validation_batcher.reset(settings.seed + seq_len)
+        total_loss = 0.0
+        with torch.no_grad():
+            for _ in range(settings.eval_batches):
+                inputs, targets = validation_batcher.next_batch()
+                inputs, targets = inputs.to(device), targets.to(device)
+                with autocast_context():
+                    logits = model(inputs)
+                    loss = chunked_cross_entropy(logits, targets)
+                total_loss += float(loss.item())
+        avg = total_loss / settings.eval_batches
+        metrics.write({
+            "event": "validation", "step": step,
+            "validation_loss": avg, "validation_perplexity": math.exp(avg),
+        })
+        model.train()
+
+    def checkpoint_payload(step: int) -> dict:
+        return {
+            "model": model.state_dict(),
+            "optimizer": optimizer.state_dict(),
+            "config": asdict(config),
+            "step": step,
+            "tokens_processed": tokens_processed,
+            "rng_python": random.getstate(),
+            "rng_torch": torch.get_rng_state(),
+            "rng_cuda": torch.cuda.get_rng_state_all() if device.type == "cuda" else None,
+        }
+
+    tokens_per_step = settings.batch_size * seq_len * settings.gradient_accumulation
+    interval_start = time.time()
+    interval_tokens = 0
+    if device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats()
+
+    for step in range(start_step + 1, settings.steps + 1):
+        lr = _lr_at(step - 1, settings)
+        for group in optimizer.param_groups:
+            group["lr"] = lr
+        optimizer.zero_grad(set_to_none=True)
+        micro_loss_sum = 0.0
+        for _ in range(settings.gradient_accumulation):
+            inputs, targets = train_batcher.next_batch()
+            inputs, targets = inputs.to(device), targets.to(device)
+            with autocast_context():
+                logits = model(inputs)
+                loss = chunked_cross_entropy(logits, targets)
+            loss_value = float(loss.item())
+            if not math.isfinite(loss_value):
+                raise RuntimeError(f"sonlu olmayan kayip (adim {step})")
+            (loss / settings.gradient_accumulation).backward()
+            micro_loss_sum += loss_value
+            tokens_processed += settings.batch_size * seq_len
+            interval_tokens += settings.batch_size * seq_len
+        grad_norm = torch.nn.utils.clip_grad_norm_(
+            model.parameters(), settings.max_grad_norm
+        )
+        if not torch.isfinite(grad_norm):
+            raise RuntimeError(f"sonlu olmayan gradyan normu (adim {step})")
+        optimizer.step()
+
+        if step % settings.log_interval == 0 or step == settings.steps:
+            elapsed = max(time.time() - interval_start, 1e-9)
+            record = {
+                "event": "train", "step": step,
+                "loss": micro_loss_sum / settings.gradient_accumulation,
+                "learning_rate": lr,
+                "gradient_norm_pre_clip": float(grad_norm),
+                "tokens_processed": tokens_processed,
+                "tokens_per_second": interval_tokens / elapsed,
+            }
+            if device.type == "cuda":
+                record["peak_vram_gib"] = torch.cuda.max_memory_allocated() / 1024**3
+                torch.cuda.reset_peak_memory_stats()
+            metrics.write(record)
+            interval_start = time.time()
+            interval_tokens = 0
+
+        if settings.eval_interval > 0 and step % settings.eval_interval == 0:
+            run_validation(step)
+        if settings.checkpoint_interval > 0 and step % settings.checkpoint_interval == 0:
+            _save_checkpoint(settings.output, checkpoint_payload(step))
+
+    _save_checkpoint(settings.output, checkpoint_payload(settings.steps))
+    return settings.output
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Bozkurt egitimi (BTID shard'lari).")
+    parser.add_argument("--data", type=Path, default=Path("data/tokenized"))
+    parser.add_argument("--output", type=Path, default=Path("checkpoints/bozkurt.pt"))
+    parser.add_argument("--model-size", choices=sorted(MODEL_SIZES), default="50m")
+    parser.add_argument("--steps", type=int, required=True)
+    parser.add_argument("--batch-size", type=int, default=8)
+    parser.add_argument("--sequence-length", type=int)
+    parser.add_argument("--learning-rate", type=float, default=3e-4)
+    parser.add_argument("--warmup-steps", type=int, default=100)
+    parser.add_argument("--gradient-accumulation", type=int, default=1)
+    parser.add_argument("--eval-interval", type=int, default=500)
+    parser.add_argument("--checkpoint-interval", type=int, default=500)
+    parser.add_argument("--log-interval", type=int, default=50)
+    parser.add_argument("--seed", type=int, default=17)
+    parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    parser.add_argument("--precision", choices=("bf16", "fp32"), default="bf16")
+    parser.add_argument("--training-window-mode", choices=("stream", "document"), default="stream")
+    parser.add_argument("--gradient-checkpointing", action="store_true")
+    parser.add_argument("--resume", type=Path)
+    parser.add_argument("--init-from", type=Path)
+    args = parser.parse_args()
+    settings = TrainSettings(
+        data_dir=args.data, output=args.output, steps=args.steps,
+        model_size=args.model_size, sequence_length=args.sequence_length,
+        batch_size=args.batch_size, learning_rate=args.learning_rate,
+        warmup_steps=args.warmup_steps,
+        gradient_accumulation=args.gradient_accumulation,
+        eval_interval=args.eval_interval,
+        checkpoint_interval=args.checkpoint_interval,
+        log_interval=args.log_interval, seed=args.seed, device=args.device,
+        precision=args.precision, training_window_mode=args.training_window_mode,
+        gradient_checkpointing=args.gradient_checkpointing,
+        resume=args.resume, init_from=args.init_from,
+    )
+    output = train(settings)
+    print(f"tamam: {output}")
+
+
+if __name__ == "__main__":
+    main()
