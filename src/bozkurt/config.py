@@ -52,6 +52,7 @@ class ModelConfig:
     nope_layer_interval: int | None = None
     final_logit_softcap: float | None = None
     gradient_checkpointing: bool = False
+    mtp_depth: int = 0
     # --- Baglam uzatma (YaRN; varsayilan olceksiz RoPE) ---
     rope_scaling: Literal["none", "yarn"] = "none"
     original_max_seq_len: int | None = None
@@ -92,6 +93,8 @@ class ModelConfig:
             raise ValueError("nope_layer_interval en az 2 olmali")
         if self.final_logit_softcap is not None and self.final_logit_softcap <= 0:
             raise ValueError("final_logit_softcap pozitif olmali")
+        if not 0 <= self.mtp_depth <= 8:
+            raise ValueError("mtp_depth [0, 8] araliginda olmali")
         if self.rope_scaling not in ("none", "yarn"):
             raise ValueError("rope_scaling 'none' veya 'yarn' olmali")
         if self.rope_scaling == "yarn":
@@ -161,7 +164,9 @@ class ModelConfig:
             per_layer += 2 * self.d_model  # alt katman sonrasi iki ek norm
         if self.gated_attention:
             per_layer += self.d_model * self.n_heads  # baslik kapisi izdusumu
-        return self.n_layers * per_layer + self.vocab_size * self.d_model + self.d_model
+        total = self.n_layers * per_layer + self.vocab_size * self.d_model + self.d_model
+        total += self.mtp_depth * (self.d_model**2 + self.d_model)  # MTP basliklari
+        return total
 
 
 def _size(d_model: int, n_layers: int, max_seq_len: int) -> ModelConfig:

@@ -1,0 +1,24 @@
+"""Cok-token tahmini (MTP) basligi.
+
+Her baslik, govdenin gizli durumundan gelecek token konumlarini tahmin eder.
+Basliklar egitimde ek kayip olarak, cikarimda spekülatif taslak olarak
+kullanilabilir. Varsayilan derinlik 0'dir (baslik yok); pilotlarda acilir.
+"""
+
+from torch import Tensor, nn
+from torch.nn import functional as F
+
+from bozkurt.config import ModelConfig
+from bozkurt.model.norm import RMSNorm
+
+
+class MTPHead(nn.Module):
+    def __init__(self, config: ModelConfig) -> None:
+        super().__init__()
+        self.projection = nn.Linear(config.d_model, config.d_model, bias=False)
+        self.norm = RMSNorm(config.d_model, config.norm_eps)
+
+    def forward(self, hidden: Tensor, embedding_weight: Tensor) -> Tensor:
+        return F.linear(
+            self.norm(hidden + self.projection(hidden)), embedding_weight
+        )

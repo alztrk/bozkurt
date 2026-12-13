@@ -155,6 +155,16 @@ class ModelSizeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ModelConfig(**base, final_logit_softcap=0.0)
 
+    def test_mtp_depth_parameter_count(self) -> None:
+        base = dict(d_model=32, n_layers=2, n_heads=4, ffn_dim=64,
+                    vocab_size=300, max_seq_len=64)
+        # Baslik basina d^2 + d = 1056; iki baslik +2112 (baz 30240).
+        self.assertEqual(
+            ModelConfig(**base, mtp_depth=2).parameter_count, 32_352,
+        )
+        with self.assertRaises(ValueError):
+            ModelConfig(**base, mtp_depth=9)
+
     def test_unknown_size_rejected(self) -> None:
         with self.assertRaises(ValueError):
             get_model_config("2b")
