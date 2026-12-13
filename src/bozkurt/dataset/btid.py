@@ -75,7 +75,8 @@ def load_shard(path: str | Path, expected_fingerprint: int | None = None) -> Tok
 
 
 def load_shards(directory: str | Path) -> list[TokenShard]:
-    paths = sorted(Path(directory).glob("*.btok"))
+    """Dizin agacindaki tum .btok shard'larini (recursive) sirali yukler."""
+    paths = sorted(Path(directory).rglob("*.btok"))
     return [load_shard(path) for path in paths]
 
 

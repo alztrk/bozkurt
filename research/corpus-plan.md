@@ -105,6 +105,13 @@ Sınıflandırma inceltilmeli (birden çok farklı anahtar kelime şartı veya
 başlık ağırlığı) — filtreleme sonrası iyileştirme işi olarak kayıtlıdır.
 Kod kategorisi TR'de yok (bkz. §3).
 
+**Tokenizer ve tokenize havuz (2026-12-13):** Sözlük, TR+EN birleşik
+manifestiyle dengeli örneklemeyle eğitildi (16.384 giriş, 58,6 sn).
+Tokenize havuz: **743,7M token** (TR 468,4M, EN 275,3M). Fertility ölçümü
+(`scripts/fertility.py`): TR 2,58 token/kelime (3,00 karakter/token),
+EN 2,77 token/kelime (3,07 karakter/token) — iki dilde de dengeli;
+16K sözlük faz-1 için yeterli, büyütme kararı ölçüm tekrarıyla verilecek.
+
 **Toplu indirme güncellemesi (2026-12-13):** Wikipedia-TR'nin tamamı
 (534.987 makale, 918 MB → `raw/tr/general/`) ve Fine-News TR'den 300.000
 haber belgesi (754 MB → `raw/tr/general-news/`) indirildi. Kategori
