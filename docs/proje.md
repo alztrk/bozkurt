@@ -319,7 +319,8 @@ YaRN, statik ring-cache) sonra.
 - Ham derlemin kaynakları ve lisansları `research/corpus-plan.md`'de
   belgeli; makalede kaynak başına atıf ve lisans beyanı yazılmalı.
 - Kurum bilgisi boş.
-- Makale için şekiller (mimari şeması, veri hattı, kayıp eğrisi) henüz üretilmedi.
+- Makale için şekillerden kayıp eğrisi üretildi (`docs/figs/v1-loss-curve.png`);
+  mimari şema ve veri hattı şekli hâlâ eksik.
 - Üretim kalitesini ölçecek insan değerlendirmesi ya da Türkçe alt-görev seti yok.
 
 Bu döküman ilk koşunun kaydıdır. İlerledikçe yeni bulgular buraya, aynı sade dille
