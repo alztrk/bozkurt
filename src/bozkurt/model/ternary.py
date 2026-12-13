@@ -7,38 +7,49 @@ Semalar (olcek alpha = satir ortalama mutlak degeri):
   (r*alpha) katlari (adim r*alpha, -2..0); r=0.2 ornegi. Asimetrik izgara.
 - "asym2": asym + taraf-bazli olcekler (alpha+ pozitif ort. mutlak,
   alpha- negatif ort. mutlak); dagilim asimetrikse uyum saglar.
-- "adapt": satir basina oran-bozum secimi: adaylar {ternary, simetrik-13,
-  asym2} arasindan MSE + penalty*bit skorunu en dusuren (1 bit/satir bayrak).
+- "sym13": 13 simetrik seviye, adim alpha/3.
+- "sym15": 15 simetrik seviye, satir RMS degerinin 2,5 katinda kirpma.
+- "adapt": satir basina {ternary, sym13, asym2} arasindan en dusuk
+  MSE + penalty*bit skorunu secer.
 
 Ileri geciste agirlik dequantize edilir; geri yayilim STE ile gizli fp32
 agirliga identity olarak tasinir. Nicemleme fp32'de hesaplanir (bf16
 autocast tuzagina dusmemek icin; bkz. BitBop raporu).
 """
 
-from typing import Literal
+import math
 
 import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
 
-QuantScheme = Literal["ternary", "dual5", "asym", "asym2", "adapt"]
+from bozkurt.config import QuantScheme
 
 
 def _asym2(w: Tensor, ratio: float) -> Tensor:
     pos = w >= 0
-    cnt_pos = pos.sum(dim=1, keepdim=True).clamp(min=1)
-    cnt_neg = (~pos).sum(dim=1, keepdim=True).clamp(min=1)
-    alpha_pos = (torch.where(pos, w, torch.zeros_like(w)).sum(dim=1, keepdim=True) / cnt_pos).clamp(min=1e-8)
-    alpha_neg = (torch.where(pos, torch.zeros_like(w), w.abs()).sum(dim=1, keepdim=True) / cnt_neg).clamp(min=1e-8)
+    count = pos.sum(dim=1, keepdim=True)
+    cnt_pos = count.clamp_min(1)
+    cnt_neg = (w.size(1) - count).clamp_min(1)
+    alpha_pos = (w.clamp_min(0).sum(dim=1, keepdim=True) / cnt_pos).clamp_min(1e-8)
+    alpha_neg = (w.clamp_max(0).sum(dim=1, keepdim=True).neg() / cnt_neg).clamp_min(1e-8)
     q_pos = torch.clamp(torch.round(w / alpha_pos), 0.0, 2.0) * alpha_pos
-    q_neg = torch.clamp(torch.round(w / (ratio * alpha_neg)), -2.0 / ratio, 0.0) * (ratio * alpha_neg)
+    step_neg = ratio * alpha_neg
+    q_neg = torch.clamp(torch.round(w / step_neg), -2.0 / ratio, 0.0) * step_neg
     return torch.where(pos, q_pos, q_neg)
 
 
 def quantize_weight(
     w: Tensor, scheme: QuantScheme = "ternary", ratio: float = 0.3, penalty: float = 0.01
 ) -> Tensor:
-    """fp32 agirlik matrisini semaya gore nicemler (satir absmean olcegi)."""
+    """FP32 ağırlıkları her çıkış satırı için ayrı ölçekle nicemler."""
+    if scheme == "asym2":
+        return _asym2(w, ratio)
+    if scheme == "sym15":
+        # A 2.5 RMS clip balanced rounding and tail errors on the 50M weights.
+        rms = w.square().mean(dim=1, keepdim=True).sqrt().clamp_min(1e-8)
+        step = rms * (2.5 / 7)
+        return (w / step).round().clamp(-7, 7) * step
     alpha = w.abs().mean(dim=1, keepdim=True).clamp(min=1e-8)
     scaled = w / alpha
     if scheme == "ternary":
@@ -54,12 +65,10 @@ def quantize_weight(
         q_pos = torch.clamp(torch.round(scaled), 0.0, 2.0) * alpha
         q_neg = torch.clamp(torch.round(scaled / ratio), -2.0 / ratio, 0.0) * (alpha * ratio)
         return torch.where(w >= 0, q_pos, q_neg)
-    if scheme == "asym2":
-        return _asym2(w, ratio)
-    if scheme == "adapt":
-        import math
-
+    if scheme in ("sym13", "adapt"):
         sym13 = torch.clamp(torch.round(scaled * 3.0), -6.0, 6.0) * (alpha / 3.0)
+        if scheme == "sym13":
+            return sym13
         candidates = (
             (torch.clamp(torch.round(scaled), -1.0, 1.0) * alpha, math.log2(3)),
             (sym13, math.log2(13)),

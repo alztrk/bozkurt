@@ -187,6 +187,43 @@ class TestQuantSchemes(unittest.TestCase):
             layer1.weight.copy_(torch.tensor([[0.05, 0.05, -1.0]]))
         self.assertAlmostEqual(float(layer1.quantized_weight()[0, 0]), 0.0, places=5)
 
+    def test_symmetric_grids_and_zero_rows(self) -> None:
+        from bozkurt.model.ternary import quantize_weight
+
+        row = torch.arange(-7, 8, dtype=torch.float32)
+        w = torch.stack([row, -2 * row, torch.zeros_like(row)])
+        for scheme, limit, step in (
+            ("sym13", 6, row.abs().mean() / 3),
+            ("sym15", 7, row.square().mean().sqrt() * 2.5 / 7),
+        ):
+            with self.subTest(scheme=scheme):
+                q = quantize_weight(w, scheme)
+                expected = (row / step).round().clamp(-limit, limit) * step
+                torch.testing.assert_close(q[0], expected)
+                torch.testing.assert_close(q[1], -2 * expected)
+                torch.testing.assert_close(q[2], torch.zeros_like(row))
+                self.assertTrue(torch.isfinite(q).all())
+
+    def test_sym15_clips_outliers_and_preserves_ste(self) -> None:
+        from bozkurt.model.ternary import QuantizedLinear
+
+        layer = QuantizedLinear(50, 1, scheme="sym15")
+        with torch.no_grad():
+            layer.weight.zero_()
+            layer.weight[0, :2] = torch.tensor([5.0, -5.0])
+        x = torch.eye(50)
+        y = layer(x)
+        torch.testing.assert_close(y[:2, 0], torch.tensor([2.5, -2.5]))
+        y.sum().backward()
+        torch.testing.assert_close(layer.weight.grad, torch.ones_like(layer.weight))
+
+    def test_asym2_one_sided_rows(self) -> None:
+        from bozkurt.model.ternary import quantize_weight
+
+        w = torch.tensor([[1., 3.], [-1., -3.], [0., 0.], [-2., 0.]])
+        expected = torch.tensor([[0., 4.], [-1., -3.], [0., 0.], [-2., 0.]])
+        torch.testing.assert_close(quantize_weight(w, "asym2", 0.25), expected)
+
     def test_adapt_picks_best_candidate(self) -> None:
         from bozkurt.model.ternary import QuantizedLinear, quantize_weight
 
@@ -197,7 +234,7 @@ class TestQuantSchemes(unittest.TestCase):
         w = layer.weight.detach()
         q_adapt = layer.quantized_weight()
         mse_adapt = float(((w - q_adapt) ** 2).mean())
-        for scheme in ("ternary", "asym2"):
+        for scheme in ("ternary", "sym13", "asym2"):
             q_other = quantize_weight(w, scheme, 0.3)
             self.assertLessEqual(mse_adapt, float(((w - q_other) ** 2).mean()) + 1e-12)
 

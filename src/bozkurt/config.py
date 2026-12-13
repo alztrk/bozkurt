@@ -17,7 +17,10 @@ birebir dogrulanir.
 """
 
 from dataclasses import dataclass, replace
-from typing import Literal
+from typing import Literal, get_args
+
+QuantScheme = Literal["ternary", "dual5", "asym", "asym2", "sym13", "sym15", "adapt"]
+QUANT_SCHEMES = get_args(QuantScheme)
 
 VOCAB_SIZE = 16_384
 HEAD_DIM = 64
@@ -66,7 +69,7 @@ class ModelConfig:
     latent_rope_dim: int = 32
     ternary_weights: bool = False
     window_backend: Literal["mask", "flex"] = "mask"
-    quant_scheme: Literal["ternary", "dual5", "asym", "asym2", "adapt"] = "ternary"
+    quant_scheme: QuantScheme = "ternary"
     quant_ratio: float = 0.3
     quant_penalty: float = 0.01
     quant_debias: bool = False
@@ -133,8 +136,8 @@ class ModelConfig:
             raise ValueError("latent_rope_dim baslik boyutunu asamamali")
         if self.window_backend not in ("mask", "flex"):
             raise ValueError("window_backend 'mask' ya da 'flex' olmali")
-        if self.quant_scheme not in ("ternary", "dual5", "asym", "asym2", "adapt"):
-            raise ValueError("quant_scheme 'ternary', 'dual5', 'asym', 'asym2' ya da 'adapt' olmali")
+        if self.quant_scheme not in QUANT_SCHEMES:
+            raise ValueError(f"quant_scheme için geçerli seçenekler: {', '.join(QUANT_SCHEMES)}")
         if not 0.0 < self.quant_ratio < 1.0:
             raise ValueError("quant_ratio (0,1) araliginda olmali")
         if self.quant_penalty < 0.0:
@@ -290,7 +293,7 @@ def get_hlt_config(
     name: str,
     *,
     ternary: bool = False,
-    quant_scheme: Literal["ternary", "dual5", "asym", "asym2", "adapt"] = "ternary",
+    quant_scheme: QuantScheme = "ternary",
     quant_ratio: float = 0.3,
     quant_penalty: float = 0.01,
     quant_debias: bool = False,
@@ -336,7 +339,7 @@ def get_hybrid_fp_config(
     window_backend: Literal["mask", "flex"] = "flex",
     max_seq_len: int | None = None,
     ternary: bool = False,
-    quant_scheme: Literal["ternary", "dual5", "asym", "asym2", "adapt"] = "ternary",
+    quant_scheme: QuantScheme = "ternary",
     quant_ratio: float = 0.3,
     quant_debias: bool = False,
 ) -> ModelConfig:

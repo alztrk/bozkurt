@@ -12,6 +12,18 @@ Transformer mimarisi sıfırdan yeniden yazıldı ve tamamlandı (v0.4: dense g�
 GQA/hibrit dikkat, KV cache, üretim ve MTP başlıkları; 94 test yeşil).
 Sıradaki adım veri hattıdır.
 
+## Ağırlık nicemleme
+
+Eğitimde mevcut komuta `--ternary --quant-scheme sym15` ekleyerek
+15 seviyeli simetrik nicemlemeyi seçebilirsiniz. Her satırın kırpma sınırı
+RMS değerinin 2,5 katıdır. Karşılaştırma için `sym13` satırın ortalama
+mutlak değerinin üçte birini adım olarak kullanır. İki şema da sıfırı
+korur ve `--quant-ratio` değerinden bağımsızdır.
+
+Bu seçenekler ileri geçişte ağırlıkları nicemler. Eğitim FP32 ana
+ağırlıkları korur ve standart matris çarpımı kullanır. Checkpoint dosyası
+4 bit paketlenmez. `--ternary` tek başına üç seviyeli şemayı seçer.
+
 ## Bilgi Bankası (aktif)
 
 | Yol | İçerik |
