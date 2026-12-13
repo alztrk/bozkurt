@@ -1,3 +1,94 @@
-fn main() {
-    println!("tokenizer iskeleti: henuz uygulanmadi (sifirdan kurulum adimi bekleniyor)");
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use bozkurt_tools::{
+    decode_btok, encode_doc_dir, read_vocab, train_vocab, train_vocab_balanced, write_vocab,
+};
+
+fn usage() -> ! {
+    eprintln!("kullanim:");
+    eprintln!("  tokenizer train <filtered_dir> <vocab_out> [vocab_size] [sample_kib] [manifest_csv]");
+    eprintln!("  tokenizer encode-doc-dir <vocab> <input_dir> <output_dir>");
+    eprintln!("  tokenizer decode <vocab> <btok> <out_txt>");
+    std::process::exit(2);
+}
+
+fn list_shards(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut shards = Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
+        let path = entry.map_err(|e| e.to_string())?.path();
+        if path.is_file()
+            && path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
+        {
+            shards.push(path);
+        }
+    }
+    shards.sort();
+    Ok(shards)
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() {
+        usage();
+    }
+    let result: Result<(), String> = (|| {
+        match args[0].as_str() {
+            "train" => {
+                if args.len() < 3 || args.len() > 6 {
+                    usage();
+                }
+                let vocab_size: usize = args.get(3).map_or(Ok(16384), |s| s.parse().map_err(|_| "vocab_size sayi olmali".to_string()))?;
+                let sample_kib: usize = args.get(4).map_or(Ok(256), |s| s.parse().map_err(|_| "sample_kib sayi olmali".to_string()))?;
+                let shards = list_shards(Path::new(&args[1]))?;
+                if shards.is_empty() {
+                    return Err("girdi dizininde .txt shard yok".to_string());
+                }
+                let entries = if let Some(manifest) = args.get(5) {
+                    train_vocab_balanced(
+                        &shards,
+                        Path::new(manifest),
+                        vocab_size,
+                        sample_kib * 1024,
+                    )?
+                } else {
+                    train_vocab(&shards, vocab_size, sample_kib * 1024)?
+                };
+                write_vocab(Path::new(&args[2]), &entries)?;
+                println!("sozluk yazildi: {} girdi (toplam {})", entries.len(), entries.len() + 260);
+                Ok(())
+            }
+            "encode-doc-dir" => {
+                if args.len() != 4 {
+                    usage();
+                }
+                let written = encode_doc_dir(
+                    Path::new(&args[1]),
+                    Path::new(&args[2]),
+                    Path::new(&args[3]),
+                )?;
+                println!("yazilan shard: {written}");
+                Ok(())
+            }
+            "decode" => {
+                if args.len() != 4 {
+                    usage();
+                }
+                let _ = read_vocab(Path::new(&args[1]))?;
+                decode_btok(Path::new(&args[1]), Path::new(&args[2]), Path::new(&args[3]))?;
+                println!("decode tamam");
+                Ok(())
+            }
+            _ => usage(),
+        }
+    })();
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("hata: {message}");
+            ExitCode::FAILURE
+        }
+    }
 }

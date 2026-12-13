@@ -341,6 +341,403 @@ fn split_raw_records(bytes: &[u8]) -> Vec<Vec<u8>> {
     records
 }
 
+// ---------------------------------------------------------------------------
+// Tokenizer (bkz. docs/btid-format.md)
+// ---------------------------------------------------------------------------
+
+pub const BOS_ID: u16 = 256;
+pub const EOS_ID: u16 = 257;
+pub const PAD_ID: u16 = 258;
+pub const UNK_ID: u16 = 259;
+pub const FIRST_LEARNED_ID: u16 = 260;
+
+pub fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 14695981039346656037;
+    for &b in bytes {
+        hash ^= b as u64;
+        hash = hash.wrapping_mul(1099511628211);
+    }
+    hash
+}
+
+pub struct Vocab {
+    pub entries: Vec<Vec<u8>>,
+    index: HashMap<Vec<u8>, u16>,
+}
+
+impl Vocab {
+    pub fn new(entries: Vec<Vec<u8>>) -> Self {
+        let mut index = HashMap::new();
+        for (offset, entry) in entries.iter().enumerate() {
+            index.insert(entry.clone(), FIRST_LEARNED_ID + offset as u16);
+        }
+        Self { entries, index }
+    }
+
+    pub fn total_size(&self) -> usize {
+        FIRST_LEARNED_ID as usize + self.entries.len()
+    }
+
+    fn longest_match(&self, bytes: &[u8], pos: usize) -> Option<(u16, usize)> {
+        let max_len = 8.min(bytes.len() - pos);
+        for len in (2..=max_len).rev() {
+            if let Some(&id) = self.index.get(&bytes[pos..pos + len]) {
+                return Some((id, len));
+            }
+        }
+        None
+    }
+
+    pub fn encode(&self, text: &str) -> Vec<u16> {
+        let bytes = text.as_bytes();
+        let mut tokens = Vec::new();
+        let mut pos = 0;
+        while pos < bytes.len() {
+            match self.longest_match(bytes, pos) {
+                Some((id, len)) => {
+                    tokens.push(id);
+                    pos += len;
+                }
+                None => {
+                    tokens.push(bytes[pos] as u16);
+                    pos += 1;
+                }
+            }
+        }
+        tokens
+    }
+
+    pub fn encode_document(&self, text: &str) -> Vec<u16> {
+        let mut tokens = vec![BOS_ID];
+        tokens.extend(self.encode(text));
+        tokens.push(EOS_ID);
+        tokens
+    }
+
+    pub fn decode(&self, tokens: &[u16]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for &token in tokens {
+            match token {
+                0..=255 => out.push(token as u8),
+                BOS_ID => {}
+                EOS_ID => out.extend_from_slice(b"\n\n"),
+                PAD_ID => {}
+                UNK_ID => out.push(b'?'),
+                _ => {
+                    let index = (token - FIRST_LEARNED_ID) as usize;
+                    if let Some(entry) = self.entries.get(index) {
+                        out.extend_from_slice(entry);
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+pub fn write_vocab(path: &Path, entries: &[Vec<u8>]) -> Result<(), String> {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"BVOC");
+    bytes.extend_from_slice(&(entries.len() as u32).to_le_bytes());
+    for entry in entries {
+        if entry.is_empty() || entry.len() > 255 {
+            return Err("sozluk girdisi bos ya da cok uzun".to_string());
+        }
+        bytes.push(entry.len() as u8);
+        bytes.extend_from_slice(entry);
+    }
+    fs::write(path, bytes).map_err(|e| format!("sozluk yazilamadi: {e}"))
+}
+
+pub fn read_vocab(path: &Path) -> Result<Vocab, String> {
+    let bytes = fs::read(path).map_err(|e| format!("sozluk okunamadi: {e}"))?;
+    if bytes.len() < 8 || &bytes[0..4] != b"BVOC" {
+        return Err("sozluk bicimi gecersiz (magic BVOC bekleniyor)".to_string());
+    }
+    let count = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
+    let mut entries = Vec::with_capacity(count);
+    let mut pos = 8;
+    for _ in 0..count {
+        if pos >= bytes.len() {
+            return Err("sozluk kesik: girdi yok".to_string());
+        }
+        let len = bytes[pos] as usize;
+        pos += 1;
+        if pos + len > bytes.len() {
+            return Err("sozluk kesik: girdi tasdi".to_string());
+        }
+        entries.push(bytes[pos..pos + len].to_vec());
+        pos += len;
+    }
+    if pos != bytes.len() {
+        return Err("sozluk sonunda fazladan bayt var".to_string());
+    }
+    Ok(Vocab::new(entries))
+}
+
+pub fn vocab_fingerprint(path: &Path) -> Result<u64, String> {
+    let bytes = fs::read(path).map_err(|e| format!("sozluk okunamadi: {e}"))?;
+    Ok(fnv1a64(&bytes))
+}
+
+fn trim_to_utf8(slice: &[u8]) -> &[u8] {
+    let mut start = 0;
+    let mut end = slice.len();
+    loop {
+        match std::str::from_utf8(&slice[start..end]) {
+            Ok(_) => return &slice[start..end],
+            Err(e) => {
+                if e.valid_up_to() > 0 && start == 0 {
+                    start = e.valid_up_to();
+                } else if end > start {
+                    end -= e.error_len().unwrap_or(1);
+                    if e.error_len().is_none() {
+                        end = slice.len() - (slice.len() - start) % 4;
+                        // Son karakter sinirini bulmak icin geriye dogru daralt.
+                        while end > start
+                            && std::str::from_utf8(&slice[start..end]).is_err()
+                        {
+                            end -= 1;
+                        }
+                        return &slice[start..end];
+                    }
+                } else {
+                    return &[];
+                }
+            }
+        }
+    }
+}
+
+fn count_substrings(texts: &[String], counts: &mut HashMap<Vec<u8>, u64>) {
+    for text in texts {
+        let bytes = text.as_bytes();
+        for i in 0..bytes.len() {
+            for len in 2..=8usize {
+                if i + len > bytes.len() {
+                    break;
+                }
+                let sub = &bytes[i..i + len];
+                if std::str::from_utf8(sub).is_ok() {
+                    *counts.entry(sub.to_vec()).or_insert(0) += 1;
+                }
+            }
+        }
+    }
+}
+
+fn select_entries(
+    counts: &HashMap<Vec<u8>, u64>,
+    wanted: usize,
+) -> Vec<Vec<u8>> {
+    let mut scored: Vec<(&Vec<u8>, u64)> = counts.iter().map(|(k, &v)| (k, v)).collect();
+    scored.sort_by(|a, b| {
+        let score_a = b.1 * (b.0.len() as u64 - 1);
+        let score_b = a.1 * (a.0.len() as u64 - 1);
+        score_a
+            .cmp(&score_b)
+            .then(b.0.len().cmp(&a.0.len()))
+            .then(a.0.cmp(b.0))
+    });
+    scored.into_iter().take(wanted).map(|(k, _)| k.clone()).collect()
+}
+
+/// Sozluk egitimi: shard basina deterministik ornekleme + siklik*uzunluk siralamasi.
+pub fn train_vocab(
+    shards: &[PathBuf],
+    vocab_size: usize,
+    sample_bytes_per_shard: usize,
+) -> Result<Vec<Vec<u8>>, String> {
+    if !(260..=65535).contains(&vocab_size) {
+        return Err("vocab_size 260..=65535 araliginda olmali (u16 token siniri)".to_string());
+    }
+    let mut texts: Vec<String> = Vec::new();
+    for shard in shards {
+        let bytes = fs::read(shard).map_err(|e| e.to_string())?;
+        if bytes.is_empty() {
+            continue;
+        }
+        let sample: &[u8] = if bytes.len() <= sample_bytes_per_shard {
+            &bytes
+        } else {
+            let file_name = shard
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let offset = (fnv1a64(file_name.as_bytes()) % bytes.len() as u64) as usize;
+            let end = (offset + sample_bytes_per_shard).min(bytes.len());
+            &bytes[offset..end]
+        };
+        let trimmed = trim_to_utf8(sample);
+        if let Ok(text) = std::str::from_utf8(trimmed) {
+            texts.push(text.to_string());
+        }
+    }
+    let mut counts = HashMap::new();
+    count_substrings(&texts, &mut counts);
+    Ok(select_entries(&counts, vocab_size - 260))
+}
+
+/// Dil manifestinden dengeli ornekleme: her dil ayni bayt butcesini alir.
+pub fn train_vocab_balanced(
+    shards: &[PathBuf],
+    manifest_path: &Path,
+    vocab_size: usize,
+    sample_bytes_per_shard: usize,
+) -> Result<Vec<Vec<u8>>, String> {
+    if !(260..=65535).contains(&vocab_size) {
+        return Err("vocab_size 260..=65535 araliginda olmali (u16 token siniri)".to_string());
+    }
+    // (shard adi, kayit no) -> dil
+    let manifest_text =
+        fs::read_to_string(manifest_path).map_err(|e| format!("manifest okunamadi: {e}"))?;
+    let mut lang_of: HashMap<(String, usize), String> = HashMap::new();
+    for line in manifest_text.lines().skip(1) {
+        let parts: Vec<&str> = line.split(',').collect();
+        if parts.len() >= 3 {
+            if let Ok(record) = parts[1].parse::<usize>() {
+                lang_of.insert((parts[0].to_string(), record), parts[2].to_string());
+            }
+        }
+    }
+    let mut by_lang: HashMap<String, Vec<String>> = HashMap::new();
+    for shard in shards {
+        let shard_name = shard
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let text = fs::read_to_string(shard).map_err(|e| e.to_string())?;
+        for (index, record) in split_records(&text).iter().enumerate() {
+            let lang = lang_of
+                .get(&(shard_name.clone(), index + 1))
+                .cloned()
+                .unwrap_or_else(|| "other".to_string());
+            by_lang.entry(lang).or_default().push(record.clone());
+        }
+    }
+    let languages: Vec<String> = by_lang.keys().cloned().collect();
+    if languages.is_empty() {
+        return Err("manifestte dil bulunamadi".to_string());
+    }
+    let total_budget = sample_bytes_per_shard * shards.len();
+    let per_lang_budget = total_budget / languages.len();
+    let mut texts: Vec<String> = Vec::new();
+    for lang in &languages {
+        let records = &by_lang[lang];
+        let mut used = 0usize;
+        let mut index = 0usize;
+        while used < per_lang_budget && !records.is_empty() {
+            let record = &records[index % records.len()];
+            texts.push(record.clone());
+            used += record.len();
+            index += 1;
+            if index >= records.len() * 4 {
+                break;
+            }
+        }
+    }
+    let mut counts = HashMap::new();
+    count_substrings(&texts, &mut counts);
+    Ok(select_entries(&counts, vocab_size - 260))
+}
+
+pub fn write_btok(
+    path: &Path,
+    tokens: &[u16],
+    vocab_size: usize,
+    fingerprint: u64,
+) -> Result<(), String> {
+    let mut bytes = Vec::with_capacity(20 + tokens.len() * 2);
+    bytes.extend_from_slice(b"BTID");
+    bytes.extend_from_slice(&2u16.to_le_bytes());
+    bytes.extend_from_slice(&0u16.to_le_bytes());
+    bytes.extend_from_slice(&(vocab_size as u32).to_le_bytes());
+    bytes.extend_from_slice(&fingerprint.to_le_bytes());
+    for token in tokens {
+        bytes.extend_from_slice(&token.to_le_bytes());
+    }
+    fs::write(path, bytes).map_err(|e| format!("btok yazilamadi: {e}"))
+}
+
+pub fn read_btok(path: &Path) -> Result<(usize, u64, Vec<u16>), String> {
+    let bytes = fs::read(path).map_err(|e| format!("btok okunamadi: {e}"))?;
+    if bytes.len() < 20 || &bytes[0..4] != b"BTID" {
+        return Err("BTID magic gecersiz".to_string());
+    }
+    let version = u16::from_le_bytes(bytes[4..6].try_into().unwrap());
+    if version != 2 {
+        return Err(format!("desteklenmeyen BTID surumu: {version}"));
+    }
+    let vocab_size = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+    let fingerprint = u64::from_le_bytes(bytes[12..20].try_into().unwrap());
+    if (bytes.len() - 20) % 2 != 0 {
+        return Err("BTID token alani tek baytli (kesik)".to_string());
+    }
+    let mut tokens = Vec::with_capacity((bytes.len() - 20) / 2);
+    for chunk in bytes[20..].chunks_exact(2) {
+        tokens.push(u16::from_le_bytes(chunk.try_into().unwrap()));
+    }
+    Ok((vocab_size, fingerprint, tokens))
+}
+
+pub fn encode_doc_dir(
+    vocab_path: &Path,
+    input: &Path,
+    output: &Path,
+) -> Result<usize, String> {
+    let vocab = read_vocab(vocab_path)?;
+    let fingerprint = vocab_fingerprint(vocab_path)?;
+    if !input.is_dir() {
+        return Err(format!("girdi dizini yok: {}", input.display()));
+    }
+    if output.exists()
+        && output.is_dir()
+        && fs::read_dir(output).map_err(|e| e.to_string())?.next().is_some()
+    {
+        return Err(format!("cikti dizini bos olmali: {}", output.display()));
+    }
+    fs::create_dir_all(output).map_err(|e| e.to_string())?;
+    let mut shards: Vec<PathBuf> = Vec::new();
+    for entry in fs::read_dir(input).map_err(|e| e.to_string())? {
+        let path = entry.map_err(|e| e.to_string())?.path();
+        if path.is_file()
+            && path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"))
+        {
+            shards.push(path);
+        }
+    }
+    shards.sort();
+    let mut written = 0usize;
+    for shard in &shards {
+        let text = fs::read_to_string(shard).map_err(|e| e.to_string())?;
+        let mut tokens = Vec::new();
+        for record in split_records(&text) {
+            tokens.extend(vocab.encode_document(&record));
+        }
+        let out_path = output.join(shard.file_name().unwrap()).with_extension("btok");
+        write_btok(&out_path, &tokens, vocab.total_size(), fingerprint)?;
+        written += 1;
+    }
+    Ok(written)
+}
+
+pub fn decode_btok(
+    vocab_path: &Path,
+    btok_path: &Path,
+    out_path: &Path,
+) -> Result<(), String> {
+    let vocab = read_vocab(vocab_path)?;
+    let expected_fingerprint = vocab_fingerprint(vocab_path)?;
+    let (vocab_size, fingerprint, tokens) = read_btok(btok_path)?;
+    if vocab_size != vocab.total_size() || fingerprint != expected_fingerprint {
+        return Err("sozluk boyutu/parmak izi uyusmazligi".to_string());
+    }
+    let decoded = vocab.decode(&tokens);
+    fs::write(out_path, decoded).map_err(|e| format!("cikti yazilamadi: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -499,6 +896,91 @@ mod tests {
         assert_eq!(report.accepted, 5);
         assert_eq!(report.rejected.get("duplicate"), Some(&3));
         assert_eq!(report.rows.len(), 3);
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn tokenizer_train_encode_decode_roundtrip() {
+        let base = std::env::temp_dir().join(format!(
+            "bozkurt-tok-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let filtered = base.join("filtered");
+        let tokenized = base.join("tokenized");
+        fs::create_dir_all(&filtered).unwrap();
+        let tr = "Türkiye Cumhuriyeti'nin başkenti Ankara'dır. Ankara İç Anadolu Bölgesi'nde yer alır ve ülkenin siyasi merkezidir. ";
+        let en = "Machine learning models learn patterns from large amounts of text data by adjusting parameters during training epochs. ";
+        let record_tr = tr.repeat(8);
+        let record_en = en.repeat(8);
+        fs::write(
+            filtered.join("shard_00000.txt"),
+            format!("{record_tr}\n\n{record_en}\n"),
+        )
+        .unwrap();
+
+        let shards = vec![filtered.join("shard_00000.txt")];
+        let entries = train_vocab(&shards, 512, 65536).unwrap();
+        assert_eq!(entries.len(), 512 - 260);
+        let vocab_path = base.join("test.vocab");
+        write_vocab(&vocab_path, &entries).unwrap();
+        let vocab = read_vocab(&vocab_path).unwrap();
+        assert_eq!(vocab.entries, entries);
+        assert_eq!(vocab.total_size(), 512);
+
+        let doc = vocab.encode_document("Ankara");
+        assert_eq!(doc.first(), Some(&BOS_ID));
+        assert_eq!(doc.last(), Some(&EOS_ID));
+
+        let written = encode_doc_dir(&vocab_path, &filtered, &tokenized).unwrap();
+        assert_eq!(written, 1);
+        let (vocab_size, fingerprint, tokens) = read_btok(&tokenized.join("shard_00000.btok")).unwrap();
+        assert_eq!(vocab_size, 512);
+        assert_eq!(fingerprint, vocab_fingerprint(&vocab_path).unwrap());
+        assert_eq!(tokens.iter().filter(|&&t| t == BOS_ID).count(), 2);
+        assert_eq!(tokens.iter().filter(|&&t| t == EOS_ID).count(), 2);
+
+        let out_txt = base.join("roundtrip.txt");
+        decode_btok(&vocab_path, &tokenized.join("shard_00000.btok"), &out_txt).unwrap();
+        let decoded = fs::read_to_string(&out_txt).unwrap();
+        assert!(decoded.contains("Ankara'dır"));
+        assert!(decoded.contains("Machine learning"));
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn tokenizer_balanced_training_uses_both_languages() {
+        let base = std::env::temp_dir().join(format!(
+            "bozkurt-tok-test2-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let filtered = base.join("filtered");
+        fs::create_dir_all(&filtered).unwrap();
+        let tr = "Ankara Türkiye'nin başkentidir ve İç Anadolu'da bulunur. ".repeat(30);
+        let en = "Machine learning models learn patterns from text data during training. ".repeat(30);
+        fs::write(
+            filtered.join("shard_00000.txt"),
+            format!("{tr}\n\n{en}\n"),
+        )
+        .unwrap();
+        let manifest = base.join("language_manifest.csv");
+        fs::write(
+            &manifest,
+            "shard,record,lang,confidence\nshard_00000.txt,1,tr,1.0\nshard_00000.txt,2,en,1.0\n",
+        )
+        .unwrap();
+        let shards = vec![filtered.join("shard_00000.txt")];
+        let entries = train_vocab_balanced(&shards, &manifest, 512, 8192).unwrap();
+        let has_tr = entries.iter().any(|e| e.windows(6).any(|w| w == b"Ankara"));
+        let has_en = entries.iter().any(|e| e.windows(7).any(|w| w == b"Machine"));
+        assert!(has_tr && has_en, "iki dilden de alt diziler bekleniyor");
         fs::remove_dir_all(&base).unwrap();
     }
 
