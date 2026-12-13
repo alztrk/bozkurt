@@ -107,7 +107,8 @@ Kod kategorisi TR'de yok (bkz. §3).
 
 **Tokenizer ve tokenize havuz (2026-12-13):** Sözlük, TR+EN birleşik
 manifestiyle dengeli örneklemeyle eğitildi (16.384 giriş, 58,6 sn).
-Tokenize havuz: **743,7M token** (TR 468,4M, EN 275,3M). Fertility ölçümü
+Tokenize havuz: **743,7M token** (TR 468,4M, EN 275,3M; EN büyütmeyle
+güncel sayı §2d'de). Fertility ölçümü
 (`scripts/fertility.py`): TR 2,58 token/kelime (3,00 karakter/token),
 EN 2,77 token/kelime (3,07 karakter/token) — iki dilde de dengeli;
 16K sözlük faz-1 için yeterli, büyütme kararı ölçüm tekrarıyla verilecek.
@@ -144,6 +145,39 @@ toplam ~2,63 GB metin / ~720M token tahminidir.
 (aynı akıştan anahtar kelimeyle seçildiler); kod kayıtları dosya içi
 parçalardır. Nihai derlemde tokenize öncesi küresel dedup şarttır;
 kategori ataması tek kayıtta tek kategoriyle sonuçlanmalıdır.
+
+## 2d. EN Büyütme (2026-12-13)
+
+Genel havuz 80.000 → **320.000 belge**, kod 120.000 → **250.000 dosya**
+indirildi; filtre + tek-havuz ayrımı yeniden koşuldu:
+
+| Kategori | Kabul edilen kayıt | Token (v2 sözlük) |
+| --- | ---: | ---: |
+| genel (tek-havuz öncesi) | 2.276.376 | — |
+| genel | 1.383.892 | 180.392.304 |
+| tarih | 386.425 | 92.576.268 |
+| kültür | 506.059 | 89.289.275 |
+| kod | 1.289.459 | 316.499.237 |
+| matematik | 16.680 | 3.716.012 |
+| **EN toplam** | **3.582.515** | **682.473.096** |
+
+TR havuzu değişmedi (468.449.957 token). **Toplam tokenize havuz:
+1.150.923.053 token** (eskisi 743,7M). Sözlük v2 korundu (TR tokenları
+bozulmasın diye EN yeniden tokenize edildi). Alt kümeler yeniden kuruldu:
+50M unique 546,4M / 2 epoch; 150M unique 818,8M / 4 epoch; 300M-1B unique
+1.092,6M (havuzun holdout-hariç tamamı) / 4 epoch.
+
+**Defender olayı:** Kod filtresinde `raw/en/code/shard_00444.txt` Windows
+Defender tarafından `Trojan:Python/ReverseShell.SA` olarak karantinaya
+alındı (Stack'teki gerçek bir reverse-shell örneği; çalıştırılmadı,
+filtre yarıda kesildi ve kod manifesti yazılamadı). Kalan ham kod temiz
+tarandı, filtre yeniden koşuldu. Benzer kesintileri önlemek için veri
+dizinlerine Defender exclusion'ı yükseltilmiş PowerShell'den eklenmeli:
+`Add-MpPreference -ExclusionPath D:\projects\bozkurt\data\filtered,D:\projects\bozkurt\data\tokenized,D:\projects\bozkurt\data\subsets`
+(metin verisi hiçbir zaman çalıştırılmıyor).
+
+`build_en_corpus.py` ayrıca idempotent yapıldı (havuz zaten ayrılmışsa
+mevcut birleşik manifesti koruyup yalnız math+kod satırlarını tazeler).
 
 ## 3. Kararlar (2026-12-13 verildi)
 
