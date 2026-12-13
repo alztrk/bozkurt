@@ -324,6 +324,33 @@ class CacheAndGenerateTests(unittest.TestCase):
         self.assertEqual(generated.shape, (1, 4))
         self.assertEqual(int(generated[0, -1]), int(first.item()))
 
+    def test_repetition_penalty_formula(self) -> None:
+        logits = torch.tensor([[2.0, -2.0, 0.5, 1.0]])
+        prefix = torch.tensor([[1, 2, 2, 0]])
+        out = CausalTransformer._apply_repetition_penalty(logits, prefix, 2.0)
+        # token0: 2/2=1, token1: -2*2=-4, token2: 0.5/2=0.25, token3: degismez
+        expected = torch.tensor([[1.0, -4.0, 0.25, 1.0]])
+        self.assertTrue(torch.allclose(out, expected))
+
+    def test_generate_with_repetition_penalty_runs(self) -> None:
+        prompt = torch.randint(0, 300, (1, 3))
+        out = self.model.generate(prompt, max_new_tokens=4, repetition_penalty=2.0)
+        self.assertEqual(out.shape, (1, 7))
+        with self.assertRaises(ValueError):
+            self.model.generate(prompt, max_new_tokens=1, repetition_penalty=0.0)
+
+    def test_left_padded_batch_matches_single_rows(self) -> None:
+        padded = torch.tensor([[258, 258, 10, 20, 30], [40, 50, 60, 70, 80]])
+        batched = self.model.generate(padded, max_new_tokens=3)
+        single0 = self.model.generate(padded[0:1, 2:], max_new_tokens=3)
+        single1 = self.model.generate(padded[1:2], max_new_tokens=3)
+        self.assertTrue(torch.equal(batched[0, : single0.shape[1]], single0[0]))
+        self.assertTrue(torch.equal(batched[1], single1[0]))
+        with self.assertRaises(ValueError):
+            self.model.generate(
+                torch.tensor([[258, 258], [10, 20]]), max_new_tokens=1
+            )
+
     def test_sampling_is_reproducible_with_seed(self) -> None:
         prompt = torch.randint(0, 300, (1, 3))
         torch.manual_seed(123)
