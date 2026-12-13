@@ -11,6 +11,7 @@ manifeste onerilir.
 """
 
 import argparse
+import hashlib
 import json
 import math
 import struct
@@ -20,7 +21,6 @@ import numpy as np
 
 from bozkurt.config import get_model_config
 from bozkurt.dataset.btid import HEADER, load_shard
-from bozkurt.dataset.vocab import fnv1a64
 
 CATEGORY_SHARES = {
     "general": 0.40,
@@ -49,8 +49,10 @@ def _stratum_of(path: Path, root: Path) -> tuple[str, str]:
 
 
 def _hash_fraction(tokens: np.ndarray, salt: str) -> float:
+    # C hizli digest: blake2b (python dongusuyle bayt bayt FNV cok yavas).
     data = salt.encode("utf-8") + np.asarray(tokens, dtype="<u2").tobytes()
-    return (fnv1a64(data) % 10000) / 10000.0
+    digest = hashlib.blake2b(data, digest_size=8).digest()
+    return (int.from_bytes(digest, "little") % 10000) / 10000.0
 
 
 def _write_shard(path: Path, chunks: list[np.ndarray], vocab_size: int, fingerprint: int) -> None:
@@ -138,11 +140,33 @@ def build_subset(
     assert vocab_size is not None and fingerprint is not None
     pool_total = sum(pool_tokens.values())
     unique_target_total = SIZE_FRACTIONS[size_name] * pool_total
-    inclusion: dict[tuple[str, str], float] = {}
-    for (lang, cat), tokens_in_pool in pool_tokens.items():
+    # Hedef paylar; havuzu yetersiz katmanlarin acigi headroom'u olana dagitilir.
+    targets: dict[tuple[str, str], float] = {}
+    for (lang, cat) in pool_tokens:
         share = CATEGORY_SHARES.get(cat, CATEGORY_SHARES["general"])
-        target = (unique_target_total / 2.0) * share
-        inclusion[(lang, cat)] = min(1.0, target / max(1, tokens_in_pool))
+        targets[(lang, cat)] = (unique_target_total / 2.0) * share
+    for _ in range(10):
+        capped = {
+            stratum: min(targets[stratum], float(pool_tokens[stratum]))
+            for stratum in targets
+        }
+        leftover = unique_target_total - sum(capped.values())
+        if leftover <= 1.0:
+            break
+        headroom = {
+            stratum: pool_tokens[stratum] - capped[stratum]
+            for stratum in targets
+            if pool_tokens[stratum] > capped[stratum]
+        }
+        total_headroom = sum(headroom.values())
+        if total_headroom <= 0:
+            break
+        for stratum, room in headroom.items():
+            targets[stratum] += leftover * (room / total_headroom)
+    inclusion: dict[tuple[str, str], float] = {
+        stratum: min(1.0, targets[stratum] / max(1, pool_tokens[stratum]))
+        for stratum in pool_tokens
+    }
 
     writers: dict[tuple[str, str], _ShardWriter] = {}
     holdout_writers: dict[tuple[str, str], _ShardWriter] = {}
