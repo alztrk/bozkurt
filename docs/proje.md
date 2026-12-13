@@ -81,12 +81,36 @@ haberleşir; biri değişirse diğeri etkilenmez.
 
 ### Dense mi MoE mi?
 
-Ana hat dense olacak. Literatür, ince taneli uzmanlarla ve yeterli token ile
-MoE'nin küçük ölçeklerde de dense'i geçebildiğini gösteriyor; ancak bizim
-koşullarımızda (birkaç milyar token mertebesinde derlem, tek GPU'da bellek
-sınırı, adım adım yazma) MoE'nin kazanç koşulları henüz oluşmadı. MoE, 750M ve
-1B'de dense baz çizgiler ölçüldükten sonra deney kolu olarak açılacak.
-Ayrıntılar ve hesaplar: `research/dense-vs-moe.md`.
+**Karar: bütün boyutlarda ana hat dense olacak.** MoE (uzman karışımı) kapısı
+kapanmış değil; 750M ve 1B'de, dense baz çizgiler ölçüldükten sonra ayrı bir
+deney kolu olarak açılacak. Bu kararın arkasında genel bir "MoE küçük ölçekte
+işe yaramaz" düşüncesi yok — literatür tam tersini, ince taneli uzmanlar ve
+yeterli token ile MoE'nin bu ölçeklerde de dense'i geçebildiğini gösteriyor
+(ayrıntılı araştırma: `research/dense-vs-moe.md`). Kararın gerekçesi bizim
+koşullarımız:
+
+- **Token bütçemiz yetmiyor.** MoE'nin kazancı, dense'den daha uzun eğitim
+  ister. FLAME-MoE'nin en küçük modeli (100M toplam) bile 4,4 milyar token
+  gördü; üst boyutlar 12–23 milyar token kullandı. Bizim derlemimiz birkaç
+  milyar token mertebesinde olacak; 300M ve üzeri bir MoE bu veriyle aç kalır.
+- **Bellek duvarı hesapla değil toplam parametreyle hesaplanır.** Eğitimde her
+  parametre için yaklaşık 16 bayt gerekir (ağırlık + gradyan + AdamW durumları).
+  "Toplam 1B, aktif 290M" bir MoE, bellekte dense 1B ile aynı yeri kaplar.
+  MoE'nin hesap tasarrufu belleğe yansımaz; bizim asıl sınırlarımız bellek ve
+  duvar saatidir.
+- **Önce baz çizgi, sonra kıyas.** Dense olmadan MoE sonucunun anlamı yoktur.
+  Aynı token ve hesap bütçesiyle iki hat ölçülmeden "MoE daha iyi" denilemez.
+- **Adım adım yazıyoruz.** MoE; router, yük dengeleme kaybı, uzman çökmesi gibi
+  yeni arıza modları ve izleme yükü getirir. Sağlam bir dense temelin üzerine
+  deney kolu olarak binmesi, her şeyi aynı anda öğrenmekten daha öğretici ve
+  daha az riskli.
+
+MoE kolu şu koşullarda öne çekilebilir: derlem yaklaşık 10 milyar token
+mertebesine çıkarsa, A100 sınıfı GPU erişimi düzenli hâle gelirse ya da
+Türkçe/İngilizce uzmanlaşmasına dair güçlü bir hipotez oluşursa. O noktada
+tasarım, kaba top-2 yerine ince taneli uzmanlar ve paylaşılan uzman içeren
+güncel desenle yapılacak; karşılaştırma eşit toplam parametre ve eşit hesap
+eksenlerinde ayrı ayrı raporlanacak.
 
 ### Dizin düzeni
 
