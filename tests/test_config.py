@@ -49,6 +49,50 @@ class ModelSizeTests(unittest.TestCase):
         for ctx in contexts:
             self.assertEqual(ctx & (ctx - 1), 0)
 
+    def test_defaults_preserve_mha_and_full_attention(self) -> None:
+        for config in MODEL_SIZES.values():
+            self.assertEqual(config.effective_n_kv_heads, config.n_heads)
+            self.assertTrue(all(config.is_global_layer(i) for i in range(config.n_layers)))
+            self.assertTrue(all(config.layer_window_size(i) is None for i in range(3)))
+
+    def test_gqa_parameter_count(self) -> None:
+        # d=32, L=2, H=4, kv=1, head_dim=8, ffn=64, vocab=300
+        # katman: QKV (4+2)*8*32=1536, cikis 1024, FFN 6144, normlar 64 -> 8768
+        # toplam: 2*8768 + 300*32 + 32 = 27168
+        config = ModelConfig(
+            d_model=32, n_layers=2, n_heads=4, ffn_dim=64,
+            vocab_size=300, max_seq_len=64, n_kv_heads=1,
+        )
+        self.assertEqual(config.parameter_count, 27_168)
+
+    def test_hybrid_layer_pattern(self) -> None:
+        config = ModelConfig(
+            d_model=512, n_layers=13, n_heads=8, ffn_dim=1408,
+            attention_window_size=512, global_layer_interval=6,
+            global_rope_base=1_000_000.0,
+        )
+        globals_seen = [i for i in range(13) if config.is_global_layer(i)]
+        self.assertEqual(globals_seen, [5, 11])
+        self.assertEqual(config.layer_window_size(0), 512)
+        self.assertIsNone(config.layer_window_size(5))
+        self.assertEqual(config.layer_rope_base(0), config.rope_base)
+        self.assertEqual(config.layer_rope_base(5), 1_000_000.0)
+
+    def test_hybrid_validation(self) -> None:
+        base = dict(d_model=512, n_layers=2, n_heads=8, ffn_dim=1408)
+        with self.assertRaises(ValueError):
+            ModelConfig(**base, n_kv_heads=3)  # bolunemiyor
+        with self.assertRaises(ValueError):
+            ModelConfig(**base, attention_window_size=9999)  # > max_seq_len (varsayilan 2048)
+        with self.assertRaises(ValueError):
+            ModelConfig(**base, global_layer_interval=6)  # pencere yok
+        with self.assertRaises(ValueError):
+            ModelConfig(
+                **base, attention_window_size=512, global_layer_interval=1,
+            )
+        with self.assertRaises(ValueError):
+            ModelConfig(**base, global_rope_base=1.0)
+
     def test_unknown_size_rejected(self) -> None:
         with self.assertRaises(ValueError):
             get_model_config("2b")

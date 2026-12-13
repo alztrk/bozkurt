@@ -36,6 +36,11 @@ class ModelConfig:
     max_seq_len: int = 2_048
     rope_base: float = 10_000.0
     norm_eps: float = 1e-5
+    # --- Hazirlik alanlari (v0.4; varsayilanlar v0.1 davranisini korur) ---
+    n_kv_heads: int | None = None
+    attention_window_size: int | None = None
+    global_layer_interval: int | None = None
+    global_rope_base: float | None = None
 
     def __post_init__(self) -> None:
         if self.d_model <= 0 or self.n_layers <= 0 or self.n_heads <= 0 or self.ffn_dim <= 0:
@@ -50,20 +55,58 @@ class ModelConfig:
             raise ValueError("max_seq_len pozitif olmali")
         if self.rope_base <= 1.0 or self.norm_eps <= 0.0:
             raise ValueError("rope_base > 1 ve norm_eps > 0 olmali")
+        if self.n_kv_heads is not None and (
+            self.n_kv_heads <= 0 or self.n_heads % self.n_kv_heads != 0
+        ):
+            raise ValueError("n_kv_heads, n_heads'i bolebilmelidir")
+        if self.attention_window_size is not None and not (
+            1 <= self.attention_window_size <= self.max_seq_len
+        ):
+            raise ValueError("attention_window_size, max_seq_len icinde olmali")
+        if self.global_layer_interval is not None:
+            if self.attention_window_size is None:
+                raise ValueError("global_layer_interval pencere gerektirir")
+            if self.global_layer_interval < 2:
+                raise ValueError("global_layer_interval en az 2 olmali")
+        if self.global_rope_base is not None and self.global_rope_base <= 1.0:
+            raise ValueError("global_rope_base 1'den buyuk olmali")
 
     @property
     def head_dim(self) -> int:
         return self.d_model // self.n_heads
 
     @property
+    def effective_n_kv_heads(self) -> int:
+        return self.n_heads if self.n_kv_heads is None else self.n_kv_heads
+
+    def is_global_layer(self, layer_index: int) -> bool:
+        """Global (tam) dikkat katmani mi? Penceresiz kurulumda hepsi globaldir."""
+        if self.attention_window_size is None:
+            return True
+        if self.global_layer_interval is None:
+            return False
+        return (layer_index + 1) % self.global_layer_interval == 0
+
+    def layer_window_size(self, layer_index: int) -> int | None:
+        """Katmanin dikkat penceresi; global katmanda None (tam dikkat)."""
+        return None if self.is_global_layer(layer_index) else self.attention_window_size
+
+    def layer_rope_base(self, layer_index: int) -> float:
+        """Katmanin RoPE tabani; global katmanlarda global_rope_base (varsa) kullanilir."""
+        if self.is_global_layer(layer_index) and self.global_rope_base is not None:
+            return self.global_rope_base
+        return self.rope_base
+
+    @property
     def parameter_count(self) -> int:
         """Analitik parametre sayisi (paylasimli gomeyle).
 
-        Katman basina: dikkat 4*d^2 (QKV 3d^2 + cikis d^2, MHA) +
-        SwiGLU 3*d*ffn_dim + iki RMSNorm (2*d). Ayrica gom enerji
-        vocab*d ve son norm d.
+        Katman basina: dikkat QKV ((n_heads + 2*n_kv) * head_dim * d) + cikis (d^2)
+        + SwiGLU 3*d*ffn_dim + iki RMSNorm (2*d). Ayrica gomme enerji
+        vocab*d ve son norm d. n_kv_heads=None iken MHA davranisi korunur.
         """
-        per_layer = 4 * self.d_model**2 + 3 * self.d_model * self.ffn_dim + 2 * self.d_model
+        qkv = (self.n_heads + 2 * self.effective_n_kv_heads) * self.head_dim * self.d_model
+        per_layer = qkv + self.d_model**2 + 3 * self.d_model * self.ffn_dim + 2 * self.d_model
         return self.n_layers * per_layer + self.vocab_size * self.d_model + self.d_model
 
 
