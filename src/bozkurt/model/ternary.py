@@ -87,6 +87,7 @@ class QuantizedLinear(nn.Module):
         ratio: float = 0.3,
         penalty: float = 0.01,
         debias: bool = False,
+        ema: float = 0.0,
     ) -> None:
         super().__init__()
         self.in_features = in_features
@@ -95,16 +96,23 @@ class QuantizedLinear(nn.Module):
         self.ratio = ratio
         self.penalty = penalty
         self.debias = debias
+        self.ema = ema
         self.weight = nn.Parameter(torch.empty(out_features, in_features))
         nn.init.normal_(self.weight, mean=0.0, std=0.02)
+        if ema > 0.0:
+            # Nicemleme hedefi yavas hareket eden EMA'dan: esik salinimini sonumluyor.
+            self.register_buffer("ema_weight", self.weight.detach().clone())
 
     def quantized_weight(self) -> Tensor:
-        return quantize_weight(
-            self.weight.detach().float(), self.scheme, self.ratio, self.penalty
-        )
+        buffer = getattr(self, "ema_weight", None)
+        src = buffer if buffer is not None else self.weight.detach()
+        return quantize_weight(src.float(), self.scheme, self.ratio, self.penalty)
 
     def forward(self, x: Tensor) -> Tensor:
         w = self.weight
+        if self.training and self.ema > 0.0:
+            with torch.no_grad():
+                self.ema_weight.mul_(self.ema).add_(w.detach(), alpha=1.0 - self.ema)
         q = self.quantized_weight()
         w_ste = w + (q - w.detach()).to(w.dtype)
         y = F.linear(x, w_ste)
@@ -130,11 +138,12 @@ def make_linear(
     ratio: float = 0.3,
     penalty: float = 0.01,
     debias: bool = False,
+    ema: float = 0.0,
 ) -> nn.Module:
     """Config bayragina gore QuantizedLinear ya da standart (biassiz) Linear."""
     if ternary:
         return QuantizedLinear(
             in_features, out_features, scheme=scheme, ratio=ratio,
-            penalty=penalty, debias=debias,
+            penalty=penalty, debias=debias, ema=ema,
         )
     return nn.Linear(in_features, out_features, bias=False)

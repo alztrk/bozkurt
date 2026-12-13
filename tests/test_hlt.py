@@ -170,6 +170,10 @@ class TestQuantSchemes(unittest.TestCase):
             tiny_hlt(quant_ratio=1.5)
         with self.assertRaises(ValueError):
             tiny_hlt(quant_penalty=-0.1)
+        with self.assertRaises(ValueError):
+            tiny_hlt(quant_ema=1.0)
+        with self.assertRaises(ValueError):
+            tiny_hlt(quant_lr_scale=0.0)
 
 
 class TestLatentForward(unittest.TestCase):
@@ -188,6 +192,28 @@ class TestLatentForward(unittest.TestCase):
             proj = getattr(attn_g, name)
             self.assertIsNotNone(proj.weight.grad, msg=name)
             self.assertGreater(float(proj.weight.grad.abs().sum()), 0.0, msg=name)
+
+    def test_subln_param_count_and_forward(self) -> None:
+        cfg = tiny_hlt(subln=True, ternary_weights=True, quant_scheme="asym2")
+        with torch.device("meta"):
+            model = CausalTransformer(cfg)
+        self.assertEqual(cfg.parameter_count, sum(p.numel() for p in model.parameters()))
+        model = CausalTransformer(tiny_hlt(subln=True))
+        out = model(torch.randint(0, 64, (2, 10)))
+        self.assertEqual(out.shape, (2, 10, cfg.vocab_size))
+
+    def test_quant_ema_buffer(self) -> None:
+        from bozkurt.model.ternary import QuantizedLinear
+
+        layer = QuantizedLinear(4, 2, scheme="asym2", ema=0.9)
+        layer.train()
+        before = layer.ema_weight.clone()
+        with torch.no_grad():
+            layer.weight.mul_(2.0)
+        _ = layer(torch.randn(1, 4))
+        # EMA agirliga dogru yaklasti ama agirligin kendisinden farkli kaldi
+        self.assertFalse(torch.allclose(layer.ema_weight, before))
+        self.assertFalse(torch.allclose(layer.ema_weight, layer.weight.detach()))
 
     def test_cache_equivalence(self) -> None:
         torch.manual_seed(0)
