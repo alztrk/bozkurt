@@ -17,9 +17,9 @@ Bu dizindeki dosyalar `.gitignore` ile dışarıda tutulur; yalnızca bu README 
 - Ayrıntılı plan ve doğrulanmış aday listesi: `research/corpus-plan.md`
   (2026-12-13 HF API doğrulaması).
 - Etkin kaynaklar: `openai/gsm8k`, `EleutherAI/hendrycks_math`,
-  `berhaan/Turkish-gsm8k`, `NumanKaanKaratas/turkish-sentences` (hepsi MIT).
-  Kod ve tarih kategorilerinin kesin kaynakları karar bekliyor
-  (bkz. corpus-plan.md §3).
+  `berhaan/Turkish-gsm8k`, `NumanKaanKaratas/turkish-sentences` (MIT);
+  istisna onaylı: Wikipedia TR/EN (CC BY-SA), The Stack (izin-veren içerik,
+  kapılı), Fine-News TR (lisans etiketsiz). Ayrıntılar: `research/corpus-plan.md`.
 - İndirme: `scripts/download_corpus.py` (`requirements-corpus.txt` kurulumu gerekir).
 
 Dil etiketi: filtre adımı her kabul edilen kayda `tr`/`en` etiketi üretir

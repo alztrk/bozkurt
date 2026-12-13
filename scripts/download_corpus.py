@@ -25,7 +25,11 @@ class ShardWriter:
         self.records: list[str] = []
         self.bytes_written = 0
         self.shard_index = 0
-        self.total_records = 0
+        self._flushed_records = 0
+
+    @property
+    def total_records(self) -> int:
+        return self._flushed_records + len(self.records)
 
     def add(self, record: str) -> None:
         self.records.append(record)
@@ -38,22 +42,29 @@ class ShardWriter:
             return
         path = self.directory / f"shard_{self.shard_index:05d}.txt"
         path.write_text("\n\n".join(self.records) + "\n", encoding="utf-8")
-        self.total_records += len(self.records)
+        self._flushed_records += len(self.records)
         self.shard_index += 1
         self.records = []
         self.bytes_written = 0
 
 
-def _load(name: str, config: str | None = None, split: str = "train"):
+def _load(name: str, config: str | None = None, split: str = "train", streaming: bool = False):
     try:
         from datasets import load_dataset
     except ImportError as error:
         raise SystemExit(
             "datasets kutuphanesi eksik: pip install -r requirements-corpus.txt"
         ) from error
+    kwargs = {"split": split, "streaming": streaming}
     if config:
-        return load_dataset(name, config, split=split, streaming=False)
-    return load_dataset(name, split=split, streaming=False)
+        return load_dataset(name, config, **kwargs)
+    return load_dataset(name, **kwargs)
+
+
+def _remaining(writer: ShardWriter, limit: int | None) -> int | None:
+    if limit is None:
+        return None
+    return max(0, limit - writer.total_records)
 
 
 def _clean_gsm8k_answer(answer: str) -> str:
@@ -87,6 +98,13 @@ def download_hendrycks_math(writer: ShardWriter, limit: int | None) -> None:
             writer.add(f"Problem: {row['problem']}\nSolution: {row['solution']}")
             written += 1
     writer.flush()
+
+
+def download_en_math(writer: ShardWriter, limit: int | None) -> None:
+    download_gsm8k_en(writer, limit)
+    remaining = _remaining(writer, limit)
+    if remaining is None or remaining > 0:
+        download_hendrycks_math(writer, remaining)
 
 
 def download_gsm8k_tr(writer: ShardWriter, limit: int | None) -> None:
@@ -124,22 +142,155 @@ def download_turkish_sentences(writer: ShardWriter, limit: int | None) -> None:
     writer.flush()
 
 
+HISTORY_KEYWORDS = {
+    "tr": ["tarih", "savaş", "imparatorluk", "osmanlı", "cumhuriyetin kuruluş", "yüzyıl", "dönem", "krallık", "fetih", "antlaşma"],
+    "en": ["history", "war", "empire", "century", "kingdom", "battle", "treaty", "ancient", "dynasty"],
+}
+CULTURE_KEYWORDS = {
+    "tr": ["edebiyat", "roman", "şiir", "sanat", "müzik", "sinema", "tiyatro", "gelenek", "halk", "ressam", "yazar"],
+    "en": ["literature", "novel", "poetry", "art", "music", "film", "theatre", "theater", "tradition", "painter", "writer"],
+}
+
+
+def contains_keyword(text: str, keywords: list[str]) -> bool:
+    lowered = text.lower()
+    return any(keyword in lowered for keyword in keywords)
+
+
+def _text_field(row: dict) -> str:
+    for key in ("text", "content"):
+        if key in row and row[key]:
+            return str(row[key])
+    for value in row.values():
+        if isinstance(value, str) and value:
+            return value
+    return ""
+
+
+def download_openwebtext2(writer: ShardWriter, limit: int | None, keywords: list[str] | None = None) -> None:
+    dataset = _load("segyges/OpenWebText2", streaming=True)
+    written_start = writer.total_records
+    for row in dataset:
+        if limit is not None and writer.total_records - written_start >= limit:
+            break
+        text = _text_field(row)
+        if keywords is not None and not contains_keyword(text, keywords):
+            continue
+        if text.strip():
+            writer.add(text)
+    writer.flush()
+
+
+def download_wikipedia(writer: ShardWriter, lang: str, limit: int | None, keywords: list[str] | None = None) -> None:
+    dataset = _load("wikimedia/wikipedia", f"20231101.{lang}", streaming=True)
+    written_start = writer.total_records
+    for row in dataset:
+        if limit is not None and writer.total_records - written_start >= limit:
+            break
+        text = _text_field(row)
+        if keywords is not None and not (
+            contains_keyword(str(row.get("title", "")), keywords)
+            or contains_keyword(text[:2000], keywords)
+        ):
+            continue
+        if text.strip():
+            writer.add(text)
+    writer.flush()
+
+
+def download_fine_news_tr(writer: ShardWriter, limit: int | None, keywords: list[str] | None = None) -> None:
+    dataset = _load("ksolovev/fine-news", streaming=True)
+    written_start = writer.total_records
+    for row in dataset:
+        metadata = row.get("metadata") or {}
+        lang = str(metadata.get("language_short", "")).lower()
+        lang3 = str(metadata.get("language_iso639_3", "")).lower()
+        if lang != "tr" and lang3 != "tur":
+            continue
+        text = _text_field(row)
+        if keywords is not None and not contains_keyword(text, keywords):
+            continue
+        if text.strip():
+            writer.add(text)
+        if limit is not None and writer.total_records - written_start >= limit:
+            break
+    writer.flush()
+
+
+def download_the_stack(writer: ShardWriter, limit: int | None) -> None:
+    try:
+        dataset = _load("bigcode/the-stack", "python", streaming=True)
+    except Exception as error:
+        raise SystemExit(
+            "The Stack kapili erisim: HF sayfasinda sartlari kabul edip token/tokenizer "
+            f"ortamini hazirlayin (hata: {error})"
+        ) from error
+    written_start = writer.total_records
+    for row in dataset:
+        if limit is not None and writer.total_records - written_start >= limit:
+            break
+        lic = str(row.get("license", "")).upper()
+        if lic and not any(tag in lic for tag in ("MIT", "APACHE", "BSD")):
+            continue
+        text = _text_field(row)
+        if text.strip():
+            writer.add(text)
+    writer.flush()
+
+
+def download_tr_general(writer: ShardWriter, limit: int | None) -> None:
+    # Wikipedia-TR bel kemigi; cümle derlemi yalnizca kota bos kalirsa (yapay metin uyarili).
+    download_wikipedia(writer, "tr", limit)
+    remaining = _remaining(writer, limit)
+    if remaining is None or remaining > 0:
+        download_turkish_sentences(writer, remaining)
+
+
+def download_en_general(writer: ShardWriter, limit: int | None) -> None:
+    download_openwebtext2(writer, limit)
+    remaining = _remaining(writer, limit)
+    if remaining is None or remaining > 0:
+        download_wikipedia(writer, "en", remaining)
+
+
+def download_tr_history(writer: ShardWriter, limit: int | None) -> None:
+    download_wikipedia(writer, "tr", limit, keywords=HISTORY_KEYWORDS["tr"])
+    remaining = _remaining(writer, limit)
+    if remaining is None or remaining > 0:
+        download_fine_news_tr(writer, remaining, keywords=HISTORY_KEYWORDS["tr"])
+
+
+def download_en_history(writer: ShardWriter, limit: int | None) -> None:
+    download_openwebtext2(writer, limit, keywords=HISTORY_KEYWORDS["en"])
+
+
+def download_tr_culture(writer: ShardWriter, limit: int | None) -> None:
+    download_wikipedia(writer, "tr", limit, keywords=CULTURE_KEYWORDS["tr"])
+    remaining = _remaining(writer, limit)
+    if remaining is None or remaining > 0:
+        download_fine_news_tr(writer, remaining, keywords=CULTURE_KEYWORDS["tr"])
+
+
+def download_en_culture(writer: ShardWriter, limit: int | None) -> None:
+    download_openwebtext2(writer, limit, keywords=CULTURE_KEYWORDS["en"])
+
+
 # (dil, kategori) -> (islev, aciklama). Kapali girdiler bilerek hata verir.
 REGISTRY = {
-    ("en", "math"): (download_gsm8k_en, "openai/gsm8k (MIT)"),
+    ("en", "math"): (download_en_math, "openai/gsm8k + EleutherAI/hendrycks_math (MIT)"),
     ("tr", "math"): (download_gsm8k_tr, "berhaan/Turkish-gsm8k (MIT)"),
+    ("en", "code"): (download_the_stack, "bigcode/the-stack python (izin-veren icerik, kapili)"),
+    ("en", "general"): (download_en_general, "OpenWebText2 (MIT) + Wikipedia EN (CC BY-SA)"),
+    ("tr", "general"): (download_tr_general, "Wikipedia TR (CC BY-SA) + turkish-sentences (MIT, yapay metin uyarili)"),
+    ("en", "history"): (download_en_history, "OpenWebText2 anahtar-kelimeli (MIT)"),
+    ("tr", "history"): (download_tr_history, "Wikipedia TR + Fine-News TR anahtar-kelimeli"),
+    ("en", "culture"): (download_en_culture, "OpenWebText2 anahtar-kelimeli (MIT)"),
+    ("tr", "culture"): (download_tr_culture, "Wikipedia TR + Fine-News TR anahtar-kelimeli"),
 }
 
 PENDING = {
-    ("en", "code"): "bigcode/the-stack: lisans 'other' + kapili erisim; karar bekleniyor (bkz. corpus-plan.md)",
-    ("en", "general"): "segyges/OpenWebText2: MIT dogrulandi; streaming ornekleme adimi yazilacak",
-    ("en", "history"): "ayri MIT tarih derlemi yok; genel metinden anahtar-kelime etiketi plani",
-    ("en", "culture"): "genel havuzdan anahtar-kelime etiketi plani; hazir MIT kaynak yok",
-    ("tr", "culture"): "genel havuzdan anahtar-kelime etiketi plani; hazir MIT kaynak yok",
-    ("tr", "history"): "MIT'li Turkce tarih/genel metin bulunamadi; lisans esnetme karari bekleniyor",
-    ("tr", "code"): "MIT'li Turkce kod derlemi bulunamadi; bkz. corpus-plan.md bolum 3",
+    ("tr", "code"): "ayri TR kod kaynagi yok; kod en/code altinda toplanir, TR esitligi genelden tutturulur (bkz. corpus-plan.md)",
 }
-REGISTRY[("tr", "general")] = (download_turkish_sentences, "NumanKaanKaratas/turkish-sentences (MIT)")
 
 
 def main() -> int:

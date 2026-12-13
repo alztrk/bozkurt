@@ -66,7 +66,22 @@ Dışlananlar: `HuggingFaceTB/finemath` lisansı **ODC-BY** (MIT değil, elendi)
 `metehan777/cc-turkish-fulltext...` içerik değil yalnız URL indeksi (kullanılamaz);
 `Skylion007/openwebtext` **CC0** (MIT değil; istenirse istisna kararı gerekir).
 
-## 3. Bilinçli karar bekleyen üç nokta
+## 3. Kararlar (2026-12-13 verildi)
+
+1. **Wikipedia-TR (CC BY-SA) onaylandı** — TR genel/tarih/kültürün bel kemiği;
+   lisans makalede şeffafça belirtilecek, atıf şartı karşılanacak.
+2. **The Stack istisnası onaylandı** — izin-veren içerikli, kapılı erişim
+   HF üzerinden açılacak; kod kategorisi buradan örneklenir.
+3. **Fine-News TR dahil edildi** — lisans etiketsizliği makalede not edilecek;
+   tarih/kültür anahtar-kelimeli taramada ikincil kaynak.
+
+Kalan tek açık nokta: TR kod kategorisi ayrı kaynaktan doldurulmayacak;
+kod `en/code` altında toplanır, TR token eşitliği genel/tarih/kültür
+paylarıyla tutturulur.
+
+## 3b. Eski karar bekleyen noktalar (kayıt amaçlı)
+
+Üç eski açık nokta:
 
 1. **Kod kategorisi (EN):** The Stack içerik olarak izin veren lisanslı
    (MIT/Apache/BSD) kodlardan filtreli ama HF etiketi `other` ve kapılı
