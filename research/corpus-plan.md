@@ -49,7 +49,7 @@ adımında); kaynak kategorili ise etiket kaynaktan gelir.
 | matematik | `openai/gsm8k` (train 7.473) | **MIT** ✓ | ~4 MB | Soru+çözüm metni olarak yazılır |
 | matematik | `EleutherAI/hendrycks_math` (train ~7.500) | **MIT** ✓ | ~10 MB | Alan bazlı config'ler |
 | genel | `segyges/OpenWebText2` | **MIT** ✓ | 35 GB tar | Tümü indirilmez; ilk N kayıt akışla alınır |
-| kod | `bigcode/the-stack` | ⚠ `other` (izin veren lisanslarla filtreli içerik, kapılı erişim) | 6 TB | Katı "MIT etiketli" kuralına uymuyor — bkz. §3 |
+| kod | `bigcode/the-stack` | ⚠ `other` (izin veren lisanslarla filtreli içerik, kapılı erişim) | 6 TB | Tamamı **indirilmez**; streaming + karıştırma ile örneklem (faz-1 kodu ~0,6 GB metin) |
 | tarih | — | — | — | Ayrı MIT tarih derlemi bulunamadı; genel web metninden anahtar-kelime etiketlemesiyle ayrıştırma planı |
 
 ### Türkçe
