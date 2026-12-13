@@ -53,6 +53,24 @@ eğitim + sonda uzatma (zaten planımızdaki v0.5 kademeleri) ortalamada
 100K bandına yaklaşmanın tek "ucuz" yoludur — ama bu, hedefi tanım
 değiştirerek tutturmaktır, dürüstçe raporlanmalıdır.
 
+## 1b. İlk FP8 Ölçümü (2026-12-13, Colab L4)
+
+TorchAO rowwise FP8 (yalnız `nn.Linear`lar; gömme/LM-head bf16), seq1024/b12:
+
+| Ayar | Token/sn | Final kayıp (30 adım, sabit batch) |
+| --- | ---: | ---: |
+| bf16, compile yok | 44.502 | 4,44 |
+| bf16, compile | 72.610 | 4,28 |
+| fp8, compile yok | 20.555 | 4,24 |
+| fp8, compile | 79.214 | **NaN** |
+
+Tanı koşusu: FP8 eager kayıpları adım adım sağlıklı azalıyor (9,80 → 8,68);
+FP8+compile 2. adımda NaN'e düşüyor. Muhtemel neden: dinamik ölçek
+tamponlarının derlenmiş graf altında yerinde güncellenmesi. Sonraki
+deneme eksenleri: Float8LinearConfig varyantları (önceden hesaplanmış
+çıktı vb.), derleme sırası, ya da manuel `scaled_mm` autocast yolu.
+FP8 bu hâliyle kullanılabilir değildir; bf16+compile (72,6K) mevcut en iyi hâldir.
+
 ## 2. Sıralı deney planı
 
 1. **Fused CE (Liger) denemesi, Colab L4:** `liger-kernel` kur, chunked
