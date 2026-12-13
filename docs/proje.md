@@ -1,0 +1,130 @@
+# Bozkurt Projesi
+
+**Alican Öztürk** (öğrenci)
+
+Bu döküman projenin tek kaynağıdır: proje nedir, ilk denemede neler oldu, neden
+baştan başlıyoruz ve yeni kurulum nasıl ilerleyecek, hepsi burada yazılı.
+
+Bozkurt, yaklaşık 50 milyon parametreli küçük bir dil modelidir. Amacı, Türkçe
+ağırlıklı ve tutarlı metin üretebilen bir modeli tek bir GPU ile sıfırdan eğitmektir.
+Modelin kendisi PyTorch ile yazılır; veri tarafında ise tokenizer ve korpus filtresi
+gibi araçlar Rust ile geliştirilir.
+
+## İlk koşuda ne oldu?
+
+İlk koşuda her şeyi baştan yazmıştık: C ile bir filtre ve tokenizer, PyTorch ile
+13 katmanlı bir transformer (gizli genişlik 512, 8 dikkat başlığı, SwiGLU, RoPE).
+Modeli 157 bin adım eğittik; yaklaşık 1,29 milyar token işlendi. Derlemin tamamı
+1,37 milyar token olduğu için bu, fiilen bir tam dönüşten biraz eksikti.
+
+Sonuçlar karışık çıktı. Doğrulama kaybı 3,27'ye, şaşkınlık yaklaşık 26'ya indi ve
+bu değerler düzenli biçimde iyileşti. Ama metin üretimi düzelmedi. "Türkiye'nin
+başkenti" diye sorduğumuzda model hâlâ Bolu, Tokat, Göztepe gibi alakasız şeyler
+söylüyordu. Yani kayıp düşüyordu ama model konuşmayı öğrenmiyordu. Üstelik 100 bin
+adımdan sonra kayıp neredeyse plato yaptı; son 56 bin adımda yalnızca 0,07 kadar
+azaldı.
+
+Bu yüzden ilk koşunun kodu, verisi ve checkpoint'leri silindi. Elimizde kalanlar
+bu döküman, metrik günlükleri ve öğrendiklerimiz.
+
+## Neler öğrendik?
+
+**Veri kalitesi, mimariden önemli çıktı.** Filtre aracımız yalnızca yapısal denetim
+yapıyordu: uzunluk, kelime sayısı, harf oranı, kopya kaydı gibi. Anlamsal kaliteye
+bakmıyordu. Sonuçta spekülatif kozmoloji yazıları ve eski forum kayıtları derleme
+içine girdi. Ayrıca derlemin hangi kısmının Türkçe, hangi kısmının İngilizce olduğu
+bile belli değildi; shard'lar etiketli değildi. Üretim kalitesindeki başarısızlığın
+en olası nedeni bu. Kanıtlanmış bir neden değil, ama yeni koşuda ilk düzeltilecek
+şeyin veri olduğu açık.
+
+**Doğrulama kümesi sessizce kirlenebiliyor.** Shard düzeyinde böldüğümüz için aynı
+belgenin kopyaları hem eğitimde hem doğrulamada yer aldı. Sonradan parçacık
+(shingle) karşılaştırmasıyla 6 yakın kopya bulup temizledik. Ders basit: bölünme
+ne kadar kâğıt üstünde düzgün olursa olsun, denetim şart.
+
+**Benchmark ölçümü sandığımızdan zor.** GPU'yu masaüstüyle paylaşırken bir ölçümde
+verim saniyede 56 bin belirteçten 20 bin belirtece düştü; fark tamamen arka plan
+yükünden kaynaklanıyordu. Ayrıca herkesin kullandığı "101 TFLOP" değeri seyrek
+çalışma içindir; yoğun eğitimin tavanı yaklaşık 51 TFLOP'tur. Yanlış paydayı
+kullanmak verimliliği iki katına şişirir. Artık ölçümler boşta GPU'da ve tekrarlı
+alınacak.
+
+**Uzun bağlamda model çöküyor, YaRN toparlıyor.** Model 1024 belirteçle eğitildiği
+için 4096'ya çıktığımızda şaşkınlık 140'a fırladı. YaRN düzenlemesi bunu yaklaşık
+32'ye indirdi. Ama bu sadece ekstrapolasyonu kurtarıyor; modelin uzun bağlamda
+eğitildiğini kanıtlamaz. Onu ayrıca yapmak gerekir.
+
+**Ortam, koddan daha kırılgan çıktı.** FlashAttention ortamımız proje dışında,
+silinebilir bir klasördeydi ve bir gün klasör silinince ortam yok oldu. Kod
+taşınabilirdi, ortam taşınamazdı. Bu yüzden artık her şey proje kökünde: `.venv`,
+bağımlılık dosyası ve kurulum notları.
+
+Bir de işe yaramayan bir deneme yaptık: Q/K normu eklemek. Kayıp kötüleşti, hız
+%9 düştü. Kısa pilotla genelleme yapılmaz ama somut kazanç da görülmediği için
+kaldırdık.
+
+## Yeni kurulum
+
+### Dil kararı
+
+İki dil kullanacağız ve bu bilinçli bir tercih:
+
+- **Python** — model, eğitim ve değerlendirme. PyTorch ekosistemi ve Colab uyumu
+  burada belirleyici.
+- **Rust** — tokenizer ve korpus filtresi. Bu araçlar gigabaytlarca veriyi akış
+  hâlinde işler; UTF-8 doğruluğu ve çok iş parçacıklı çalışma Rust'ta derleyici
+  güvencesiyle geliyor. İlk koşudaki C sürümünde elle yazdığımız Unicode
+  aralıkları ve kilitli kopya tablosu gibi zorluklar tekrarlanmayacak.
+
+İki taraf yalnızca dosya biçimi (BTID belirteç dosyaları) ve komut satırı üzerinden
+haberleşir; biri değişirse diğeri etkilenmez.
+
+### Dizin düzeni
+
+| Klasör | Ne var |
+| --- | --- |
+| `src/bozkurt/` | Python paketi: model, eğitim, değerlendirme |
+| `src/bozkurt/dataset/` | Veri yükleme kodu (ileri adımda dolacak) |
+| `native/` | Rust araçları: `tokenizer`, `filter` |
+| `tests/` | Python birim testleri |
+| `scripts/` | Yardımcı betikler (örn. ortam kontrolü) |
+| `data/`, `checkpoints/` | Veri ve eğitim çıktıları (henüz yok, veri hattı adımında kurulacak) |
+| `research/` | Araştırma notları ve ilk koşunun metrik arşivi |
+| `archive/` | Yok — ilk koşu silindi |
+
+### Sıra
+
+1. Proje iskeleti ve ortam — **yapıldı** (venv, paket iskeleti, Rust iskeleti, testler yeşil)
+2. Veri hattı: derlem toplama, dil etiketleme, filtreleme
+3. Tokenizer
+4. Transformer mimarisi, en küçük çalışan hâlden başlayarak
+5. Eğitim hattı ve kısa bir pilot koşu
+6. Değerlendirme ve üretim örnekleri
+7. Uzun koşu ve uzun bağlam aşaması
+
+Her adımda bir öncekinin testleri yeşil olmadan sonrakine geçilmeyecek.
+
+## Sayılar (özet)
+
+Modelin ayarları: 13 katman, gizli genişlik 512, 8 dikkat başlığı, SwiGLU ileri
+besleme (1408), RoPE, RMSNorm ve paylaşımlı gömme; toplam 50.148.864 parametre.
+
+Uzun bağlam ekstrapolasyonunda (100 bin adımlık checkpoint, eğitilmiş uzun bağlam
+değildir):
+
+| Bağlam | RoPE | Kayıp | Şaşkınlık |
+| --- | --- | --- | --- |
+| 1024, ölçeksiz | — | 3,294 | 26,95 |
+| 4096, ölçeksiz | — | 4,941 | 139,86 |
+| 4096, YaRN | — | 3,478 | 32,40 |
+| 8192, YaRN | — | 3,502 | 33,18 |
+
+## Hâlâ eksik olanlar
+
+- Ham derlemin kaynağı ve lisansı belgelenmedi; yayın öncesi mutlaka yazılmalı.
+- Kurum bilgisi boş.
+- Makale için şekiller (mimari şeması, veri hattı, kayıp eğrisi) henüz üretilmedi.
+- Üretim kalitesini ölçecek insan değerlendirmesi ya da Türkçe alt-görev seti yok.
+
+Bu döküman ilk koşunun kaydıdır. İlerledikçe yeni bulgular buraya, aynı sade dille
+eklenecek.

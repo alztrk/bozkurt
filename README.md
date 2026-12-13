@@ -4,9 +4,9 @@
 
 Bu proje, yaklaşık 50 milyon parametreli decoder-only bir dil modelinin tek GPU ile
 sıfırdan geliştirilmesi çalışmalarıdır. İlk koşu (10K → 100K → 157K adım) tamamlandı ve
-sonuçları `docs/research-paper.md` makale taslağında belgelenmiştir. İlk koşunun kodu,
+sonuçları `docs/proje.md` dökümanında belgelenmiştir. İlk koşunun kodu,
 verisi ve checkpoint'leri 2026-12-13'te tamamen silindi (12,9 GB); geriye yalnızca
-makale, deney günlüğü ve metrik arşivi kayıtları kaldı.
+döküman ve metrik arşivi kayıtları kaldı.
 
 Artık her şey — transformer mimarisi de dâhil — adım adım sıfırdan yeniden yazılacak.
 Bu kök dizin bu nedenle bilerek boştur: yeni kod, yeni yapılandırma ve yeni veri hattı
@@ -16,8 +16,7 @@ sıralı adımlarla burada kurulacaktır.
 
 | Yol | İçerik |
 | --- | --- |
-| `docs/research-paper.md` | İlk koşunun deneyimlerini anlatan makale taslağı (yayın öncesi eksikler Ek B'de) |
-| `docs/research-log.md` | Kronolojik benchmark ve deney kayıtları |
+| `docs/proje.md` | Tek döküman: proje özeti, ilk koşudan dersler, yeni kurulum planı ve özet sayılar |
 | `research/` | Araştırma notları (matris temsili seçenekleri), temiz-validation manifesti, silinen checkpoint'lerin metrik arşivi |
 
 ## İlk Koşu Kayıtları
@@ -32,7 +31,7 @@ Kod, veri ve checkpoint'ler silindi. Makale ve deney günlüğündeki ölçümle
 - YaRN, 4K ekstrapolasyon şaşkınlığını ~140'tan ~32'ye indirdi (eğitilmiş uzun bağlam değildir).
 - Ölçüm disiplini: boşta GPU, tekrarlı benchmark, doğru MFU paydası, kirlenme denetimi.
 
-Ayrıntılar makale taslağındadır.
+Ayrıntılar `docs/proje.md` içindedir.
 
 ## Ortam
 
@@ -47,7 +46,7 @@ torch kurar; CUDA için dosyanın başındaki `--index-url .../cu128` komutu ger
 
 ## Yeni Dizin Düzeni (iki dilli)
 
-Dil kararı: `docs/adr-0001-languages.md` — eğitim Python/PyTorch, veri araçları Rust.
+Dil kararı: `docs/proje.md` içindeki "Dil kararı" bölümü — eğitim Python/PyTorch, veri araçları Rust.
 
 | Yol | Dil | İçerik |
 | --- | --- | --- |
