@@ -101,10 +101,19 @@ def main() -> int:
                     counts[row["category"]] += 1
         print("havuz zaten ayrilmis; mevcut satirlar korunuyor:", counts)
     else:
-        lang_map: dict[tuple[str, int], tuple[str, float]] = {}
-        with open(source_manifest, encoding="utf-8") as handle:
-            for row in csv.DictReader(handle):
-                lang_map[(row["shard"], int(row["record"]))] = (row["lang"], float(row["confidence"]))
+        # Kaynak havuzlar: genel (OWT2) + varsa general-wiki (Wikipedia EN).
+        # Dizin basina ayri lang_map: shard adlari iki havuzda cakisabilir.
+        source_dirs = [source_dir]
+        wiki_dir = FILTERED_EN / "general-wiki"
+        if (wiki_dir / "language_manifest.csv").exists():
+            source_dirs.append(wiki_dir)
+        lang_maps: dict[Path, dict[tuple[str, int], tuple[str, float]]] = {}
+        for src in source_dirs:
+            lang_map: dict[tuple[str, int], tuple[str, float]] = {}
+            with open(src / "language_manifest.csv", encoding="utf-8") as handle:
+                for row in csv.DictReader(handle):
+                    lang_map[(row["shard"], int(row["record"]))] = (row["lang"], float(row["confidence"]))
+            lang_maps[src] = lang_map
 
         staging = FILTERED_EN.parent / "en-unified-tmp"
         if staging.exists():
@@ -113,16 +122,18 @@ def main() -> int:
             category: Writer(staging, category)
             for category in ("general", "culture", "history")
         }
-        for shard_path in sorted(source_dir.glob("*.txt")):
-            text = shard_path.read_text(encoding="utf-8")
-            for record_number, record in enumerate(split_records(text), start=1):
-                lang, confidence = lang_map.get((shard_path.name, record_number), ("und", 0.0))
-                category = classify(record)
-                shard_name, out_record = writers[category].add(record, lang, confidence, category)
-                manifest_rows.append(
-                    (f"{category}/{shard_name}", out_record, lang, confidence, category)
-                )
-                counts[category] += 1
+        for src in source_dirs:
+            lang_map = lang_maps[src]
+            for shard_path in sorted(src.glob("*.txt")):
+                text = shard_path.read_text(encoding="utf-8")
+                for record_number, record in enumerate(split_records(text), start=1):
+                    lang, confidence = lang_map.get((shard_path.name, record_number), ("und", 0.0))
+                    category = classify(record)
+                    shard_name, out_record = writers[category].add(record, lang, confidence, category)
+                    manifest_rows.append(
+                        (f"{category}/{shard_name}", out_record, lang, confidence, category)
+                    )
+                    counts[category] += 1
         for writer in writers.values():
             writer.flush()
 
