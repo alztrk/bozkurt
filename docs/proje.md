@@ -132,6 +132,20 @@ mimarinin kendisi dilden bağımsızdır:
   avantajdır; ancak Türkçe'nin eklemeli yapısı daha fazla alt-kelime birimi
   isteyebilir. Bu, tahminle değil tokenizer adımındaki ölçümle kararlaştırılacak.
 
+### Bellek hedefi: ~%90 azaltma
+
+Bağlam uzadıkça KV cache belleği doğrusal büyüyor; 128k bağlamda 1B modelde
+~19 GiB'a ulaşıyor. Bu kabul edilemez: bağlam belleğini yaklaşık %90 azaltmak
+projenin açık hedeflerinden biri. Azaltma tek hileyle değil, çarpımsal
+bileşimle geliyor: GQA (KV başlığını azaltma) tek başına 1B'de 16× verebiliyor;
+üstüne FP8/INT4 KV nicemleme gelirse %93–96 bandına çıkılıyor. MLA gibi gizil
+sıkıştırma da aday ama en karmaşık yol.
+
+Sıralama bilinçli: önce transformer tasarlanacak (v0.1), context ve KV cache
+bu sırada öğrenilecek, örnek kodlar incelenecek; bellek verimli yapı bu
+bilgilerle tasarımın içine yazılacak, sonradan yamanmayacak. Ayrıntılar ve
+boyut bazında hesaplar: `research/kv-cache-context-memory.md`.
+
 ### Dizin düzeni
 
 | Klasör | Ne var |
