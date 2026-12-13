@@ -85,8 +85,21 @@ lisans gri alanındadır (sayfa içerik lisansları tek tek MIT değildir).
 20B token pipeline'ı: ham metin ~75 GB + filtrelenmiş ~75 GB (aynı içerik,
 ayrı kopya) + tokenize 40 GB ≈ 190 GB çalışma alanı; yerel D: üzerinde
 178 GB boş var — akışlı işleme (kaynak shard işlendikçe silme) şarttır.
-Colab VM'leri bu ölçek için kalıcı çalışma alanı değildir; büyük indirme ve
-işleme yerel/WSL tarafında yapılmalı, Colab yalnızca eğitime ayrılmalıdır.
+Büyük indirme Colab VM'inden de yapılabilir (HF CDN'e yakınlık nedeniyle
+genelde yerel bağlantıdan hızlıdır); ancak VM diski geçicidir, kalıcı çıktı
+Drive'a yazılmalıdır. İki yol da akışlı silmeyi gerektirir; sıkıştırılmış
+tokenize saklama (yukarıda) transferi ~11 GB'a indirir.
+
+**Sıkıştırma ölçümü (2026-12-13):** GSM8K'nın tamamı (14.973 kayıt, 2,70M
+token, bizim tokenizer'la kodlanmış) üzerinde zlib seviye 6, ham uint16
+akışını **3,70×** sıkıştırdı (5,40 MB → 1,46 MB); ham metnin kendisi 3,11×
+sıkışıyor. Yani 20B tokenize akış ~40 GB yerine ~11 GB tutulup taşınabilir.
+Bu, salt arşiv/transfer kazancı değildir: blok bazlı sıkıştırmalı BTID v3
+(örn. 1M token'lık bloklar + zstd), okuyucuda blok önbelleğiyle
+mmap'siz rastgele erişimi de mümkün kılar; ancak eğitim okuyucusu bunu
+şimdilik uygulamıyor (BTID v2 ham uint16). Ölçüm küçük sözlükle yapıldı;
+gerçek 16K sözlükte oran değişebilir, zstd zlib'den tipik olarak biraz
+daha iyidir.
 
 ## 5. Öneri
 
