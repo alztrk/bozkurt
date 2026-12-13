@@ -201,6 +201,8 @@ class CausalTransformer(nn.Module):
         temperature: float = 0.0,
         top_k: int | None = None,
         eos_token_id: int = 257,
+        repetition_penalty: float = 1.0,
+        pad_token_id: int | None = 258,
     ) -> Tensor:
         if max_new_tokens < 0:
             raise ValueError("max_new_tokens negatif olamaz")
@@ -208,10 +210,49 @@ class CausalTransformer(nn.Module):
             raise ValueError("sicaklik negatif olamaz")
         if top_k is not None and not 1 <= top_k <= self.config.vocab_size:
             raise ValueError("top_k, sozluk boyutu icinde olmali")
+        if repetition_penalty <= 0:
+            raise ValueError("repetition_penalty pozitif olmali")
         if input_ids.ndim != 2 or input_ids.shape[1] == 0:
             raise ValueError("input_ids bos olmayan [batch, sequence] olmali")
         if input_ids.shape[1] > self.config.max_seq_len:
             raise ValueError("istem azami uzunlugu asiyor")
+
+        # Sol-padding: baslangictaki pad tokenlari soyulur, satirlar tek tek
+        # uretilir ve ciktilar saga pad_token_id ile hizalanir.
+        if pad_token_id is not None and input_ids.shape[0] > 1:
+            trimmed_rows = []
+            stripped_any = False
+            for row in input_ids:
+                start = 0
+                while start < row.shape[0] and int(row[start]) == pad_token_id:
+                    start += 1
+                if start == row.shape[0]:
+                    raise ValueError("satir yalnizca pad token iceriyor")
+                stripped_any = stripped_any or start > 0
+                trimmed_rows.append(row[start:])
+            if stripped_any:
+                outputs = [
+                    self.generate(
+                        row.unsqueeze(0),
+                        max_new_tokens,
+                        temperature=temperature,
+                        top_k=top_k,
+                        eos_token_id=eos_token_id,
+                        repetition_penalty=repetition_penalty,
+                        pad_token_id=None,
+                    )
+                    for row in trimmed_rows
+                ]
+                width = max(out.shape[1] for out in outputs)
+                assembled = torch.full(
+                    (len(outputs), width),
+                    pad_token_id,
+                    dtype=input_ids.dtype,
+                    device=input_ids.device,
+                )
+                for index, out in enumerate(outputs):
+                    assembled[index, : out.shape[1]] = out[0]
+                return assembled
 
         was_training = self.training
         self.eval()
@@ -241,6 +282,10 @@ class CausalTransformer(nn.Module):
             )
             next_logits = logits[:, -1, :].float()
             for step in range(remaining):
+                if repetition_penalty != 1.0:
+                    next_logits = self._apply_repetition_penalty(
+                        next_logits, generated, repetition_penalty
+                    )
                 next_token = self._sample_next(next_logits, temperature, top_k)
                 generated = torch.cat((generated, next_token), dim=1)
                 if bool((next_token == eos_token_id).all()):
@@ -256,6 +301,20 @@ class CausalTransformer(nn.Module):
             return generated
         finally:
             self.train(was_training)
+
+    @staticmethod
+    def _apply_repetition_penalty(
+        logits: Tensor, prefix: Tensor, penalty: float
+    ) -> Tensor:
+        """Daha once gorunen tokenlarin logitlerini cezalandirir (HF formulu)."""
+        adjusted = logits.clone()
+        for row_index in range(prefix.shape[0]):
+            seen = torch.unique(prefix[row_index])
+            scores = adjusted[row_index, seen]
+            adjusted[row_index, seen] = torch.where(
+                scores < 0, scores * penalty, scores / penalty
+            )
+        return adjusted
 
     @staticmethod
     def _sample_next(
