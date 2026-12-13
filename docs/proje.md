@@ -1,6 +1,6 @@
 # Bozkurt Projesi
 
-**Alican Öztürk** (öğrenci)
+**Alican Öztürk**
 
 Bu döküman projenin tek kaynağıdır: proje nedir, ilk denemede neler oldu, neden
 baştan başlıyoruz ve yeni kurulum nasıl ilerleyecek, hepsi burada yazılı.
@@ -106,8 +106,23 @@ Her adımda bir öncekinin testleri yeşil olmadan sonrakine geçilmeyecek.
 
 ## Sayılar (özet)
 
-Modelin ayarları: 13 katman, gizli genişlik 512, 8 dikkat başlığı, SwiGLU ileri
-besleme (1408), RoPE, RMSNorm ve paylaşımlı gömme; toplam 50.148.864 parametre.
+Model tek boyutta değil; altı boyutlu bir aile olarak tanımlı. Hepsinde sözlük
+(16.384), başlık boyutu (64) ve FFN oranı (2,75 × gizli genişlik) aynı; boyutlar
+yalnızca gizli genişlik ve katman sayısıyla büyüyor. Yapılandırmalar
+`src/bozkurt/config.py` içinde, parametre sayıları analitik hesaplanıp testlerle
+sabitlenmiştir:
+
+| Boyut | Gizli genişlik | Katman | Başlık | FFN | Parametre |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 50M | 512 | 13 | 8 | 1408 | 50.148.864 |
+| 150M | 768 | 19 | 12 | 2112 | 149.894.400 |
+| 300M | 1024 | 22 | 16 | 2816 | 299.414.528 |
+| 500M | 1280 | 24 | 20 | 3520 | 502.723.840 |
+| 750M | 1536 | 25 | 24 | 4224 | 747.778.560 |
+| 1B | 2048 | 19 | 32 | 5632 | 1.009.858.560 |
+
+Küçük boyutlarla yerelde, büyük boyutlarla bulut GPU'sunda çalışılacak; 1B'nin
+yerel 12 GB kartta eğitimi gerçekçi değildir, yapılandırma şimdilik tanımlı.
 
 Uzun bağlam ekstrapolasyonunda (100 bin adımlık checkpoint, eğitilmiş uzun bağlam
 değildir):
