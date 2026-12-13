@@ -116,6 +116,26 @@ Colab/yerel düzende uygulanabilir değildir, sonraki aşamaya not edilir.
 - **Optimizer:** AdamW ile başlanacak; bellek duvarına dayanıldığında
   8-bit Adam ve Muon aynı düzende karşılaştırılacak (durum belleği + kayıp).
 
+## 3b. Ölçümler (2026-12-13)
+
+Yerel RTX 3060 (Windows, SDPA math yolu): seq2048/batch8 26,6K token/sn,
+tepe 8,5 GiB. Windows'ta `torch.compile` Triton eksikliğinden çalışmıyor
+(v1'deki durumla aynı); bu ortamda compile kazancı ölçülemez.
+
+Colab L4 (Linux, SDPA flash/mem-efficient çekirdekleri):
+
+| Ayar | Token/sn | Tepe GiB |
+| --- | ---: | ---: |
+| seq2048 b8, derlemesiz | 39.053 | 8,7 |
+| seq2048 b8, compile | 64.148 | 6,7 |
+| seq1024 b8, derlemesiz | 47.115 | 4,8 |
+| seq1024 b16, compile | 68.026 | 6,7 |
+
+Compile tek başına +%64 hız ve daha az bellek verdi. T4 (Turing) bf16
+desteklemediği için aynı ayarlarda OOM verdi — ücretsiz katman eğitim
+ölçeği için yetersizdir; L4/A100 sınıfı gerekir. Tokenizer encode
+paralelleştirmesi (16 işçi) 79,8 sn → 7,6 sn (10,5×) iyileşme sağladı.
+
 ## 4. Kaynaklar
 
 1. Dao ve ark., *FlashAttention: Fast and Memory-Efficient Exact Attention

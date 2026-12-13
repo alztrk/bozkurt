@@ -786,6 +786,7 @@ pub fn encode_doc_dir(
     vocab_path: &Path,
     input: &Path,
     output: &Path,
+    workers: usize,
 ) -> Result<usize, String> {
     let vocab = read_vocab(vocab_path)?;
     let fingerprint = vocab_fingerprint(vocab_path)?;
@@ -800,21 +801,50 @@ pub fn encode_doc_dir(
     }
     fs::create_dir_all(output).map_err(|e| e.to_string())?;
     let shards = collect_txt_files(input)?;
-    let mut written = 0usize;
-    for shard in &shards {
-        let text = fs::read_to_string(shard).map_err(|e| e.to_string())?;
-        let mut tokens = Vec::new();
-        for record in split_records(&text) {
-            tokens.extend(vocab.encode_document(&record));
+    let workers = workers.max(1);
+    let next_shard = std::sync::atomic::AtomicUsize::new(0);
+    let vocab_ref = &vocab;
+    let shards_ref = &shards;
+    let input_ref = input;
+    let output_ref = output;
+    let written = std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for _ in 0..workers {
+            let next_ref = &next_shard;
+            handles.push(scope.spawn(move || -> Result<usize, String> {
+                let mut count = 0usize;
+                loop {
+                    let index = next_ref.fetch_add(1, Ordering::SeqCst);
+                    if index >= shards_ref.len() {
+                        break;
+                    }
+                    let shard = shards_ref[index].as_path();
+                    let text = fs::read_to_string(shard).map_err(|e| e.to_string())?;
+                    let mut tokens = Vec::new();
+                    for record in split_records(&text) {
+                        tokens.extend(vocab_ref.encode_document(&record));
+                    }
+                    let relative = shard.strip_prefix(input_ref).unwrap_or(shard);
+                    let out_path = output_ref.join(relative).with_extension("btok");
+                    if let Some(parent) = out_path.parent() {
+                        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                    }
+                    write_btok(&out_path, &tokens, vocab_ref.total_size(), fingerprint)?;
+                    count += 1;
+                }
+                Ok(count)
+            }));
         }
-        let relative = shard.strip_prefix(input).unwrap_or(shard.as_path());
-        let out_path = output.join(relative).with_extension("btok");
-        if let Some(parent) = out_path.parent() {
-            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        let mut total = 0usize;
+        for handle in handles {
+            match handle.join() {
+                Ok(Ok(count)) => total += count,
+                Ok(Err(message)) => return Err(message),
+                Err(_) => return Err("is parcacigi panikledi".to_string()),
+            }
         }
-        write_btok(&out_path, &tokens, vocab.total_size(), fingerprint)?;
-        written += 1;
-    }
+        Ok::<usize, String>(total)
+    })?;
     Ok(written)
 }
 
@@ -1030,7 +1060,7 @@ mod tests {
         assert_eq!(doc.first(), Some(&BOS_ID));
         assert_eq!(doc.last(), Some(&EOS_ID));
 
-        let written = encode_doc_dir(&vocab_path, &filtered, &tokenized).unwrap();
+        let written = encode_doc_dir(&vocab_path, &filtered, &tokenized, 2).unwrap();
         assert_eq!(written, 1);
         let (vocab_size, fingerprint, tokens) = read_btok(&tokenized.join("shard_00000.btok")).unwrap();
         assert_eq!(vocab_size, 512);

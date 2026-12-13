@@ -9,7 +9,7 @@ use bozkurt_tools::{
 fn usage() -> ! {
     eprintln!("kullanim:");
     eprintln!("  tokenizer train <filtered_dir> <vocab_out> [vocab_size] [sample_kib] [manifest_csv]");
-    eprintln!("  tokenizer encode-doc-dir <vocab> <input_dir> <output_dir>");
+    eprintln!("  tokenizer encode-doc-dir <vocab> <input_dir> <output_dir> [workers]");
     eprintln!("  tokenizer decode <vocab> <btok> <out_txt>");
     std::process::exit(2);
 }
@@ -51,13 +51,24 @@ fn main() -> ExitCode {
                 Ok(())
             }
             "encode-doc-dir" => {
-                if args.len() != 4 {
+                if args.len() < 4 || args.len() > 5 {
                     usage();
                 }
+                let workers: usize = match args.get(4) {
+                    Some(value) => value
+                        .parse()
+                        .ok()
+                        .filter(|w| (1..=64).contains(w))
+                        .ok_or_else(|| "worker sayisi 1-64 olmali".to_string())?,
+                    None => std::thread::available_parallelism()
+                        .map(|n| n.get().min(16))
+                        .unwrap_or(1),
+                };
                 let written = encode_doc_dir(
                     Path::new(&args[1]),
                     Path::new(&args[2]),
                     Path::new(&args[3]),
+                    workers,
                 )?;
                 println!("yazilan shard: {written}");
                 Ok(())
