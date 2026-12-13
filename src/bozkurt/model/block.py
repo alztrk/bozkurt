@@ -1,5 +1,6 @@
 """Transformer blogu: on-norm dikkat + on-norm FFN, artik baglantili."""
 
+import torch
 from torch import Tensor, nn
 
 from bozkurt.config import ModelConfig
@@ -21,24 +22,56 @@ class TransformerBlock(nn.Module):
         self.feed_forward_post_norm = (
             RMSNorm(config.d_model, config.norm_eps) if config.sandwich_norm else None
         )
+        self.use_checkpointing = config.gradient_checkpointing
 
-    def forward(
+    def _forward_impl(
         self,
         x: Tensor,
         past_key_value: KeyValue | None = None,
-        use_cache: bool = False,
-    ) -> Tensor | tuple[Tensor, KeyValue]:
-        result = self.attention(
-            self.attention_norm(x), past_key_value, use_cache=use_cache
+        absolute_offset: int = 0,
+    ) -> Tensor:
+        x = x + self.attention(
+            self.attention_norm(x),
+            past_key_value,
+            absolute_offset=absolute_offset,
+            use_cache=False,
         )
-        if use_cache:
-            attn_output, present = result
-        else:
-            attn_output, present = result, None
-        x = x + attn_output
         if self.attention_post_norm is not None:
             x = self.attention_post_norm(x)
         x = x + self.feed_forward(self.feed_forward_norm(x))
         if self.feed_forward_post_norm is not None:
             x = self.feed_forward_post_norm(x)
-        return (x, present) if use_cache else x
+        return x
+
+    def forward(
+        self,
+        x: Tensor,
+        past_key_value: KeyValue | None = None,
+        absolute_offset: int = 0,
+        use_cache: bool = False,
+    ) -> Tensor | tuple[Tensor, KeyValue]:
+        if use_cache:
+            result = self.attention(
+                self.attention_norm(x),
+                past_key_value,
+                absolute_offset=absolute_offset,
+                use_cache=True,
+            )
+            attn_output, present = result
+            x = x + attn_output
+            if self.attention_post_norm is not None:
+                x = self.attention_post_norm(x)
+            x = x + self.feed_forward(self.feed_forward_norm(x))
+            if self.feed_forward_post_norm is not None:
+                x = self.feed_forward_post_norm(x)
+            return x, present
+        if (
+            self.use_checkpointing
+            and self.training
+            and torch.is_grad_enabled()
+            and past_key_value is None
+        ):
+            return torch.utils.checkpoint.checkpoint(
+                self._forward_impl, x, use_reentrant=False
+            )
+        return self._forward_impl(x, past_key_value, absolute_offset)
