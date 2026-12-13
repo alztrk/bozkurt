@@ -67,11 +67,14 @@ class CategoryWriter:
         self.index = 0
         self.manifest_rows: list[tuple[str, int, str, float, str]] = []
 
-    def add(self, record: str, lang: str, confidence: float, category: str) -> None:
+    def add(self, record: str, lang: str, confidence: float, category: str) -> tuple[int, int]:
         self.records.append(record)
         self.bytes_written += len(record.encode("utf-8")) + 2
+        # Flush oncesi degerleri don (flush sonrasi sayac sifirlanir; EN yolu ile ayni).
+        shard_index, record_number = self.index, len(self.records)
         if self.bytes_written >= SHARD_MAX_BYTES:
             self.flush()
+        return shard_index, record_number
 
     def flush(self) -> None:
         if not self.records:
@@ -168,12 +171,11 @@ def main() -> int:
             lang, confidence = lang_map.get((shard_path.name, record_number), ("und", 0.0))
             category = classify(record)
             writer = writers[category]
-            shard_index = writer.index
-            writer.add(record, lang, confidence, category)
+            shard_index, out_record = writer.add(record, lang, confidence, category)
             manifest_rows.append(
                 (
                     f"{category}/shard_{shard_index:05d}.txt",
-                    writer.current_record_number,
+                    out_record,
                     lang,
                     confidence,
                     category,

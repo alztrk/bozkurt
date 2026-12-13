@@ -331,8 +331,8 @@ def get_hybrid_fp_config(
     *,
     window_size: int = 512,
     global_layer_interval: int = 3,
-    local_n_kv_heads: int = 4,
-    global_n_kv_heads: int = 8,
+    local_n_kv_heads: int | None = None,
+    global_n_kv_heads: int | None = None,
     window_backend: Literal["mask", "flex"] = "flex",
     max_seq_len: int | None = None,
     ternary: bool = False,
@@ -348,6 +348,11 @@ def get_hybrid_fp_config(
     base = get_model_config(name)
     if max_seq_len is not None:
         base = replace(base, max_seq_len=max_seq_len)
+    # Varsayilanlar boyuta gore: lokal = bas/2, global = tam MHA (50M: 4/8).
+    if local_n_kv_heads is None:
+        local_n_kv_heads = base.n_heads // 2
+    if global_n_kv_heads is None:
+        global_n_kv_heads = base.n_heads
     return replace(
         base,
         n_kv_heads=local_n_kv_heads,

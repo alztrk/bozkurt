@@ -24,7 +24,7 @@ CKPT_DIR = Path("/content/checkpoints")
 
 ARMS = [
     ("base", ["--batch-size", "32", "--sequence-length", "2048", "--learning-rate", "3e-4"]),
-    ("fp_b16_lr6", ["--batch-size", "16", "--sequence-length", "2048", "--learning-rate", "6e-4"]),
+    ("fp_b16_lr6", ["--batch-size", "16", "--gradient-accumulation", "2", "--sequence-length", "2048", "--learning-rate", "6e-4"]),
     ("hlt4096", ["--hlt", "--batch-size", "16", "--sequence-length", "4096", "--learning-rate", "3e-4"]),
     (
         "hlt_asym2",
