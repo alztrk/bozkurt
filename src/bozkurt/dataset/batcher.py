@@ -29,6 +29,11 @@ class TokenBatcher:
         self._lengths = np.array([len(s) for s in shards], dtype=np.int64)
         if self._lengths.max() <= sequence_length:
             raise ValueError("hicbir shard bir pencereden uzun degil")
+        # Shard agirliklari bir kez: kisa shard'lar (pencere sigmaz) dislanir.
+        valid = self._lengths > sequence_length
+        weights = np.where(valid, self._lengths, 0).astype(np.float64)
+        self._weights = weights / weights.sum()
+        self._max_offsets = np.where(valid, self._lengths - sequence_length - 1, 0)
         self._document_pool: list[tuple[int, int, int]] | None = None
         if mode == "document":
             self._build_document_pool()
@@ -47,15 +52,16 @@ class TokenBatcher:
             raise ValueError("hicbir dokuman sequence_length'ten uzun degil")
         self._document_pool = pool
 
-    def _sample_stream_window(self) -> np.ndarray:
-        weights = self._lengths / self._lengths.sum()
-        shard_index = int(self._rng.choice(len(self.shards), p=weights))
-        shard = self.shards[shard_index]
-        max_offset = len(shard) - self.sequence_length - 1
-        offset = int(self._rng.integers(0, max_offset + 1))
-        return np.asarray(
-            shard.tokens[offset : offset + self.sequence_length + 1]
-        ).copy()
+    def _sample_stream_windows(self, count: int) -> list[np.ndarray]:
+        """Toplu stream ornekleme: shard secimi ve offsetler vektorel cekilir."""
+        indices = self._rng.choice(len(self.shards), size=count, p=self._weights)
+        spans = self._max_offsets[indices] + 1
+        offsets = (self._rng.random(count) * spans).astype(np.int64)
+        width = self.sequence_length + 1
+        return [
+            np.asarray(self.shards[int(i)].tokens[s : s + width]).copy()
+            for i, s in zip(indices, offsets)
+        ]
 
     def _sample_document_window(self) -> np.ndarray:
         assert self._document_pool is not None
@@ -70,12 +76,10 @@ class TokenBatcher:
         return window
 
     def next_batch(self) -> tuple[torch.Tensor, torch.Tensor]:
-        windows = []
-        for _ in range(self.batch_size):
-            if self.mode == "stream":
-                windows.append(self._sample_stream_window())
-            else:
-                windows.append(self._sample_document_window())
+        if self.mode == "stream":
+            windows = self._sample_stream_windows(self.batch_size)
+        else:
+            windows = [self._sample_document_window() for _ in range(self.batch_size)]
         stacked = np.stack(windows)
         inputs = torch.from_numpy(stacked[:, :-1].astype(np.int64))
         targets = torch.from_numpy(stacked[:, 1:].astype(np.int64))
