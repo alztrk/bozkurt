@@ -198,6 +198,49 @@ class CacheAndGenerateTests(unittest.TestCase):
         self.assertIsNotNone(grad)
         self.assertTrue(torch.isfinite(grad).all())
 
+    def test_static_cache_matches_full_and_tracks_length(self) -> None:
+        from bozkurt.model.attention import StaticKVCache
+
+        ids = torch.randint(0, 300, (1, 6))
+        cache = StaticKVCache.allocate(
+            layer_count=2, batch=1, n_kv_heads=4, capacity=6, head_dim=8,
+            device=torch.device("cpu"), dtype=torch.float32,
+        )
+        with torch.no_grad():
+            full = self.model(ids)
+            _, cache = self.model(ids[:, :3], static_cache=cache)
+            self.assertEqual(cache.length, 3)
+            tail, cache = self.model(ids[:, 3:], static_cache=cache)
+        self.assertEqual(cache.length, 6)
+        self.assertTrue(torch.allclose(full[:, 3:], tail, atol=1e-5))
+
+    def test_static_cache_capacity_overflow_rejected(self) -> None:
+        from bozkurt.model.attention import StaticKVCache
+
+        cache = StaticKVCache.allocate(
+            layer_count=2, batch=1, n_kv_heads=4, capacity=4, head_dim=8,
+            device=torch.device("cpu"), dtype=torch.float32,
+        )
+        with torch.no_grad():
+            with self.assertRaises(ValueError):
+                self.model(torch.randint(0, 300, (1, 6)), static_cache=cache)
+
+    def test_static_and_dynamic_cache_conflict_rejected(self) -> None:
+        from bozkurt.model.attention import StaticKVCache
+
+        cache = StaticKVCache.allocate(
+            layer_count=2, batch=1, n_kv_heads=4, capacity=8, head_dim=8,
+            device=torch.device("cpu"), dtype=torch.float32,
+        )
+        with torch.no_grad():
+            _, past = self.model(torch.randint(0, 300, (1, 3)), use_cache=True)
+            with self.assertRaises(ValueError):
+                self.model(
+                    torch.randint(0, 300, (1, 2)),
+                    past_key_values=past,
+                    static_cache=cache,
+                )
+
     def test_greedy_generate_matches_manual_argmax(self) -> None:
         prompt = torch.randint(0, 300, (1, 3))
         with torch.no_grad():

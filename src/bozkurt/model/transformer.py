@@ -15,7 +15,7 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 
 from bozkurt.config import ModelConfig
-from bozkurt.model.attention import KVCache, KeyValue, SelfAttention
+from bozkurt.model.attention import KVCache, KeyValue, SelfAttention, StaticKVCache
 from bozkurt.model.block import TransformerBlock
 from bozkurt.model.ffn import SwiGLU
 from bozkurt.model.norm import RMSNorm
@@ -62,7 +62,8 @@ class CausalTransformer(nn.Module):
         past_key_values: Cache | None = None,
         use_cache: bool = False,
         logits_to_keep: int | None = None,
-    ) -> Tensor | tuple[Tensor, Cache]:
+        static_cache: StaticKVCache | None = None,
+    ) -> Tensor | tuple[Tensor, Cache | StaticKVCache]:
         if input_ids.ndim != 2:
             raise ValueError("input_ids [batch, sequence] biciminde olmali")
         if input_ids.dtype != torch.long:
@@ -70,9 +71,16 @@ class CausalTransformer(nn.Module):
         seq_len = input_ids.shape[1]
         if seq_len == 0:
             raise ValueError("sira uzunlugu sifir olamaz")
+        if static_cache is not None and (past_key_values is not None or use_cache):
+            raise ValueError("statik cache dinamik cache/use_cache ile birlikte kullanilamaz")
+        if static_cache is not None and len(static_cache.layers) != self.config.n_layers:
+            raise ValueError("statik cache, katman sayisi kadar tampon icermeli")
         if past_key_values is not None and len(past_key_values.layers) != self.config.n_layers:
             raise ValueError("cache, katman sayisi kadar (K, V) cifti icermeli")
-        past_len = 0 if past_key_values is None else past_key_values.length
+        if static_cache is not None:
+            past_len = static_cache.length
+        else:
+            past_len = 0 if past_key_values is None else past_key_values.length
         if past_len + seq_len > self.config.max_seq_len:
             raise ValueError(
                 f"toplam uzunluk {past_len + seq_len}, azami "
@@ -88,7 +96,13 @@ class CausalTransformer(nn.Module):
         presents: list[KeyValue] = []
         for index, block in enumerate(self.blocks):
             past = None if past_key_values is None else past_key_values.layers[index]
-            if use_cache:
+            if static_cache is not None:
+                hidden, _ = block(
+                    hidden,
+                    absolute_offset=past_len,
+                    static_layer=static_cache.layers[index],
+                )
+            elif use_cache:
                 hidden, present = block(
                     hidden, past, absolute_offset=past_len, use_cache=True
                 )
@@ -103,6 +117,9 @@ class CausalTransformer(nn.Module):
         if self.config.final_logit_softcap is not None:
             cap = self.config.final_logit_softcap
             logits = cap * torch.tanh(logits / cap)
+        if static_cache is not None:
+            static_cache.length = past_len + seq_len
+            return logits, static_cache
         if use_cache:
             return logits, KVCache(tuple(presents), past_len + seq_len)
         return logits
@@ -136,8 +153,22 @@ class CausalTransformer(nn.Module):
             )
             if remaining == 0:
                 return generated
-            logits, past = self.forward(
-                input_ids, use_cache=True, logits_to_keep=1
+            capacity = input_ids.shape[1] + remaining
+            if torch.is_autocast_enabled(input_ids.device.type):
+                cache_dtype = torch.get_autocast_dtype(input_ids.device.type)
+            else:
+                cache_dtype = next(self.parameters()).dtype
+            static_cache = StaticKVCache.allocate(
+                layer_count=self.config.n_layers,
+                batch=input_ids.shape[0],
+                n_kv_heads=self.config.effective_n_kv_heads,
+                capacity=capacity,
+                head_dim=self.config.head_dim,
+                device=input_ids.device,
+                dtype=cache_dtype,
+            )
+            logits, static_cache = self.forward(
+                input_ids, static_cache=static_cache, logits_to_keep=1
             )
             next_logits = logits[:, -1, :].float()
             for step in range(remaining):
@@ -147,10 +178,9 @@ class CausalTransformer(nn.Module):
                     break
                 if step == remaining - 1:
                     break
-                logits, past = self.forward(
+                logits, static_cache = self.forward(
                     next_token,
-                    past_key_values=past,
-                    use_cache=True,
+                    static_cache=static_cache,
                     logits_to_keep=1,
                 )
                 next_logits = logits[:, -1, :].float()

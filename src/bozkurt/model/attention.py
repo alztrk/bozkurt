@@ -34,6 +34,76 @@ class KVCache:
     length: int
 
 
+@dataclass(slots=True)
+class StaticKVLayer:
+    """Onceden ayrilmis tek katmanlik K/V tamponlari (yerinde yazma)."""
+
+    key_buffer: Tensor
+    value_buffer: Tensor
+
+    @property
+    def capacity(self) -> int:
+        return self.key_buffer.shape[2]
+
+    def write(self, offset: int, key: Tensor, value: Tensor) -> None:
+        end = offset + key.shape[2]
+        if end > self.capacity:
+            raise ValueError(
+                f"statik cache kapasitesi asildi: konum {end} > kapasite {self.capacity}"
+            )
+        if key.shape != value.shape or key.shape[0] != self.key_buffer.shape[0] \
+                or key.shape[1] != self.key_buffer.shape[1] \
+                or key.shape[3] != self.key_buffer.shape[3]:
+            raise ValueError("statik cache yazma bicimi uyusmuyor")
+        self.key_buffer[:, :, offset:end, :].copy_(key)
+        self.value_buffer[:, :, offset:end, :].copy_(value)
+
+    def view(self, length: int) -> KeyValue:
+        return (
+            self.key_buffer[:, :, :length, :],
+            self.value_buffer[:, :, :length, :],
+        )
+
+
+@dataclass(slots=True)
+class StaticKVCache:
+    """Uretim icin onceden ayrilmis cache (kopyalama yok, yerinde yazma).
+
+    Dinamik KVCache'in tersine tensorler buyumez; kapasite basta sabitlenir.
+    Yalnizca cikarimda (inference) kullanilmasi beklenir: yazma islemleri
+    geri yayilimi desteklemez.
+    """
+
+    layers: list[StaticKVLayer]
+    length: int = 0
+
+    @classmethod
+    def allocate(
+        cls,
+        layer_count: int,
+        batch: int,
+        n_kv_heads: int,
+        capacity: int,
+        head_dim: int,
+        device: torch.device,
+        dtype: torch.dtype,
+    ) -> "StaticKVCache":
+        if layer_count < 1 or capacity < 1:
+            raise ValueError("katman/kapasite pozitif olmali")
+        layers = [
+            StaticKVLayer(
+                key_buffer=torch.empty(
+                    batch, n_kv_heads, capacity, head_dim, device=device, dtype=dtype
+                ),
+                value_buffer=torch.empty(
+                    batch, n_kv_heads, capacity, head_dim, device=device, dtype=dtype
+                ),
+            )
+            for _ in range(layer_count)
+        ]
+        return cls(layers=layers, length=0)
+
+
 class SelfAttention(nn.Module):
     def __init__(self, config: ModelConfig, layer_index: int = 0) -> None:
         super().__init__()
@@ -71,7 +141,8 @@ class SelfAttention(nn.Module):
         past_key_value: KeyValue | None = None,
         absolute_offset: int = 0,
         use_cache: bool = False,
-    ) -> Tensor | tuple[Tensor, KeyValue]:
+        static_layer: StaticKVLayer | None = None,
+    ) -> Tensor | tuple[Tensor, KeyValue | None]:
         batch, seq_len, _ = x.shape
         qkv = self.qkv_proj(x).view(
             batch, seq_len, self.n_heads + 2 * self.n_kv_heads, self.head_dim
@@ -84,7 +155,6 @@ class SelfAttention(nn.Module):
             query = self.q_norm(query)
             key = self.k_norm(key)
 
-        stored_past_len = 0 if past_key_value is None else past_key_value[0].shape[2]
         if self.rotary is not None:
             cosine, sine = self.rotary.cos_sin(
                 seq_len, x.device, x.dtype, position_offset=absolute_offset
@@ -104,16 +174,26 @@ class SelfAttention(nn.Module):
                 dim=-1,
             )
 
-        if past_key_value is not None:
-            key = torch.cat((past_key_value[0], key), dim=2)
-            value = torch.cat((past_key_value[1], value), dim=2)
-        present = (key, value) if use_cache else None
-        if present is not None and self.window_size is not None:
-            # Yerel katman: yalnizca pencere kadar KV tut (bellek siniri).
-            present = (
-                present[0][:, :, -self.window_size :, :],
-                present[1][:, :, -self.window_size :, :],
-            )
+        stored_past_len = 0
+        if static_layer is not None:
+            if past_key_value is not None:
+                raise ValueError("dinamik ve statik cache birlikte kullanilamaz")
+            static_layer.write(absolute_offset, key, value)
+            key, value = static_layer.view(absolute_offset + seq_len)
+            stored_past_len = absolute_offset
+            present = None  # tamponlar model tarafinda tutulur
+        else:
+            if past_key_value is not None:
+                stored_past_len = past_key_value[0].shape[2]
+                key = torch.cat((past_key_value[0], key), dim=2)
+                value = torch.cat((past_key_value[1], value), dim=2)
+            present = (key, value) if use_cache else None
+            if present is not None and self.window_size is not None:
+                # Yerel katman: yalnizca pencere kadar KV tut (bellek siniri).
+                present = (
+                    present[0][:, :, -self.window_size :, :],
+                    present[1][:, :, -self.window_size :, :],
+                )
 
         attended = self._attend(query, key, value, absolute_offset, stored_past_len)
         if self.gate_proj is not None:
@@ -121,7 +201,9 @@ class SelfAttention(nn.Module):
             attended = attended * gate
         attended = attended.transpose(1, 2).contiguous().view(batch, seq_len, -1)
         output = self.out_proj(attended)
-        return (output, present) if use_cache else output
+        if use_cache or static_layer is not None:
+            return output, present
+        return output
 
     def _attend(
         self,
