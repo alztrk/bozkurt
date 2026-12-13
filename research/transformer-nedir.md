@@ -161,7 +161,27 @@ Mimari sürümler hâlinde, her sürüm bir öncekini bozmadan ve testlerle yaz�
 Versiyonlar arası geçişte `config.py`'deki boyut tanımlarının parametre sayıları
 hiçbir zaman sessizce değişmeyecek; değişirse testler bunu yakalar.
 
-## 9. Kaynaklar
+## 9. İki dil desteği mimariyi nasıl etkiler?
+
+Kısa cevap: neredeyse hiç. Transformer mimarisi dilden bağımsızdır; Türkçe ve
+İngilizce aynı bloklarla, aynı dikkat ve FFN ile işlenir. İki dillilik bu
+projede üç yerde yaşar:
+
+1. **Veride:** Belgeler dil etiketi taşır ve iki dilin oranı bilinçli seçilir.
+   Etiketsiz harmanlanmış veri, ilk koşunun hatalarından biriydi.
+2. **Tokenizer'da:** Paylaşılan tek sözlük iki dilden dengeli örneklemeyle
+   eğitilir. Ortak Latin alfabesi ve bayt fallback'i avantajdır; buna karşın
+   Türkçe'nin eklemeli morfolojisi daha çok alt-kelime birimi isteyebilir.
+   Denge ölçütü, dil başına token verimliliğidir (kelime başına token sayısı);
+   sözlük boyutu bu ölçüme göre gerekirse büyütülür.
+3. **Değerlendirmede:** Kayıp ve şaşkınlık dil başına ayrı izlenir. Tek karışık
+   metrik, bir dildeki bozulmayı gizler.
+
+İleride MoE kolu açılırsa "uzmanlar dillere göre ayrışıyor mu?" gözlemi bu
+etiketli yapı sayesinde sorulabilir; bu bir hipotezdir, başlangıç varsayımı
+değildir.
+
+## 10. Kaynaklar
 
 1. Vaswani ve ark., *Attention Is All You Need*, 2017. https://arxiv.org/abs/1706.03762
 2. Su ve ark., *RoFormer: Enhanced Transformer with Rotary Position Embedding*, 2021.
