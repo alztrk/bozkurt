@@ -45,6 +45,7 @@ class TrainSettings:
     gradient_checkpointing: bool = False
     compile_model: bool = False
     compile_mode: str | None = None
+    fused_ce: bool = False
     resume: Path | None = None
     init_from: Path | None = None
     metrics_path: Path | None = None
@@ -199,6 +200,29 @@ def train(settings: TrainSettings) -> Path:
             if settings.compile_mode
             else torch.compile(model)
         )
+    fused_ce_fn = None
+    compiled_trunk = None
+    if settings.fused_ce:
+        try:
+            from liger_kernel.transformers.functional import (
+                liger_fused_linear_cross_entropy,
+            )
+
+            fused_ce_fn = liger_fused_linear_cross_entropy
+        except ImportError as error:
+            raise RuntimeError(
+                "fused CE icin liger-kernel gerekli (Linux/Colab): "
+                "pip install -r requirements-corpus.txt"
+            ) from error
+        if settings.compile_model:
+            def compiled_trunk_fn(ids: torch.Tensor) -> torch.Tensor:
+                return raw_model._run_trunk(ids, None, 0, False, None)[0]
+
+            compiled_trunk = (
+                torch.compile(compiled_trunk_fn, mode=settings.compile_mode)
+                if settings.compile_mode
+                else torch.compile(compiled_trunk_fn)
+            )
 
     metrics_path = settings.metrics_path or settings.output.with_suffix(".metrics.jsonl")
     metrics = MetricsWriter(metrics_path)
@@ -272,8 +296,19 @@ def train(settings: TrainSettings) -> Path:
             inputs, targets = train_batcher.next_batch()
             inputs, targets = inputs.to(device), targets.to(device)
             with autocast_context():
-                logits = model(inputs)
-                loss = chunked_cross_entropy(logits, targets)
+                if fused_ce_fn is not None:
+                    if compiled_trunk is not None:
+                        hidden_states = compiled_trunk(inputs)
+                    else:
+                        hidden_states = raw_model.hidden_states(inputs)
+                    loss = fused_ce_fn(
+                        hidden_states.reshape(-1, hidden_states.shape[-1]),
+                        raw_model.token_embedding.weight,
+                        targets.reshape(-1),
+                    )
+                else:
+                    logits = model(inputs)
+                    loss = chunked_cross_entropy(logits, targets)
             loss_value = float(loss.item())
             if not math.isfinite(loss_value):
                 raise RuntimeError(f"sonlu olmayan kayip (adim {step})")
@@ -335,6 +370,7 @@ def main() -> None:
     parser.add_argument("--training-window-mode", choices=("stream", "document"), default="stream")
     parser.add_argument("--gradient-checkpointing", action="store_true")
     parser.add_argument("--compile", action="store_true")
+    parser.add_argument("--fused-ce", action="store_true", help="Liger fused linear CE (Linux/Colab)")
     parser.add_argument(
         "--compile-mode",
         choices=("default", "reduce-overhead", "max-autotune", "max-autotune-no-cudagraphs"),
@@ -356,6 +392,7 @@ def main() -> None:
         gradient_checkpointing=args.gradient_checkpointing,
         compile_model=args.compile,
         compile_mode=args.compile_mode,
+        fused_ce=args.fused_ce,
         resume=args.resume, init_from=args.init_from,
     )
     output = train(settings)

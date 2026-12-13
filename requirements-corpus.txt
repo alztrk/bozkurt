@@ -2,3 +2,5 @@
 datasets
 huggingface_hub
 zstandard
+# Linux/Colab egitim hizlandirma (Windows'ta calismaz):
+liger-kernel

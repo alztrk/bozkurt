@@ -118,6 +118,42 @@ class TrainLoopTests(unittest.TestCase):
             payload = torch.load(resumed.output, weights_only=True)
             self.assertEqual(payload["step"], 4)
 
+    def test_fused_ce_path_with_fake_liger(self) -> None:
+        import sys
+        import types
+
+        from torch.nn import functional as F
+
+        def fake_fused(hidden, weight, labels):
+            logits = F.linear(hidden, weight)
+            return F.cross_entropy(logits.float(), labels)
+
+        pkg = types.ModuleType("liger_kernel")
+        transformers_pkg = types.ModuleType("liger_kernel.transformers")
+        functional_mod = types.ModuleType("liger_kernel.transformers.functional")
+        functional_mod.liger_fused_linear_cross_entropy = fake_fused
+        transformers_pkg.functional = functional_mod
+        pkg.transformers = transformers_pkg
+        saved = {
+            name: sys.modules.get(name)
+            for name in ("liger_kernel", "liger_kernel.transformers", "liger_kernel.transformers.functional")
+        }
+        sys.modules["liger_kernel"] = pkg
+        sys.modules["liger_kernel.transformers"] = transformers_pkg
+        sys.modules["liger_kernel.transformers.functional"] = functional_mod
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                settings = small_settings(tmp, steps=2, fused_ce=True)
+                train(settings)
+                payload = torch.load(settings.output, weights_only=True)
+                self.assertEqual(payload["step"], 2)
+        finally:
+            for name, previous in saved.items():
+                if previous is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = previous
+
     def test_init_from_resets_step(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             settings = small_settings(tmp, steps=2)
