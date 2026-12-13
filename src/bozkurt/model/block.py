@@ -4,7 +4,7 @@ import torch
 from torch import Tensor, nn
 
 from bozkurt.config import ModelConfig
-from bozkurt.model.attention import KeyValue, SelfAttention
+from bozkurt.model.attention import KeyValue, SelfAttention, StaticKVLayer
 from bozkurt.model.ffn import SwiGLU
 from bozkurt.model.norm import RMSNorm
 
@@ -49,13 +49,15 @@ class TransformerBlock(nn.Module):
         past_key_value: KeyValue | None = None,
         absolute_offset: int = 0,
         use_cache: bool = False,
-    ) -> Tensor | tuple[Tensor, KeyValue]:
-        if use_cache:
+        static_layer: StaticKVLayer | None = None,
+    ) -> Tensor | tuple[Tensor, KeyValue | None]:
+        if use_cache or static_layer is not None:
             result = self.attention(
                 self.attention_norm(x),
                 past_key_value,
                 absolute_offset=absolute_offset,
-                use_cache=True,
+                use_cache=use_cache,
+                static_layer=static_layer,
             )
             attn_output, present = result
             x = x + attn_output
