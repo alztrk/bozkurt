@@ -12,5 +12,8 @@ path = "src/bin/tokenizer.rs"
 name = "filter"
 path = "src/bin/filter.rs"
 
+[dependencies]
+whatlang = "0.18"
+
 [profile.release]
 opt-level = 3

@@ -55,6 +55,21 @@ fn word_count(text: &str) -> usize {
     whitespace_words + cjk_chars
 }
 
+/// Dil tespiti: TR/EN ayriminda etiket (`tr`/`en`/`other`/`und`) ve guven dondurur.
+pub fn detect_language(text: &str) -> (&'static str, f64) {
+    match whatlang::detect(text) {
+        Some(info) => {
+            let code = match info.lang() {
+                whatlang::Lang::Tur => "tr",
+                whatlang::Lang::Eng => "en",
+                _ => "other",
+            };
+            (code, info.confidence() as f64)
+        }
+        None => ("und", 0.0),
+    }
+}
+
 /// Kopya anahtari: kucuk harf + tek bosluklara indirgenmis metin.
 pub fn normalize_for_dedup(text: &str) -> String {
     text.split_whitespace()
@@ -117,6 +132,8 @@ pub struct FilterReport {
     pub accepted: usize,
     pub rejected: HashMap<&'static str, usize>,
     pub rows: Vec<(String, usize, String)>,
+    /// Kabul edilen kayitlarin dil etiketi satirlari: (shard, record, lang, confidence)
+    pub language_rows: Vec<(String, usize, String, f64)>,
 }
 
 const DEDUP_PARTITIONS: usize = 256;
@@ -131,7 +148,7 @@ fn process_shard(
     shard: &Path,
     output: &Path,
     seen: &[Mutex<HashSet<String>>],
-) -> Result<(usize, Vec<(String, usize, String)>), String> {
+) -> Result<(usize, Vec<(String, usize, String)>, Vec<(String, usize, String, f64)>), String> {
     let shard_name = shard
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -142,6 +159,7 @@ fn process_shard(
         .map_err(|e| format!("cikti shard olusturulamadi: {e}"))?;
     let mut accepted = 0usize;
     let mut rows: Vec<(String, usize, String)> = Vec::new();
+    let mut language_rows: Vec<(String, usize, String, f64)> = Vec::new();
     for (index, raw) in raw_records.iter().enumerate() {
         let record_number = index + 1;
         let text = match std::str::from_utf8(raw) {
@@ -164,9 +182,11 @@ fn process_shard(
         }
         drop(guard);
         accepted += 1;
+        let (lang, confidence) = detect_language(&text);
+        language_rows.push((shard_name.clone(), record_number, lang.to_string(), confidence));
         writeln!(out, "{text}\n").map_err(|e| e.to_string())?;
     }
-    Ok((accepted, rows))
+    Ok((accepted, rows, language_rows))
 }
 
 /// Castirici adim: input dir altindaki .txt shard'lari `workers` is parcacigiyla
@@ -232,9 +252,10 @@ pub fn run_filter(
                     if index >= shards_ref.len() {
                         break;
                     }
-                    let (accepted, rows) =
+                    let (accepted, rows, language_rows) =
                         process_shard(shards_ref[index], output_ref, seen_ref)?;
                     local.accepted += accepted;
+                    local.language_rows.extend(language_rows);
                     for (shard, number, reason) in rows {
                         *local
                             .rejected
@@ -273,8 +294,12 @@ pub fn run_filter(
             *report.rejected.entry(reason).or_insert(0) += count;
         }
         report.rows.extend(partial.rows);
+        report.language_rows.extend(partial.language_rows);
     }
     report.rows.sort();
+    report
+        .language_rows
+        .sort_by(|a, b| (a.0.as_str(), a.1).cmp(&(b.0.as_str(), b.1)));
 
     let mut csv = String::from("shard,record,reason\n");
     for (shard, number, reason) in &report.rows {
@@ -282,6 +307,13 @@ pub fn run_filter(
     }
     fs::write(output.join("filter_report.csv"), csv)
         .map_err(|e| format!("rapor yazilamadi: {e}"))?;
+
+    let mut manifest = String::from("shard,record,lang,confidence\n");
+    for (shard, number, lang, confidence) in &report.language_rows {
+        manifest.push_str(&format!("{shard},{number},{lang},{confidence:.4}\n"));
+    }
+    fs::write(output.join("language_manifest.csv"), manifest)
+        .map_err(|e| format!("dil manifesti yazilamadi: {e}"))?;
     Ok(report)
 }
 
@@ -380,6 +412,20 @@ mod tests {
     }
 
     #[test]
+    fn detects_turkish_and_english() {
+        let (tr, _) = detect_language(
+            "Türkiye Cumhuriyeti'nin başkenti Ankara'dır ve şehir İç Anadolu'da yer alır. \
+             Ulaşım ağı metro ve otobüs hatlarıyla oldukça geniştir.",
+        );
+        assert_eq!(tr, "tr");
+        let (en, _) = detect_language(
+            "Machine learning models learn patterns from large amounts of text data \
+             by adjusting billions of parameters during training over many epochs.",
+        );
+        assert_eq!(en, "en");
+    }
+
+    #[test]
     fn run_filter_end_to_end() {
         let base = std::env::temp_dir().join(format!(
             "bozkurt-filter-test-{}-{}",
@@ -415,6 +461,8 @@ mod tests {
         let kept = fs::read_to_string(output.join("shard_00000.txt")).unwrap();
         assert!(kept.contains(&good));
         assert!(output.join("filter_report.csv").exists());
+        let manifest = fs::read_to_string(output.join("language_manifest.csv")).unwrap();
+        assert!(manifest.contains("shard_00000.txt,1,"), "{manifest}");
         fs::remove_dir_all(&base).unwrap();
     }
 
