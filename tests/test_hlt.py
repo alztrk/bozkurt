@@ -86,6 +86,42 @@ class TestTernaryLinear(unittest.TestCase):
         self.assertFalse(torch.allclose(layer(x), F.linear(x, layer.weight)))
 
 
+class TestHybridFP(unittest.TestCase):
+    def test_preset_params_and_kv_pattern(self) -> None:
+        from bozkurt.config import get_hybrid_fp_config
+
+        cfg = get_hybrid_fp_config("50m")
+        self.assertEqual(cfg.parameter_count, 47_789_568)
+        self.assertIsNone(cfg.latent_kv_dim)
+        with torch.device("meta"):
+            model = CausalTransformer(cfg)
+        self.assertEqual(sum(p.numel() for p in model.parameters()), 47_789_568)
+        kv = [model.blocks[i].attention.n_kv_heads for i in range(cfg.n_layers)]
+        self.assertEqual(kv, [4, 4, 8, 4, 4, 8, 4, 4, 8, 4, 4, 8, 4])
+
+    def test_forward_generate_and_validation(self) -> None:
+        cfg = ModelConfig(
+            d_model=64, n_layers=4, n_heads=4, ffn_dim=128, max_seq_len=64,
+            n_kv_heads=2, n_kv_heads_global=4,
+            attention_window_size=16, global_layer_interval=2,
+        )
+        with self.assertRaises(ValueError):
+            ModelConfig(
+                d_model=64, n_layers=4, n_heads=4, ffn_dim=128,
+                n_kv_heads_global=3,
+            )
+        torch.manual_seed(0)
+        model = CausalTransformer(cfg).eval()
+        prompt = torch.randint(0, 64, (1, 5))
+        generated = model.generate(prompt.clone(), max_new_tokens=5)
+        seq = prompt.clone()
+        with torch.no_grad():
+            for _ in range(5):
+                nxt = model(seq)[:, -1].argmax(dim=-1, keepdim=True)
+                seq = torch.cat((seq, nxt), dim=1)
+        self.assertTrue(torch.equal(generated, seq))
+
+
 class TestQuantSchemes(unittest.TestCase):
     def test_asym_lattice_values(self) -> None:
         from bozkurt.model.ternary import QuantizedLinear

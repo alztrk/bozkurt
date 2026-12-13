@@ -98,7 +98,7 @@ class StaticKVCache:
         cls,
         layer_count: int,
         batch: int,
-        n_kv_heads: int,
+        n_kv_heads: int | list[int],
         capacity: int,
         head_dim: int,
         device: torch.device,
@@ -106,16 +106,22 @@ class StaticKVCache:
     ) -> "StaticKVCache":
         if layer_count < 1 or capacity < 1:
             raise ValueError("katman/kapasite pozitif olmali")
+        if isinstance(n_kv_heads, (list, tuple)):
+            if len(n_kv_heads) != layer_count:
+                raise ValueError("katman basina KV listesi katman sayisi kadar olmali")
+            kv_per_layer = list(n_kv_heads)
+        else:
+            kv_per_layer = [n_kv_heads] * layer_count
         layers = [
             StaticKVLayer(
                 key_buffer=torch.empty(
-                    batch, n_kv_heads, capacity, head_dim, device=device, dtype=dtype
+                    batch, kv, capacity, head_dim, device=device, dtype=dtype
                 ),
                 value_buffer=torch.empty(
-                    batch, n_kv_heads, capacity, head_dim, device=device, dtype=dtype
+                    batch, kv, capacity, head_dim, device=device, dtype=dtype
                 ),
             )
-            for _ in range(layer_count)
+            for kv in kv_per_layer
         ]
         return cls(layers=layers, length=0)
 
@@ -130,7 +136,7 @@ class SelfAttention(nn.Module):
     def __init__(self, config: ModelConfig, layer_index: int = 0) -> None:
         super().__init__()
         self.n_heads = config.n_heads
-        self.n_kv_heads = config.effective_n_kv_heads
+        self.n_kv_heads = config.layer_n_kv_heads(layer_index)
         self.head_dim = config.head_dim
         self.window_size = config.layer_window_size(layer_index)
         # Latent KV yalniz global katmanlarda (pencere katmanlari normal yolda).
