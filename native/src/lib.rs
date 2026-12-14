@@ -185,15 +185,44 @@ fn partition_of_hash(hash: u64) -> usize {
     (hash % DEDUP_PARTITIONS as u64) as usize
 }
 
+/// `shard_00042.txt` benzeri bir addaki sayiyi `start_index` kadar kaydirir.
+/// Sayi bulunamazsa hata: cakismayi onlemek icin adlandirma kurali zorunlu.
+pub fn offset_shard_name(name: &str, start_index: usize) -> Result<String, String> {
+    let dot = name.rfind('.').unwrap_or(name.len());
+    let stem = &name[..dot];
+    let digits_start = stem
+        .rfind(|c: char| !c.is_ascii_digit())
+        .map(|i| i + 1)
+        .unwrap_or(0);
+    let digits = &stem[digits_start..];
+    if digits.is_empty() {
+        return Err(format!(
+            "shard adinda sayi yok ({name}); start_index icin 'name_00000.txt' bicimi gerekli"
+        ));
+    }
+    let number: usize = digits
+        .parse()
+        .map_err(|e| format!("shard numarasi okunamadi ({name}): {e}"))?;
+    Ok(format!(
+        "{}{:0width$}{}",
+        &name[..digits_start],
+        start_index + number,
+        &name[dot..],
+        width = digits.len(),
+    ))
+}
+
 fn process_shard(
     shard: &Path,
     output: &Path,
     seen: &[Mutex<HashSet<u64>>],
+    start_index: usize,
 ) -> Result<(usize, Vec<(String, usize, String)>, Vec<(String, usize, String, f64)>), String> {
-    let shard_name = shard
+    let input_name = shard
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
+    let shard_name = offset_shard_name(&input_name, start_index)?;
     let bytes = fs::read(shard).map_err(|e| e.to_string())?;
     let spans = split_raw_spans(&bytes);
     let mut out = BufWriter::with_capacity(
@@ -245,6 +274,7 @@ pub fn run_filter(
     input: &Path,
     output: &Path,
     workers: usize,
+    start_index: usize,
 ) -> Result<FilterReport, String> {
     let workers = workers.max(1);
     if !input.is_dir() {
@@ -301,7 +331,7 @@ pub fn run_filter(
                         break;
                     }
                     let (accepted, rows, language_rows) =
-                        process_shard(shards_ref[index], output_ref, seen_ref)?;
+                        process_shard(shards_ref[index], output_ref, seen_ref, start_index)?;
                     local.accepted += accepted;
                     local.language_rows.extend(language_rows);
                     for (shard, number, reason) in rows {
@@ -787,6 +817,7 @@ pub fn encode_doc_dir(
     input: &Path,
     output: &Path,
     workers: usize,
+    start_index: usize,
 ) -> Result<usize, String> {
     let vocab = read_vocab(vocab_path)?;
     let fingerprint = vocab_fingerprint(vocab_path)?;
@@ -825,7 +856,16 @@ pub fn encode_doc_dir(
                         tokens.extend(vocab_ref.encode_document(&record));
                     }
                     let relative = shard.strip_prefix(input_ref).unwrap_or(shard);
-                    let out_path = output_ref.join(relative).with_extension("btok");
+                    let out_path = match relative.file_name().map(|n| n.to_string_lossy()) {
+                        Some(name) if start_index > 0 => {
+                            let shifted = offset_shard_name(&name, start_index)?;
+                            output_ref
+                                .join(relative.parent().unwrap_or(Path::new("")))
+                                .join(shifted)
+                                .with_extension("btok")
+                        }
+                        _ => output_ref.join(relative).with_extension("btok"),
+                    };
                     if let Some(parent) = out_path.parent() {
                         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
                     }
@@ -948,6 +988,13 @@ mod tests {
     }
 
     #[test]
+    fn offset_shard_name_shifts_number() {
+        assert_eq!(offset_shard_name("shard_00042.txt", 476).unwrap(), "shard_00518.txt");
+        assert_eq!(offset_shard_name("shard_00000.txt", 0).unwrap(), "shard_00000.txt");
+        assert_eq!(offset_shard_name("s7.txt", 3).unwrap(), "s10.txt");
+        assert!(offset_shard_name("shard.txt", 1).is_err());
+    }
+
     fn run_filter_end_to_end() {
         let base = std::env::temp_dir().join(format!(
             "bozkurt-filter-test-{}-{}",
@@ -975,7 +1022,7 @@ mod tests {
         bytes.push(b'\n');
         fs::write(input.join("shard_00000.txt"), &bytes).unwrap();
 
-        let report = run_filter(&input, &output, 1).unwrap();
+        let report = run_filter(&input, &output, 1, 0).unwrap();
         assert_eq!(report.accepted, 1);
         assert_eq!(report.rejected.get("duplicate"), Some(&1));
         assert_eq!(report.rejected.get("too_short"), Some(&1));
@@ -1017,7 +1064,7 @@ mod tests {
             )
             .unwrap();
         }
-        let report = run_filter(&input, &output, 4).unwrap();
+        let report = run_filter(&input, &output, 4, 0).unwrap();
         assert_eq!(report.accepted, 5);
         assert_eq!(report.rejected.get("duplicate"), Some(&3));
         assert_eq!(report.rows.len(), 3);
@@ -1060,7 +1107,7 @@ mod tests {
         assert_eq!(doc.first(), Some(&BOS_ID));
         assert_eq!(doc.last(), Some(&EOS_ID));
 
-        let written = encode_doc_dir(&vocab_path, &filtered, &tokenized, 2).unwrap();
+        let written = encode_doc_dir(&vocab_path, &filtered, &tokenized, 2, 0).unwrap();
         assert_eq!(written, 1);
         let (vocab_size, fingerprint, tokens) = read_btok(&tokenized.join("shard_00000.btok")).unwrap();
         assert_eq!(vocab_size, 512);
@@ -1120,7 +1167,7 @@ mod tests {
         fs::create_dir_all(&input).unwrap();
         fs::create_dir_all(&output).unwrap();
         fs::write(output.join("x.txt"), "x").unwrap();
-        assert!(run_filter(&input, &output, 1).is_err());
+        assert!(run_filter(&input, &output, 1, 0).is_err());
         fs::remove_dir_all(&base).unwrap();
     }
 }

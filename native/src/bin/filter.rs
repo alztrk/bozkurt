@@ -5,8 +5,10 @@ use bozkurt_tools::run_filter;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.len() < 2 || args.len() > 3 {
-        eprintln!("kullanim: filter <girdi_dizini> <cikti_dizini> [worker_sayisi]");
+    if args.len() < 2 || args.len() > 4 {
+        eprintln!(
+            "kullanim: filter <girdi_dizini> <cikti_dizini> [worker_sayisi] [start_index]"
+        );
         return ExitCode::from(2);
     }
     let workers = if args.len() == 3 {
@@ -22,7 +24,18 @@ fn main() -> ExitCode {
             .map(|n| n.get().min(16))
             .unwrap_or(1)
     };
-    match run_filter(Path::new(&args[0]), Path::new(&args[1]), workers) {
+    let start_index = if args.len() == 4 {
+        match args[3].parse::<usize>() {
+            Ok(value) => value,
+            _ => {
+                eprintln!("hata: start_index negatif olmayan tam sayi olmali");
+                return ExitCode::from(2);
+            }
+        }
+    } else {
+        0
+    };
+    match run_filter(Path::new(&args[0]), Path::new(&args[1]), workers, start_index) {
         Ok(report) => {
             println!("kabul edilen: {}", report.accepted);
             for (reason, count) in &report.rejected {
