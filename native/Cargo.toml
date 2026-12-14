@@ -16,9 +16,18 @@ path = "src/bin/filter.rs"
 name = "subset"
 path = "src/bin/subset.rs"
 
+[[bin]]
+name = "pack"
+path = "src/bin/pack.rs"
+
+[[bin]]
+name = "unpack"
+path = "src/bin/unpack.rs"
+
 [dependencies]
 whatlang = "0.18"
 blake2b_simd = "1.0"
+flate2 = "1.0"
 
 [lib]
 name = "bozkurt_tools"

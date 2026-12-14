@@ -1363,6 +1363,197 @@ pub fn run_subset(
     })
 }
 
+// ---------------------------------------------------------------------------
+// BTID paketleme (zlib): Python pack_dataset/unpack_dataset ile ayni format.
+// ---------------------------------------------------------------------------
+
+pub struct PackReport {
+    pub files: usize,
+    pub raw_bytes: u64,
+    pub packed_bytes: u64,
+}
+
+fn collect_suffix_files(dir: &Path, suffix: &str) -> Result<Vec<PathBuf>, String> {
+    let mut files = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        for entry in fs::read_dir(&current).map_err(|e| e.to_string())? {
+            let path = entry.map_err(|e| e.to_string())?.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().ends_with(suffix))
+            {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+/// `.btok` shard'larini zlib (seviye `level`) ile `.btok.zz` olarak paketler.
+pub fn pack_btok_dir(
+    source: &Path,
+    output: &Path,
+    level: u32,
+    workers: usize,
+) -> Result<PackReport, String> {
+    use flate2::write::ZlibEncoder;
+    use flate2::Compression;
+    use std::io::Write as _;
+
+    if level > 9 {
+        return Err("zlib seviyesi 0-9 araliginda olmali".to_string());
+    }
+    let workers = workers.max(1);
+    let files = collect_suffix_files(source, ".btok")?
+        .into_iter()
+        .filter(|p| !p.to_string_lossy().ends_with(".btok.zz"))
+        .collect::<Vec<_>>();
+    if files.is_empty() {
+        return Err(format!("paketlenecek .btok yok: {}", source.display()));
+    }
+    let next = AtomicUsize::new(0);
+    let files_ref = &files;
+    let source_ref = source;
+    let output_ref = output;
+    let partials: Vec<(usize, u64, u64)> = std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for _ in 0..workers {
+            let next_ref = &next;
+            handles.push(scope.spawn(move || -> Result<(usize, u64, u64), String> {
+                let (mut count, mut raw, mut packed) = (0usize, 0u64, 0u64);
+                loop {
+                    let index = next_ref.fetch_add(1, Ordering::SeqCst);
+                    if index >= files_ref.len() {
+                        break;
+                    }
+                    let path = &files_ref[index];
+                    let data = fs::read(path).map_err(|e| e.to_string())?;
+                    let mut encoder =
+                        ZlibEncoder::new(Vec::with_capacity(data.len() / 3), Compression::new(level));
+                    encoder.write_all(&data).map_err(|e| e.to_string())?;
+                    let compressed = encoder.finish().map_err(|e| e.to_string())?;
+                    let relative = path.strip_prefix(source_ref).unwrap_or(path);
+                    let target = output_ref.join(relative).with_extension("btok.zz");
+                    if let Some(parent) = target.parent() {
+                        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                    }
+                    fs::write(&target, &compressed).map_err(|e| e.to_string())?;
+                    count += 1;
+                    raw += data.len() as u64;
+                    packed += compressed.len() as u64;
+                }
+                Ok((count, raw, packed))
+            }));
+        }
+        let mut results = Vec::new();
+        for handle in handles {
+            match handle.join() {
+                Ok(Ok(partial)) => results.push(partial),
+                Ok(Err(message)) => return Err(message),
+                Err(_) => return Err("is parcacigi panikledi".to_string()),
+            }
+        }
+        Ok::<Vec<(usize, u64, u64)>, String>(results)
+    })?;
+    let mut report = PackReport {
+        files: 0,
+        raw_bytes: 0,
+        packed_bytes: 0,
+    };
+    for (count, raw, packed) in partials {
+        report.files += count;
+        report.raw_bytes += raw;
+        report.packed_bytes += packed;
+    }
+    Ok(report)
+}
+
+/// `.btok.zz` paketlerini acip BTID shard'larina geri dondurur (magic dogrulanir).
+pub fn unpack_btok_dir(
+    source: &Path,
+    output: &Path,
+    workers: usize,
+) -> Result<PackReport, String> {
+    use flate2::read::ZlibDecoder;
+    use std::io::Read as _;
+
+    let workers = workers.max(1);
+    let files = collect_suffix_files(source, ".btok.zz")?;
+    if files.is_empty() {
+        return Err(format!("acacak .btok.zz yok: {}", source.display()));
+    }
+    let next = AtomicUsize::new(0);
+    let files_ref = &files;
+    let source_ref = source;
+    let output_ref = output;
+    let partials: Vec<(usize, u64, u64)> = std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for _ in 0..workers {
+            let next_ref = &next;
+            handles.push(scope.spawn(move || -> Result<(usize, u64, u64), String> {
+                let (mut count, mut raw, mut packed) = (0usize, 0u64, 0u64);
+                loop {
+                    let index = next_ref.fetch_add(1, Ordering::SeqCst);
+                    if index >= files_ref.len() {
+                        break;
+                    }
+                    let path = &files_ref[index];
+                    let compressed = fs::read(path).map_err(|e| e.to_string())?;
+                    let mut data = Vec::new();
+                    ZlibDecoder::new(&compressed[..])
+                        .read_to_end(&mut data)
+                        .map_err(|e| format!("{}: {e}", path.display()))?;
+                    if data.len() < 20 || &data[0..4] != b"BTID" {
+                        return Err(format!("acilan veri BTID degil: {}", path.display()));
+                    }
+                    let relative = path.strip_prefix(source_ref).unwrap_or(path);
+                    let target = output_ref.join(relative).with_extension("");
+                    if let Some(parent) = target.parent() {
+                        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                    }
+                    fs::write(&target, &data).map_err(|e| e.to_string())?;
+                    count += 1;
+                    packed += compressed.len() as u64;
+                    raw += data.len() as u64;
+                }
+                Ok((count, raw, packed))
+            }));
+        }
+        let mut results = Vec::new();
+        for handle in handles {
+            match handle.join() {
+                Ok(Ok(partial)) => results.push(partial),
+                Ok(Err(message)) => return Err(message),
+                Err(_) => return Err("is parcacigi panikledi".to_string()),
+            }
+        }
+        Ok::<Vec<(usize, u64, u64)>, String>(results)
+    })?;
+    let mut report = PackReport {
+        files: 0,
+        raw_bytes: 0,
+        packed_bytes: 0,
+    };
+    for (count, raw, packed) in partials {
+        report.files += count;
+        report.raw_bytes += raw;
+        report.packed_bytes += packed;
+    }
+    Ok(report)
+}
+
+/// Dizin agacindaki ilk `.btok` shard'inin token sayisi (saglama ciktisi icin).
+pub fn first_btok_token_count(dir: &Path) -> Option<usize> {
+    let files = collect_suffix_files(dir, ".btok").ok()?;
+    let first = files.first()?;
+    let (_vs, _fp, tokens) = read_btok(first).ok()?;
+    Some(tokens.len())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1628,6 +1819,41 @@ mod tests {
         fs::create_dir_all(&output).unwrap();
         fs::write(output.join("x.txt"), "x").unwrap();
         assert!(run_filter(&input, &output, 1, 0).is_err());
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn pack_unpack_roundtrip() {
+        let base = std::env::temp_dir().join(format!(
+            "bozkurt-pack-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let src = base.join("src");
+        let packed = base.join("packed");
+        let out = base.join("out");
+        let dir = src.join("tr").join("general");
+        fs::create_dir_all(&dir).unwrap();
+        let tokens_a: Vec<u16> = (0..5000u16).map(|i| 256 + (i % 700)).collect();
+        let tokens_b: Vec<u16> = (0..3000u16).map(|i| 1000 + (i % 13)).collect();
+        write_btok(&dir.join("shard_00000.btok"), &tokens_a, 16384, 42).unwrap();
+        write_btok(&dir.join("shard_00001.btok"), &tokens_b, 16384, 42).unwrap();
+
+        let report = pack_btok_dir(&src, &packed, 6, 2).unwrap();
+        assert_eq!(report.files, 2);
+        assert!(packed.join("tr/general/shard_00000.btok.zz").exists());
+        assert!(report.packed_bytes < report.raw_bytes);
+
+        let report = unpack_btok_dir(&packed, &out, 2).unwrap();
+        assert_eq!(report.files, 2);
+        let (_vs, _fp, got_a) = read_btok(&out.join("tr/general/shard_00000.btok")).unwrap();
+        let (_vs, _fp, got_b) = read_btok(&out.join("tr/general/shard_00001.btok")).unwrap();
+        assert_eq!(got_a, tokens_a);
+        assert_eq!(got_b, tokens_b);
+        assert_eq!(first_btok_token_count(&out), Some(tokens_a.len()));
         fs::remove_dir_all(&base).unwrap();
     }
 
