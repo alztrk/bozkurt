@@ -284,6 +284,31 @@ tam MHA ve standart dikkat (latent yok), 47.789.568 parametre, KV cache
 bağlam ve çıkarım belleği; Hybrid FP'nin vaadi base'e yakın kaliteyle
 hesaplama kazancı.
 
+### Ayrıştırma pilotları (2026-12-14, sek2048, 131M token, 4 kol)
+
+Tüm kollar aynı bütçe, aynı veri (eski 50M alt kümesi), cosine aynı; eval seq2048:
+
+| Kol | eval kaybı | Train val | Tok/sn |
+| --- | ---: | ---: | ---: |
+| Base fp (referans) | 3,511 | 3,557 | 351K |
+| **Hybrid FP (lokal GQA4+pencere, global MHA8)** | **3,432** | **3,468** | **378K** |
+| HLT fp (latentli) | 3,570 | 3,630 | 384K |
+| Base + asym2 ternary | 3,533 | 3,561 | 359K |
+
+Sonuçlar: (1) **Hybrid FP hem kalite hem hızda Base'i geçiyor**
+(−0,079 nat, +%7,7 hız) — ara mimari hipotezi doğrulandı; (2) HLT latentli
+gövde base'in gerisinde ama Hybrid'den hızlı, uzun bağlam/bellek kolunda
+kalıyor; (3) asimetrik ternary bedeli +0,022 nat ile küçük, hız ~aynı.
+Uyarı: base kolu eski kodla (fused FFN öncesi) koştu; Hybrid lehine farkın
+bir kısmı bu olabilir — v3 öncesi tekrarlı doğrulama önerilir.
+
+**NorMuon (65,5M token, b8):** muon-lr 0,002 ile 3,297 vs AdamW 3,441 —
+ilk deneme (0,02) ıraksıyordu (adım ~13×). NorMuon v3 adayı.
+
+**Ham kanonik bench (base, seq2048):** b32 367K, b36 373K, b40 374K
+(fused FFN + senkron düzeltmeleriyle; öncekiyle fark gürültü bandında).
+Gerçek eğitim 351K → aradaki ~%5 validation/checkpoint + veri hattı.
+
 ### Bağımsız denetim bulguları ve düzeltmeler
 
 Harici denetimde bulunan ve (çoğu) düzeltilen başlıca sorunlar:
