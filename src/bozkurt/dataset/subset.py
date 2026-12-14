@@ -15,6 +15,8 @@ import hashlib
 import json
 import math
 import struct
+from collections import deque
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -96,6 +98,90 @@ class _ShardWriter:
         self.tokens_buffered = 0
 
 
+def _pass1_worker(task):
+    path_str, stratum, salt, holdout_fraction = task
+    shard = load_shard(path_str)
+    total = 0
+    for start, end in shard.document_spans():
+        tokens = np.asarray(shard.tokens[start:end])
+        if _hash_fraction(tokens, salt) >= holdout_fraction:
+            total += int(tokens.shape[0])
+    result = (stratum, total, shard.vocab_size, shard.fingerprint)
+    shard.close()
+    return result
+
+
+def _pass2_worker(task):
+    path_str, salt, holdout_fraction, threshold = task
+    shard = load_shard(path_str)
+    sel_parts, sel_lens, hold_parts, hold_lens = [], [], [], []
+    for start, end in shard.document_spans():
+        tokens = np.asarray(shard.tokens[start:end])
+        fraction = _hash_fraction(tokens, salt)
+        if fraction < holdout_fraction:
+            hold_parts.append(tokens.astype("<u2").tobytes())
+            hold_lens.append(int(tokens.shape[0]))
+        elif fraction < threshold:
+            sel_parts.append(tokens.astype("<u2").tobytes())
+            sel_lens.append(int(tokens.shape[0]))
+    shard.close()
+    return (b"".join(sel_parts), sel_lens, b"".join(hold_parts), hold_lens)
+
+
+class _ParallelBuffer:
+    """Dokuman sinirlarini koruyarak bayt tamponundan shard yazar (seri yol ile ayni bolme)."""
+
+    def __init__(self, directory: Path, vocab_size: int, fingerprint: int, max_tokens: int) -> None:
+        self.directory = directory
+        self.vocab_size = vocab_size
+        self.fingerprint = fingerprint
+        self.max_tokens = max_tokens
+        self.buf = bytearray()
+        self.lens: deque[int] = deque()
+        self.buffered_tokens = 0
+        self.total_tokens = 0
+        self.total_docs = 0
+        self.index = 0
+
+    def feed(self, data: bytes, doc_lens: list[int]) -> None:
+        if not data:
+            return
+        self.buf.extend(data)
+        self.lens.extend(doc_lens)
+        fed = sum(doc_lens)
+        self.buffered_tokens += fed
+        self.total_tokens += fed
+        self.total_docs += len(doc_lens)
+        while self.buffered_tokens >= self.max_tokens and self.lens:
+            acc = 0
+            nbytes = 0
+            while self.lens and acc < self.max_tokens:
+                length = self.lens.popleft()
+                acc += length
+                nbytes += length * 2
+            chunk = bytes(self.buf[:nbytes])
+            del self.buf[:nbytes]
+            self.buffered_tokens -= acc
+            self._write(chunk)
+
+    def _write(self, chunk: bytes) -> None:
+        self.directory.mkdir(parents=True, exist_ok=True)
+        _write_shard(
+            self.directory / f"shard_{self.index:05d}.btok",
+            [np.frombuffer(chunk, dtype="<u2")],
+            self.vocab_size,
+            self.fingerprint,
+        )
+        self.index += 1
+
+    def flush_rest(self) -> None:
+        if self.buf:
+            self._write(bytes(self.buf))
+            self.buf.clear()
+            self.lens.clear()
+            self.buffered_tokens = 0
+
+
 def build_subset(
     master_dir: str | Path,
     output_dir: str | Path,
@@ -103,6 +189,7 @@ def build_subset(
     seed: int = 0,
     holdout_fraction: float = 0.05,
     shard_max_tokens: int = 2_000_000,
+    workers: int = 1,
 ) -> dict:
     if size_name not in SIZE_FRACTIONS:
         raise ValueError(f"bilinmeyen boyut: {size_name} (secenekler: {sorted(SIZE_FRACTIONS)})")
@@ -120,22 +207,36 @@ def build_subset(
     vocab_size: int | None = None
     fingerprint: int | None = None
     pool_tokens: dict[tuple[str, str], int] = {}
-    for stratum, paths in strata_paths.items():
-        salt = f"{seed}:{stratum[0]}/{stratum[1]}"
-        total = 0
-        for path in paths:
-            shard = load_shard(path)
-            if vocab_size is None:
-                vocab_size, fingerprint = shard.vocab_size, shard.fingerprint
-            elif (shard.vocab_size, shard.fingerprint) != (vocab_size, fingerprint):
+    if workers > 1:
+        tasks = []
+        for stratum, paths in strata_paths.items():
+            salt = f"{seed}:{stratum[0]}/{stratum[1]}"
+            for path in paths:
+                tasks.append((str(path), stratum, salt, holdout_fraction))
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            for stratum, total, vs, fp in pool.map(_pass1_worker, tasks, chunksize=16):
+                if vocab_size is None:
+                    vocab_size, fingerprint = vs, fp
+                elif (vs, fp) != (vocab_size, fingerprint):
+                    raise ValueError("havuzdaki shard'lar farkli sozluk kullaniyor")
+                pool_tokens[stratum] = pool_tokens.get(stratum, 0) + total
+    else:
+        for stratum, paths in strata_paths.items():
+            salt = f"{seed}:{stratum[0]}/{stratum[1]}"
+            total = 0
+            for path in paths:
+                shard = load_shard(path)
+                if vocab_size is None:
+                    vocab_size, fingerprint = shard.vocab_size, shard.fingerprint
+                elif (shard.vocab_size, shard.fingerprint) != (vocab_size, fingerprint):
+                    shard.close()
+                    raise ValueError("havuzdaki shard'lar farkli sozluk kullaniyor")
+                for start, end in shard.document_spans():
+                    tokens = np.asarray(shard.tokens[start:end])
+                    if _hash_fraction(tokens, salt) >= holdout_fraction:
+                        total += int(tokens.shape[0])
                 shard.close()
-                raise ValueError("havuzdaki shard'lar farkli sozluk kullaniyor")
-            for start, end in shard.document_spans():
-                tokens = np.asarray(shard.tokens[start:end])
-                if _hash_fraction(tokens, salt) >= holdout_fraction:
-                    total += int(tokens.shape[0])
-            shard.close()
-        pool_tokens[stratum] = total
+            pool_tokens[stratum] = total
 
     assert vocab_size is not None and fingerprint is not None
     pool_total = sum(pool_tokens.values())
@@ -168,46 +269,72 @@ def build_subset(
         for stratum in pool_tokens
     }
 
-    writers: dict[tuple[str, str], _ShardWriter] = {}
-    holdout_writers: dict[tuple[str, str], _ShardWriter] = {}
     strata_stats: dict[str, dict] = {}
     holdout_tokens = 0
 
-    def writer_for(store: dict, stratum: tuple[str, str], subdir: Path) -> _ShardWriter:
-        if stratum not in store:
-            store[stratum] = _ShardWriter(
-                subdir / stratum[0] / stratum[1], vocab_size, fingerprint, shard_max_tokens
-            )
-        return store[stratum]
+    if workers > 1:
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            for stratum, paths in strata_paths.items():
+                salt = f"{seed}:{stratum[0]}/{stratum[1]}"
+                threshold = holdout_fraction + inclusion[stratum] * (1.0 - holdout_fraction)
+                sub_buf = _ParallelBuffer(
+                    output / stratum[0] / stratum[1], vocab_size, fingerprint, shard_max_tokens)
+                hold_buf = _ParallelBuffer(
+                    output.parent / "holdout" / stratum[0] / stratum[1],
+                    vocab_size, fingerprint, shard_max_tokens)
+                tasks = [(str(p), salt, holdout_fraction, threshold) for p in paths]
+                for sel_bytes, sel_lens, hold_bytes, hold_lens in pool.map(
+                        _pass2_worker, tasks, chunksize=8):
+                    sub_buf.feed(sel_bytes, sel_lens)
+                    hold_buf.feed(hold_bytes, hold_lens)
+                sub_buf.flush_rest()
+                hold_buf.flush_rest()
+                holdout_tokens += hold_buf.total_tokens
+                strata_stats[f"{stratum[0]}/{stratum[1]}"] = {
+                    "pool_tokens": pool_tokens[stratum],
+                    "unique_tokens": sub_buf.total_tokens,
+                    "documents_included": sub_buf.total_docs,
+                    "inclusion": inclusion[stratum],
+                }
+    else:
+        writers: dict[tuple[str, str], _ShardWriter] = {}
+        holdout_writers: dict[tuple[str, str], _ShardWriter] = {}
 
-    for stratum, paths in strata_paths.items():
-        salt = f"{seed}:{stratum[0]}/{stratum[1]}"
-        threshold = holdout_fraction + inclusion[stratum] * (1.0 - holdout_fraction)
-        subset_writer = writer_for(writers, stratum, output)
-        holdout_writer = writer_for(holdout_writers, stratum, output.parent / "holdout")
-        included_docs = 0
-        for path in paths:
-            shard = load_shard(path)
-            for start, end in shard.document_spans():
-                tokens = np.asarray(shard.tokens[start:end])
-                fraction = _hash_fraction(tokens, salt)
-                if fraction < holdout_fraction:
-                    holdout_writer.add_document(tokens)
-                    holdout_tokens += int(tokens.shape[0])
-                elif fraction < threshold:
-                    subset_writer.add_document(tokens)
-                    included_docs += 1
-            shard.close()
-        strata_stats[f"{stratum[0]}/{stratum[1]}"] = {
-            "pool_tokens": pool_tokens[stratum],
-            "unique_tokens": subset_writer.tokens,
-            "documents_included": included_docs,
-            "inclusion": inclusion[stratum],
-        }
-    for writer in writers.values():
-        writer.flush()
-    for writer in holdout_writers.values():
-        writer.flush()
+        def writer_for(store: dict, stratum: tuple[str, str], subdir: Path) -> _ShardWriter:
+            if stratum not in store:
+                store[stratum] = _ShardWriter(
+                    subdir / stratum[0] / stratum[1], vocab_size, fingerprint, shard_max_tokens
+                )
+            return store[stratum]
+
+        for stratum, paths in strata_paths.items():
+            salt = f"{seed}:{stratum[0]}/{stratum[1]}"
+            threshold = holdout_fraction + inclusion[stratum] * (1.0 - holdout_fraction)
+            subset_writer = writer_for(writers, stratum, output)
+            holdout_writer = writer_for(holdout_writers, stratum, output.parent / "holdout")
+            included_docs = 0
+            for path in paths:
+                shard = load_shard(path)
+                for start, end in shard.document_spans():
+                    tokens = np.asarray(shard.tokens[start:end])
+                    fraction = _hash_fraction(tokens, salt)
+                    if fraction < holdout_fraction:
+                        holdout_writer.add_document(tokens)
+                        holdout_tokens += int(tokens.shape[0])
+                    elif fraction < threshold:
+                        subset_writer.add_document(tokens)
+                        included_docs += 1
+                shard.close()
+            strata_stats[f"{stratum[0]}/{stratum[1]}"] = {
+                "pool_tokens": pool_tokens[stratum],
+                "unique_tokens": subset_writer.tokens,
+                "documents_included": included_docs,
+                "inclusion": inclusion[stratum],
+            }
+        for writer in writers.values():
+            writer.flush()
+        for writer in holdout_writers.values():
+            writer.flush()
 
     unique_total = sum(int(s["unique_tokens"]) for s in strata_stats.values())
     nominal = get_model_config(size_name).parameter_count
@@ -240,8 +367,10 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--size", choices=sorted(SIZE_FRACTIONS), required=True)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--workers", type=int, default=1)
     args = parser.parse_args()
-    manifest = build_subset(args.master, args.output, args.size, seed=args.seed)
+    manifest = build_subset(args.master, args.output, args.size, seed=args.seed,
+                            workers=args.workers)
     print(
         f"size={manifest['size']} unique={manifest['unique_tokens']:,} "
         f"epochs={manifest['recommended_epochs']} manifest={args.output / 'manifest.json'}"
