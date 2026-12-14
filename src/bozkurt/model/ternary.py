@@ -129,6 +129,7 @@ class QuantizedLinear(nn.Module):
         ema: float = 0.0,
         ewgs: float = 0.0,
         learn_scale: bool = False,
+        init_on_lattice: bool = False,
     ) -> None:
         super().__init__()
         if learn_scale and scheme not in ("ternary", "sym13"):
@@ -142,8 +143,12 @@ class QuantizedLinear(nn.Module):
         self.ema = ema
         self.ewgs = ewgs
         self.learn_scale = learn_scale
+        self.anneal_t = 1.0  # train loop'u anneal adimlarinda gunceller
         self.weight = nn.Parameter(torch.empty(out_features, in_features))
         nn.init.normal_(self.weight, mean=0.0, std=0.02)
+        if init_on_lattice:
+            with torch.no_grad():
+                self.weight.copy_(self.quantized_weight())
         if ema > 0.0:
             # Nicemleme hedefi yavas hareket eden EMA'dan: esik salinimini sonumluyor.
             self.register_buffer("ema_weight", self.weight.detach().clone())
@@ -178,6 +183,9 @@ class QuantizedLinear(nn.Module):
             w_ste = _EwgsSTE.apply(w, q, alpha, self.ewgs)
         else:
             w_ste = w + (q - w.detach()).to(w.dtype)
+        if self.anneal_t < 1.0:
+            # Kademeli gecis: t=0 saf fp, t=1 tam nicemleme (deger uzayinda).
+            w_ste = w + self.anneal_t * (w_ste - w)
         y = F.linear(x, w_ste)
         if self.debias:
             # Satir ortalamasi bias ini sifirla: c = mean(w - q) (sabit terim).
@@ -204,12 +212,13 @@ def make_linear(
     ema: float = 0.0,
     ewgs: float = 0.0,
     learn_scale: bool = False,
+    init_on_lattice: bool = False,
 ) -> nn.Module:
     """Config bayragina gore QuantizedLinear ya da standart (biassiz) Linear."""
     if ternary:
         return QuantizedLinear(
             in_features, out_features, scheme=scheme, ratio=ratio,
             penalty=penalty, debias=debias, ema=ema, ewgs=ewgs,
-            learn_scale=learn_scale,
+            learn_scale=learn_scale, init_on_lattice=init_on_lattice,
         )
     return nn.Linear(in_features, out_features, bias=False)

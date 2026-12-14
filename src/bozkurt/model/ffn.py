@@ -18,6 +18,7 @@ class SwiGLU(nn.Module):
             penalty=config.quant_penalty, debias=config.quant_debias,
             ema=config.quant_ema, ewgs=config.quant_ewgs,
             learn_scale=config.quant_learn_scale,
+            init_on_lattice=config.quant_init_lattice,
         )
         self.ffn_dim = config.ffn_dim
         self.gate_up_proj = make_linear(

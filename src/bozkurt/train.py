@@ -27,6 +27,7 @@ from bozkurt.config import (
 )
 from bozkurt.dataset import TokenBatcher, load_shards, split_train_validation
 from bozkurt.model.transformer import CausalTransformer
+from bozkurt.model.ternary import QuantizedLinear, _row_alpha
 
 
 @dataclass(slots=True)
@@ -56,6 +57,8 @@ class TrainSettings:
     fused_ce: bool = False
     optimizer_name: str = "adamw"
     muon_lr: float = 0.02
+    quant_anneal_steps: int = 0
+    quant_snap: float = 0.0
     resume: Path | None = None
     init_from: Path | None = None
     metrics_path: Path | None = None
@@ -378,6 +381,11 @@ def train(settings: TrainSettings) -> Path:
         lr = _lr_at(step - 1, settings)
         for group, scale in zip(optimizer.param_groups, lr_scales):
             group["lr"] = lr * scale
+        if settings.quant_anneal_steps > 0:
+            anneal_t = min(1.0, step / settings.quant_anneal_steps)
+            for module in raw_model.modules():
+                if isinstance(module, QuantizedLinear):
+                    module.anneal_t = anneal_t
         optimizer.zero_grad(set_to_none=True)
         micro_loss_sum = torch.zeros((), device=device)
         for _ in range(settings.gradient_accumulation):
@@ -397,6 +405,15 @@ def train(settings: TrainSettings) -> Path:
                 else:
                     logits = model(inputs)
                     loss = chunked_cross_entropy(logits, targets)
+            if settings.quant_snap > 0.0:
+                snap_terms = []
+                for module in raw_model.modules():
+                    if isinstance(module, QuantizedLinear):
+                        alpha = _row_alpha(module.weight.detach().float(), module.scheme)
+                        err = (module.weight.float() - module.quantized_weight()) / alpha
+                        snap_terms.append((err**2).mean())
+                if snap_terms:
+                    loss = loss + settings.quant_snap * torch.stack(snap_terms).mean()
             (loss / settings.gradient_accumulation).backward()
             micro_loss_sum = micro_loss_sum + loss.detach()
             loss_ok = loss_ok * torch.isfinite(loss.detach()).float()
@@ -480,6 +497,8 @@ def main() -> None:
                         help="Ternary++ preseti (SubLN+debias+EMA+EWGS; --quant-scheme ile sema)")
     parser.add_argument("--optimizer", choices=("adamw", "normuon"), default="adamw")
     parser.add_argument("--muon-lr", type=float, default=0.02)
+    parser.add_argument("--quant-anneal-steps", type=int, default=0)
+    parser.add_argument("--quant-snap", type=float, default=0.0)
     parser.add_argument("--compile", action="store_true")
     parser.add_argument("--fused-ce", action="store_true", help="Liger fused linear CE (Linux/Colab)")
     parser.add_argument(
@@ -537,6 +556,8 @@ def main() -> None:
         fused_ce=args.fused_ce,
         optimizer_name=args.optimizer,
         muon_lr=args.muon_lr,
+        quant_anneal_steps=args.quant_anneal_steps,
+        quant_snap=args.quant_snap,
         resume=args.resume, init_from=args.init_from,
     )
     output = train(settings)
