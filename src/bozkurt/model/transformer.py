@@ -143,7 +143,7 @@ class CausalTransformer(nn.Module):
             past_len = static_cache.length
         else:
             past_len = 0 if past_key_values is None else past_key_values.length
-        if past_len + seq_len > self.config.max_seq_len:
+        if self.config.sgf_wells == 0 and past_len + seq_len > self.config.max_seq_len:
             raise ValueError(
                 f"toplam uzunluk {past_len + seq_len}, azami "
                 f"{self.config.max_seq_len} degerini asiyor"
@@ -171,6 +171,10 @@ class CausalTransformer(nn.Module):
             static_cache.length = past_len + seq_len
             return logits, static_cache
         if use_cache:
+            if self.config.sgf_wells > 0 and presents:
+                first = presents[0]
+                presented = first[0].shape[2] + first[2].shape[2] + first[5].shape[2]
+                return logits, KVCache(tuple(presents), int(presented))
             return logits, KVCache(tuple(presents), past_len + seq_len)
         return logits
 
@@ -251,11 +255,11 @@ class CausalTransformer(nn.Module):
             raise ValueError("top_k, beam search ile birlikte kullanilamaz")
         if beam_length_penalty < 0:
             raise ValueError("beam_length_penalty negatif olamaz")
-        if self.config.latent_kv_dim is not None and num_beams > 1:
-            raise ValueError("latent KV beam search desteklemiyor (statik cache gerekli)")
+        if (self.config.latent_kv_dim is not None or self.config.sgf_wells > 0) and num_beams > 1:
+            raise ValueError("latent/SGF beam search desteklemiyor (statik cache gerekli)")
         if input_ids.ndim != 2 or input_ids.shape[1] == 0:
             raise ValueError("input_ids bos olmayan [batch, sequence] olmali")
-        if input_ids.shape[1] > self.config.max_seq_len:
+        if self.config.sgf_wells == 0 and input_ids.shape[1] > self.config.max_seq_len:
             raise ValueError("istem azami uzunlugu asiyor")
 
         # Sol-padding: baslangictaki pad tokenlari soyulur, satirlar tek tek
@@ -308,7 +312,7 @@ class CausalTransformer(nn.Module):
                 pad_token_id=pad_token_id if pad_token_id is not None else eos_token_id,
             )
 
-        if self.config.latent_kv_dim is not None:
+        if self.config.latent_kv_dim is not None or self.config.sgf_wells > 0:
             return self._generate_dynamic(
                 input_ids,
                 max_new_tokens,
@@ -544,9 +548,12 @@ class CausalTransformer(nn.Module):
         was_training = self.training
         self.eval()
         try:
-            remaining = min(
-                max_new_tokens, self.config.max_seq_len - input_ids.shape[1]
-            )
+            if self.config.sgf_wells > 0:
+                remaining = max_new_tokens  # sunulan uzunluk frame ile sinirli
+            else:
+                remaining = min(
+                    max_new_tokens, self.config.max_seq_len - input_ids.shape[1]
+                )
             if remaining == 0:
                 return input_ids
             generated = input_ids
@@ -602,6 +609,8 @@ class CausalTransformer(nn.Module):
             raise RuntimeError("spekulatif uretim MTP basliklari gerektirir")
         if self.config.latent_kv_dim is not None:
             raise RuntimeError("latent KV spekülatif uretimi desteklemiyor")
+        if self.config.sgf_wells > 0:
+            raise RuntimeError("SGF spekülatif uretimi desteklemiyor")
         if max_new_tokens < 0:
             raise ValueError("max_new_tokens negatif olamaz")
         if input_ids.ndim != 2 or input_ids.shape[1] == 0:

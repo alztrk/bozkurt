@@ -73,6 +73,9 @@ class ModelConfig:
     quant_ratio: float = 0.3
     quant_penalty: float = 0.01
     quant_debias: bool = False
+    sgf_wells: int = 0
+    sgf_window: int = 256
+    sgf_anchor: int = 32
     quant_ema: float = 0.0
     quant_lr_scale: float = 1.0
     subln: bool = False
@@ -142,6 +145,10 @@ class ModelConfig:
             raise ValueError("quant_ratio (0,1) araliginda olmali")
         if self.quant_penalty < 0.0:
             raise ValueError("quant_penalty negatif olmamali")
+        if self.sgf_wells < 0 or self.sgf_window < 1 or self.sgf_anchor < 0:
+            raise ValueError("sgf alanlari gecersiz")
+        if self.sgf_wells > 0 and self.latent_kv_dim is not None:
+            raise ValueError("SGF ve latent KV birlikte kullanilamaz")
         if not 0.0 <= self.quant_ema < 1.0:
             raise ValueError("quant_ema [0,1) araliginda olmali")
         if self.quant_lr_scale <= 0.0:

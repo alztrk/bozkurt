@@ -139,6 +139,47 @@ class TestHybridFP(unittest.TestCase):
         self.assertTrue(torch.equal(generated, seq))
 
 
+def tiny_sgf(**overrides) -> ModelConfig:
+    kwargs = dict(
+        d_model=64, n_layers=2, n_heads=4, ffn_dim=128, vocab_size=512,
+        max_seq_len=64, sgf_wells=16, sgf_window=16, sgf_anchor=8,
+    )
+    kwargs.update(overrides)
+    return ModelConfig(**kwargs)
+
+
+class TestSGF(unittest.TestCase):
+    def test_short_sequence_matches_full_attention(self) -> None:
+        torch.manual_seed(0)
+        sgf_model = CausalTransformer(tiny_sgf()).eval()
+        plain = CausalTransformer(tiny_sgf(sgf_wells=0)).eval()
+        plain.load_state_dict(sgf_model.state_dict())
+        ids = torch.randint(0, 512, (1, 20))
+        with torch.no_grad():
+            out_sgf = sgf_model(ids)
+            out_plain = plain(ids)
+        torch.testing.assert_close(out_sgf, out_plain, atol=1e-5, rtol=1e-5)
+
+    def test_long_input_stays_in_budget_and_generates(self) -> None:
+        torch.manual_seed(0)
+        model = CausalTransformer(tiny_sgf()).eval()
+        prompt = torch.randint(0, 512, (1, 48))
+        generated = model.generate(prompt.clone(), max_new_tokens=6)
+        self.assertEqual(generated.shape, (1, 54))
+        # Cache: kuyular budjette, sunulan uzunluk frame cap'inde.
+        cache = None
+        with torch.no_grad():
+            for start in range(0, 48, 16):
+                _, cache = model(prompt[:, start : start + 16],
+                                 past_key_values=cache, use_cache=True)
+        self.assertLessEqual(cache.length, 8 + 16 + 16)
+        self.assertLessEqual(cache.layers[0][2].shape[2], 16)
+
+    def test_sgf_and_latent_mutually_exclusive(self) -> None:
+        with self.assertRaises(ValueError):
+            tiny_sgf(latent_kv_dim=32)
+
+
 class TestQuantSchemes(unittest.TestCase):
     def test_asym_lattice_values(self) -> None:
         from bozkurt.model.ternary import QuantizedLinear
