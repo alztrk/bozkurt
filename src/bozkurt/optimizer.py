@@ -28,6 +28,29 @@ def _ns5(x: Tensor) -> Tensor:
     return x
 
 
+# Relaxed cubic NS5 katsayilari (arXiv:2606.00371 Tablo, l0=7e-3, pik 1.3):
+# her adim a_t*x + b_t*(x x^T) x; 5 adim x 2 matmul = 10 baskin matmul.
+_CUBIC_NS_COEFFS = (
+    (3.3656576, -3.3420992),
+    (2.5744352, -1.4957376),
+    (2.5368962, -1.4312570),
+    (2.4418906, -1.2764040),
+    (2.2230472, -0.9630650),
+)
+
+
+def _ns_cubic(x: Tensor) -> Tensor:
+    """Relaxed cubic Newton-Schulz (5 adim): tekill degerler [0.7, 1.3] bandina."""
+    x = x / (x.norm() + 1e-30)
+    if x.shape[0] <= x.shape[1]:
+        for a, b in _CUBIC_NS_COEFFS:
+            x = a * x + b * ((x @ x.t()) @ x)
+    else:
+        for a, b in _CUBIC_NS_COEFFS:
+            x = a * x + b * (x @ (x.t() @ x))
+    return x
+
+
 class HybridMuonAdamW(torch.optim.Optimizer):
     def __init__(
         self,
@@ -38,10 +61,12 @@ class HybridMuonAdamW(torch.optim.Optimizer):
         weight_decay: float = 0.01,
         momentum: float = 0.95,
         beta2_muon: float = 0.95,
+        ns_mode: str = "quintic",
     ) -> None:
         defaults = dict(
             lr=lr, betas=betas, eps=eps, weight_decay=weight_decay,
             momentum=momentum, beta2_muon=beta2_muon, use_muon=False,
+            ns_mode=ns_mode,
         )
         super().__init__(param_groups, defaults)
 
@@ -68,7 +93,7 @@ class HybridMuonAdamW(torch.optim.Optimizer):
                 state["row_v"] = torch.zeros(p.shape[0], device=p.device, dtype=torch.float32)
             buf = state["momentum_buf"]
             buf.mul_(beta1).add_(grad, alpha=1.0 - beta1)
-            ortho = _ns5(buf)
+            ortho = _ns_cubic(buf) if group.get("ns_mode") == "cubic" else _ns5(buf)
             row_v = state["row_v"]
             row_v.mul_(beta2).add_(
                 ortho.square().mean(dim=1), alpha=1.0 - beta2
