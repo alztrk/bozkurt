@@ -72,6 +72,108 @@ GRAMMAR_PAIRS = [
 ]
 
 
+def _generated_pairs() -> list[tuple[str, str]]:
+    pairs: list[tuple[str, str]] = []
+    past = {
+        "git": (["gittim", "gittin", "gitti", "gittik", "gittiniz", "gittiler"], "okula"),
+        "gel": (["geldim", "geldin", "geldi", "geldik", "geldiniz", "geldiler"], "eve"),
+        "al": (["aldım", "aldın", "aldı", "aldık", "aldınız", "aldılar"], "ekmeği"),
+        "ver": (["verdim", "verdin", "verdi", "verdik", "verdiniz", "verdiler"], "mektubu"),
+        "oku": (["okudum", "okudun", "okudu", "okuduk", "okudunuz", "okudular"], "kitabı"),
+        "yaz": (["yazdım", "yazdın", "yazdı", "yazdık", "yazdınız", "yazdılar"], "mektubu"),
+        "gör": (["gördüm", "gördün", "gördü", "gördük", "gördünüz", "gördüler"], "arkadaşı"),
+        "yap": (["yaptım", "yaptın", "yaptı", "yaptık", "yaptınız", "yaptılar"], "ödevini"),
+    }
+    for forms, ctx in past.values():
+        pairs.append((f"Ben dün {ctx} {forms[0]}.", f"Ben dün {ctx} {forms[2]}."))
+        pairs.append((f"Biz dün {ctx} {forms[3]}.", f"Biz dün {ctx} {forms[4]}."))
+    present = {
+        "gel": (["geliyorum", "geliyorsun", "geliyor", "geliyoruz", "geliyorsunuz", "geliyorlar"], "eve"),
+        "git": (["gidiyorum", "gidiyorsun", "gidiyor", "gidiyoruz", "gidiyorsunuz", "gidiyorlar"], "okula"),
+        "oku": (["okuyorum", "okuyorsun", "okuyor", "okuyoruz", "okuyorsunuz", "okuyorlar"], "kitabı"),
+        "ye": (["yiyorum", "yiyorsun", "yiyor", "yiyoruz", "yiyorsunuz", "yiyorlar"], "yemeği"),
+        "iç": (["içiyorum", "içiyorsun", "içiyor", "içiyoruz", "içiyorsunuz", "içiyorlar"], "çayı"),
+    }
+    for forms, ctx in present.values():
+        pairs.append((f"Sen şu anda {ctx} {forms[1]}.", f"Sen şu anda {ctx} {forms[0]}."))
+        pairs.append((f"Biz şu anda {ctx} {forms[3]}.", f"Biz şu anda {ctx} {forms[2]}."))
+    future = {
+        "gel": (["geleceğim", "geleceksin", "gelecek", "geleceğiz", "geleceksiniz", "gelecekler"], "eve"),
+        "git": (["gideceğim", "gideceksin", "gidecek", "gideceğiz", "gideceksiniz", "gidecekler"], "okula"),
+        "oku": (["okuyacağım", "okuyacaksın", "okuyacak", "okuyacağız", "okuyacaksınız", "okuyacaklar"], "kitabı"),
+        "al": (["alacağım", "alacaksın", "alacak", "alacağız", "alacaksınız", "alacaklar"], "ekmeği"),
+        "yaz": (["yazacağım", "yazacaksın", "yazacak", "yazacağız", "yazacaksınız", "yazacaklar"], "mektubu"),
+    }
+    for forms, ctx in future.values():
+        pairs.append((f"Ben yarın {ctx} {forms[0]}.", f"Ben yarın {ctx} {forms[2]}."))
+        pairs.append((f"Siz yarın {ctx} {forms[4]}.", f"Siz yarın {ctx} {forms[3]}."))
+    neg_past = {
+        "gel": (["gelmedim", "gelmedin", "gelmedi", "gelmedik", "gelmediniz", "gelmediler"], "eve"),
+        "oku": (["okumadım", "okumadın", "okumadı", "okumadık", "okumadınız", "okumadılar"], "kitabı"),
+    }
+    for forms, ctx in neg_past.values():
+        pairs.append((f"Ben dün {ctx} {forms[0]}.", f"Ben dün {ctx} {forms[1]}."))
+        pairs.append((f"Biz dün {ctx} {forms[3]}.", f"Biz dün {ctx} {forms[4]}."))
+    evidential = {
+        "gel": (["gelmişim", "gelmişsin", "gelmiş", "gelmişiz", "gelmişsiniz", "gelmişler"], "eve"),
+        "yap": (["yapmışım", "yapmışsın", "yapmış", "yapmışız", "yapmışsınız", "yapmışlar"], "ödevini"),
+    }
+    for forms, ctx in evidential.values():
+        pairs.append((f"Sen {ctx} {forms[1]}.", f"Sen {ctx} {forms[0]}."))
+        pairs.append((f"Biz {ctx} {forms[3]}.", f"Biz {ctx} {forms[2]}."))
+    aorist = {
+        "yaz": (["yazarım", "yazarsın", "yazar", "yazarız", "yazarsınız", "yazarlar"], "her gün mektup"),
+        "oku": (["okurum", "okursun", "okur", "okuruz", "okursunuz", "okurlar"], "her akşam kitap"),
+        "gel": (["gelirim", "gelirsin", "gelir", "geliriz", "gelirsiniz", "gelirler"], "her sabah erken"),
+    }
+    for forms, ctx in aorist.values():
+        pairs.append((f"Sen {ctx} {forms[1]}.", f"Sen {ctx} {forms[0]}."))
+        pairs.append((f"Biz {ctx} {forms[3]}.", f"Biz {ctx} {forms[4]}."))
+    explicit = [
+        ("Kitabı arabayla eve götürdüm.", "Kitabı arabale eve götürdüm."),
+        ("Okula trenle gittik.", "Okula trenla gittik."),
+        ("Şehir merkezine otobüsle ulaştık.", "Şehir merkezine otobüsla ulaştık."),
+        ("Mektubu kalemle yazdım.", "Mektubu kalemla yazdım."),
+        ("Çocuk evde uyuyor.", "Çocuk evda uyuyor."),
+        ("Kitap masada duruyor.", "Kitap masade duruyor."),
+        ("Çocuklar bahçede oynuyor.", "Çocuklar bahçda oynuyor."),
+        ("Araba sokakta park halinde.", "Araba sokakte park halinde."),
+        ("Okuldan erken çıktım.", "Okulden erken çıktım."),
+        ("Bahçeden eve girdim.", "Bahçdan eve girdim."),
+        ("İşten akşam döndüm.", "İştan akşam döndüm."),
+        ("Evler çok güzeldi.", "Evlar çok güzeldi."),
+        ("Arabalar yolda kaldı.", "Arabaler yolda kaldı."),
+        ("Çocuklar bahçede oynuyor.", "Çocukler bahçede oynuyor."),
+        ("Kitabımı dün kaybettim.", "Kitabimi dün kaybettim."),
+        ("O arabasını yeni aldı.", "O arabasini yeni aldı."),
+        ("Gözlüğümü masada unuttum.", "Gözlüğümi masada unuttum."),
+        ("Evini çok beğendim.", "Evinı çok beğendim."),
+        ("Yarın okula erken gideceğim.", "Yarın okulu erken gideceğim."),
+        ("Akşam eve döneceğim.", "Akşam evi döneceğim."),
+        ("Kitabı kutunun içine koydum.", "Kitabı kutunun içinde koydum."),
+        ("Arabayı evin yanına park ettik.", "Arabayı evin yanında park ettik."),
+        ("Her gün bir mektup yazarım.", "Her gün bir mektup yazirim."),
+        ("Her akşam kitap okurum.", "Her akşam kitap okurim."),
+        ("Benim arabam çok hızlı.", "Benim araban çok hızlı."),
+        ("Senin araban çok hızlı.", "Senin arabam çok hızlı."),
+        ("Bizim arabamız çok hızlı.", "Bizim arabası çok hızlı."),
+        ("Sizin arabanız çok hızlı.", "Sizin arabamız çok hızlı."),
+        ("Benim kitabım masada.", "Benim kitabın masada."),
+        ("Ben bir öğretmenim.", "Ben bir öğretmensin."),
+        ("Sen bir öğretmensin.", "Sen bir öğretmenim."),
+        ("Biz öğrenciyiz.", "Biz öğrencisiniz."),
+        ("O bir doktordur.", "O bir doktorsun."),
+        ("Yarın geliyor musun?", "Yarın geliyor misin?"),
+        ("Okula mı gidiyorsun?", "Okulamı gidiyorsun?"),
+        ("Kitabı okudun mu?", "Kitabı okudunmu?"),
+    ]
+    pairs.extend(explicit)
+    return pairs
+
+
+GRAMMAR_PAIRS = list(dict.fromkeys(GRAMMAR_PAIRS + _generated_pairs()))
+
+
 def download_only() -> int:
     from huggingface_hub import snapshot_download
 
@@ -272,7 +374,7 @@ def main() -> int:
         row = res["model"].ljust(16)
         row += "".join(str(res["bpb"].get(f"{l}/{c}", "-")).ljust(14) for l, c in texts)
         print(row)
-    print("\n--- TR gramer dogrulugu (22 cift) ---")
+    print(f"\n--- TR gramer dogrulugu ({len(GRAMMAR_PAIRS)} cift) ---")
     for res in results:
         g = res.get("grammar", {})
         print(res["model"].ljust(16), f"{g.get('correct', '-')}/{g.get('total', '-')}",
