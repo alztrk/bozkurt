@@ -335,6 +335,26 @@ class TestQuantSchemes(unittest.TestCase):
         self.assertEqual(cfg.quant_ema, 0.9)
         self.assertEqual(cfg.quant_ewgs, 1.0)
 
+    def test_anneal_t_zero_is_plain_linear(self) -> None:
+        from bozkurt.model.ternary import QuantizedLinear
+
+        torch.manual_seed(0)
+        layer = QuantizedLinear(8, 4, scheme="asym2", ratio=0.2)
+        layer.anneal_t = 0.0
+        x = torch.randn(2, 8)
+        expected = torch.nn.functional.linear(x, layer.weight)
+        torch.testing.assert_close(layer(x), expected, atol=1e-6, rtol=1e-5)
+
+    def test_init_on_lattice_snaps_initial_draw(self) -> None:
+        from bozkurt.model.ternary import QuantizedLinear
+
+        torch.manual_seed(7)
+        plain = QuantizedLinear(16, 4, scheme="asym2", ratio=0.2)
+        snapped_at_init = plain.quantized_weight().clone()
+        torch.manual_seed(7)
+        snapped = QuantizedLinear(16, 4, scheme="asym2", ratio=0.2, init_on_lattice=True)
+        torch.testing.assert_close(snapped.weight.detach(), snapped_at_init, atol=1e-7, rtol=0)
+
     def test_scheme_validation(self) -> None:
         with self.assertRaises(ValueError):
             tiny_hlt(quant_scheme="yok")

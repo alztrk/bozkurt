@@ -79,6 +79,9 @@ class ModelConfig:
     quant_ema: float = 0.0
     quant_ewgs: float = 0.0
     quant_learn_scale: bool = False
+    quant_anneal_steps: int = 0
+    quant_snap: float = 0.0
+    quant_init_lattice: bool = False
     quant_lr_scale: float = 1.0
     subln: bool = False
 
@@ -155,6 +158,8 @@ class ModelConfig:
             raise ValueError("quant_ema [0,1) araliginda olmali")
         if self.quant_ewgs < 0.0:
             raise ValueError("quant_ewgs negatif olmamali")
+        if self.quant_anneal_steps < 0 or self.quant_snap < 0.0:
+            raise ValueError("quant_anneal_steps/quant_snap negatif olmamali")
         if self.quant_lr_scale <= 0.0:
             raise ValueError("quant_lr_scale pozitif olmali")
 
