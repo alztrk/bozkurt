@@ -24,6 +24,14 @@ path = "src/bin/pack.rs"
 name = "unpack"
 path = "src/bin/unpack.rs"
 
+[[bin]]
+name = "fertility"
+path = "src/bin/fertility.rs"
+
+[[bin]]
+name = "classify_append"
+path = "src/bin/classify_append.rs"
+
 [dependencies]
 whatlang = "0.18"
 blake2b_simd = "1.0"
