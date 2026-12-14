@@ -87,6 +87,36 @@ def quantize_weight(
     raise ValueError(f"bilinmeyen quant semasi: {scheme!r}")
 
 
+class _EwgsSTE(torch.autograd.Function):
+    """EWGS (Lee et al. 2021): g_w = g_q * (1 + delta*sign(g_q)*(w-q)/alpha)."""
+
+    @staticmethod
+    def forward(ctx, w: Tensor, q: Tensor, alpha: Tensor, delta: float) -> Tensor:
+        ctx.save_for_backward(w, q, alpha)
+        ctx.delta = delta
+        return q
+
+    @staticmethod
+    def backward(ctx, grad_out: Tensor):
+        w, q, alpha = ctx.saved_tensors
+        err = (w.float() - q.float()) / alpha.float()
+        factor = 1.0 + ctx.delta * torch.sign(grad_out.float()) * err
+        factor = factor.clamp(min=0.1, max=3.0)
+        return grad_out * factor.to(grad_out.dtype), None, None, None
+
+
+def _row_alpha(w: Tensor, scheme: QuantScheme) -> Tensor:
+    """EWGS normalizasyonu icin satir olcegi (asym2'de taraf-bazli)."""
+    if scheme == "asym2":
+        pos = w >= 0
+        cnt_pos = pos.sum(dim=1, keepdim=True).clamp_min(1)
+        cnt_neg = (w.size(1) - pos.sum(dim=1, keepdim=True)).clamp_min(1)
+        alpha_pos = (w.clamp_min(0).sum(dim=1, keepdim=True) / cnt_pos).clamp_min(1e-8)
+        alpha_neg = (w.clamp_max(0).sum(dim=1, keepdim=True).neg() / cnt_neg).clamp_min(1e-8)
+        return torch.where(pos, alpha_pos, alpha_neg)
+    return w.abs().mean(dim=1, keepdim=True).clamp_min(1e-8)
+
+
 class QuantizedLinear(nn.Module):
     def __init__(
         self,
@@ -97,8 +127,12 @@ class QuantizedLinear(nn.Module):
         penalty: float = 0.01,
         debias: bool = False,
         ema: float = 0.0,
+        ewgs: float = 0.0,
+        learn_scale: bool = False,
     ) -> None:
         super().__init__()
+        if learn_scale and scheme not in ("ternary", "sym13"):
+            raise ValueError("learn_scale yalniz ternary/sym13 semalariyla kullanilir")
         self.in_features = in_features
         self.out_features = out_features
         self.scheme = scheme
@@ -106,16 +140,29 @@ class QuantizedLinear(nn.Module):
         self.penalty = penalty
         self.debias = debias
         self.ema = ema
+        self.ewgs = ewgs
+        self.learn_scale = learn_scale
         self.weight = nn.Parameter(torch.empty(out_features, in_features))
         nn.init.normal_(self.weight, mean=0.0, std=0.02)
         if ema > 0.0:
             # Nicemleme hedefi yavas hareket eden EMA'dan: esik salinimini sonumluyor.
             self.register_buffer("ema_weight", self.weight.detach().clone())
+        if learn_scale:
+            init_alpha = self.weight.detach().abs().mean(dim=1, keepdim=True).clamp_min(1e-8)
+            self.log_alpha = nn.Parameter(torch.log(init_alpha))
 
     def quantized_weight(self) -> Tensor:
         buffer = getattr(self, "ema_weight", None)
         src = buffer if buffer is not None else self.weight.detach()
-        return quantize_weight(src.float(), self.scheme, self.ratio, self.penalty)
+        src = src.float()
+        if self.learn_scale:
+            alpha = torch.exp(self.log_alpha.float())
+            scaled = src / alpha
+            scaled_ste = scaled + (torch.round(scaled) - scaled).detach()
+            if self.scheme == "ternary":
+                return torch.clamp(scaled_ste, -1.0, 1.0) * alpha
+            return torch.clamp(scaled_ste * 3.0, -6.0, 6.0) * (alpha / 3.0)
+        return quantize_weight(src, self.scheme, self.ratio, self.penalty)
 
     def forward(self, x: Tensor) -> Tensor:
         w = self.weight
@@ -123,7 +170,14 @@ class QuantizedLinear(nn.Module):
             with torch.no_grad():
                 self.ema_weight.mul_(self.ema).add_(w.detach(), alpha=1.0 - self.ema)
         q = self.quantized_weight()
-        w_ste = w + (q - w.detach()).to(w.dtype)
+        if self.learn_scale:
+            # Olcek gradyani LSQ benzeri yoldan akar (scaled_ste uretti).
+            w_ste = q.to(w.dtype) + (w - w.detach())
+        elif self.ewgs > 0.0:
+            alpha = _row_alpha(w.detach().float(), self.scheme)
+            w_ste = _EwgsSTE.apply(w, q, alpha, self.ewgs)
+        else:
+            w_ste = w + (q - w.detach()).to(w.dtype)
         y = F.linear(x, w_ste)
         if self.debias:
             # Satir ortalamasi bias ini sifirla: c = mean(w - q) (sabit terim).
@@ -148,11 +202,14 @@ def make_linear(
     penalty: float = 0.01,
     debias: bool = False,
     ema: float = 0.0,
+    ewgs: float = 0.0,
+    learn_scale: bool = False,
 ) -> nn.Module:
     """Config bayragina gore QuantizedLinear ya da standart (biassiz) Linear."""
     if ternary:
         return QuantizedLinear(
             in_features, out_features, scheme=scheme, ratio=ratio,
-            penalty=penalty, debias=debias, ema=ema,
+            penalty=penalty, debias=debias, ema=ema, ewgs=ewgs,
+            learn_scale=learn_scale,
         )
     return nn.Linear(in_features, out_features, bias=False)

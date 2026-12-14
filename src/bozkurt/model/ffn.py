@@ -16,7 +16,8 @@ class SwiGLU(nn.Module):
         scheme, ratio = config.quant_scheme, config.quant_ratio
         extra = dict(
             penalty=config.quant_penalty, debias=config.quant_debias,
-            ema=config.quant_ema,
+            ema=config.quant_ema, ewgs=config.quant_ewgs,
+            learn_scale=config.quant_learn_scale,
         )
         self.ffn_dim = config.ffn_dim
         self.gate_up_proj = make_linear(

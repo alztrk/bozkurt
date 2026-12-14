@@ -171,7 +171,8 @@ class SelfAttention(nn.Module):
             return make_linear(
                 ternary, in_f, out_f, config.quant_scheme, config.quant_ratio,
                 penalty=config.quant_penalty, debias=config.quant_debias,
-                ema=config.quant_ema,
+                ema=config.quant_ema, ewgs=config.quant_ewgs,
+                learn_scale=config.quant_learn_scale,
             )
 
         if self.latent_mode:
