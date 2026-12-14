@@ -294,6 +294,47 @@ class TestQuantSchemes(unittest.TestCase):
         expected = torch.nn.functional.linear(x, q) + c.t() * x.sum(dim=-1, keepdim=True)
         torch.testing.assert_close(layer(x), expected, atol=1e-5, rtol=1e-5)
 
+    def test_ewgs_gradient_scaling(self) -> None:
+        from bozkurt.model.ternary import QuantizedLinear, quantize_weight
+
+        torch.manual_seed(0)
+        layer = QuantizedLinear(4, 2, scheme="ternary", ewgs=1.0)
+        with torch.no_grad():
+            layer.weight.copy_(torch.tensor([[0.4, -0.1, 0.9, -0.2]] * 2))
+        x = torch.ones(1, 4)
+        loss = layer(x).sum()
+        loss.backward()
+        w = layer.weight.detach()
+        alpha = w.abs().mean(dim=1, keepdim=True)
+        q = quantize_weight(w, "ternary")
+        err = (w - q) / alpha
+        expected = (1.0 + torch.sign(torch.tensor(1.0)) * err).clamp(0.1, 3.0)
+        # grad_out her elemanda 1 (x=1, sum) -> grad = factor
+        torch.testing.assert_close(layer.weight.grad.float(), expected, atol=1e-5, rtol=1e-4)
+
+    def test_learn_scale_gradient_flows(self) -> None:
+        from bozkurt.model.ternary import QuantizedLinear
+
+        layer = QuantizedLinear(8, 4, scheme="sym13", learn_scale=True)
+        loss = layer(torch.randn(2, 8)).sum()
+        loss.backward()
+        self.assertIsNotNone(layer.log_alpha.grad)
+        self.assertTrue(torch.isfinite(layer.log_alpha.grad).all())
+        self.assertGreater(float(layer.log_alpha.grad.abs().sum()), 0.0)
+        with self.assertRaises(ValueError):
+            QuantizedLinear(8, 4, scheme="asym2", learn_scale=True)
+
+    def test_ternary_preset(self) -> None:
+        from bozkurt.config import get_ternary_config
+
+        cfg = get_ternary_config("50m")
+        self.assertTrue(cfg.ternary_weights)
+        self.assertEqual(cfg.quant_scheme, "asym2")
+        self.assertTrue(cfg.subln)
+        self.assertTrue(cfg.quant_debias)
+        self.assertEqual(cfg.quant_ema, 0.9)
+        self.assertEqual(cfg.quant_ewgs, 1.0)
+
     def test_scheme_validation(self) -> None:
         with self.assertRaises(ValueError):
             tiny_hlt(quant_scheme="yok")

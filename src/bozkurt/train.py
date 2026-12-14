@@ -23,6 +23,7 @@ from bozkurt.config import (
     get_hybrid_fp_config,
     get_hlt_config,
     get_model_config,
+    get_ternary_config,
 )
 from bozkurt.dataset import TokenBatcher, load_shards, split_train_validation
 from bozkurt.model.transformer import CausalTransformer
@@ -475,6 +476,8 @@ def main() -> None:
     )
     parser.add_argument("--quant-ratio", type=float, default=0.3)
     parser.add_argument("--quant-debias", action="store_true")
+    parser.add_argument("--ternary-plus", action="store_true",
+                        help="Ternary++ preseti (SubLN+debias+EMA+EWGS; --quant-scheme ile sema)")
     parser.add_argument("--optimizer", choices=("adamw", "normuon"), default="adamw")
     parser.add_argument("--muon-lr", type=float, default=0.02)
     parser.add_argument("--compile", action="store_true")
@@ -496,6 +499,11 @@ def main() -> None:
             quant_debias=args.quant_debias,
             window_backend="flex" if args.compile else "mask",
             max_seq_len=args.sequence_length,
+        )
+    elif args.ternary_plus:
+        config_override = get_ternary_config(
+            args.model_size, scheme=args.quant_scheme,
+            quant_ratio=args.quant_ratio, max_seq_len=args.sequence_length,
         )
     elif args.hybrid_fp:
         config_override = get_hybrid_fp_config(

@@ -77,6 +77,8 @@ class ModelConfig:
     sgf_window: int = 256
     sgf_anchor: int = 32
     quant_ema: float = 0.0
+    quant_ewgs: float = 0.0
+    quant_learn_scale: bool = False
     quant_lr_scale: float = 1.0
     subln: bool = False
 
@@ -151,6 +153,8 @@ class ModelConfig:
             raise ValueError("SGF ve latent KV birlikte kullanilamaz")
         if not 0.0 <= self.quant_ema < 1.0:
             raise ValueError("quant_ema [0,1) araliginda olmali")
+        if self.quant_ewgs < 0.0:
+            raise ValueError("quant_ewgs negatif olmamali")
         if self.quant_lr_scale <= 0.0:
             raise ValueError("quant_lr_scale pozitif olmali")
 
@@ -375,6 +379,37 @@ def get_hybrid_fp_config(
         quant_ratio=quant_ratio,
         quant_debias=quant_debias,
         window_backend=window_backend,
+    )
+
+
+def get_ternary_config(
+    name: str,
+    *,
+    scheme: str = "asym2",
+    quant_ratio: float = 0.2,
+    quant_ewgs: float = 1.0,
+    quant_learn_scale: bool = False,
+    quant_ema: float = 0.9,
+    max_seq_len: int | None = None,
+) -> ModelConfig:
+    """Ternary++ preseti: SubLN + debias + EMA + EWGS ile nicemlenmis base govde.
+
+    Pilotlarda tek basina asym2'nin bedeli kucuktu; bu preset STE
+    kararsizligi/churn/bias mitiklerini bir arada acar.
+    """
+    base = get_model_config(name)
+    if max_seq_len is not None:
+        base = replace(base, max_seq_len=max_seq_len)
+    return replace(
+        base,
+        ternary_weights=True,
+        quant_scheme=scheme,
+        quant_ratio=quant_ratio,
+        quant_debias=True,
+        quant_ema=quant_ema,
+        quant_ewgs=quant_ewgs,
+        quant_learn_scale=quant_learn_scale,
+        subln=True,
     )
 
 
