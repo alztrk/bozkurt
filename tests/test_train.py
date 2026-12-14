@@ -161,6 +161,23 @@ class TrainLoopTests(unittest.TestCase):
 
             gc.collect()
 
+    def test_mtp_auxiliary_loss_smoke(self) -> None:
+        from dataclasses import replace
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = small_settings(tmp, steps=2)
+            cfg = replace(base.model_config_override, mtp_depth=1)
+            settings = small_settings(
+                tmp, steps=2, model_config_override=cfg, mtp_weight=0.3,
+            )
+            settings.data_dir = base.data_dir
+            train(settings)
+            self.assertTrue(Path(settings.output).exists())
+            payload = torch.load(settings.output, weights_only=True)
+            self.assertTrue(
+                any("mtp_heads" in k for k in payload["model"])
+            )
+
     def test_fused_ce_path_with_fake_liger(self) -> None:
         import sys
         import types
