@@ -1554,6 +1554,309 @@ pub fn first_btok_token_count(dir: &Path) -> Option<usize> {
     Some(tokens.len())
 }
 
+// ---------------------------------------------------------------------------
+// Fertility olcumu (Python scripts/fertility.py ile ayni sayaclar).
+// ---------------------------------------------------------------------------
+
+pub struct FertilityStat {
+    pub tokens: u64,
+    pub words: u64,
+    pub chars: u64,
+}
+
+/// Bir dil icin token/kelime/karakter sayimi: metinler paralel okunur,
+/// token sayisi baslik + dosya boyutundan hesaplanir (BTID v2).
+pub fn fertility_for(
+    filtered_lang: &Path,
+    tokenized_lang: &Path,
+    workers: usize,
+) -> Result<FertilityStat, String> {
+    use std::io::Read as _;
+
+    let workers = workers.max(1);
+    let mut words: u64 = 0;
+    let mut chars: u64 = 0;
+    if filtered_lang.is_dir() {
+        let files = collect_txt_files(filtered_lang)?;
+        let next = AtomicUsize::new(0);
+        let files_ref = &files;
+        let partials: Vec<(u64, u64)> = std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for _ in 0..workers {
+                let next_ref = &next;
+                handles.push(scope.spawn(move || -> Result<(u64, u64), String> {
+                    let (mut w, mut c) = (0u64, 0u64);
+                    loop {
+                        let index = next_ref.fetch_add(1, Ordering::SeqCst);
+                        if index >= files_ref.len() {
+                            break;
+                        }
+                        let bytes = fs::read(&files_ref[index]).map_err(|e| e.to_string())?;
+                        let text = String::from_utf8_lossy(&bytes);
+                        w += text.split_whitespace().count() as u64;
+                        c += text.chars().count() as u64;
+                    }
+                    Ok((w, c))
+                }));
+            }
+            let mut results = Vec::new();
+            for handle in handles {
+                match handle.join() {
+                    Ok(Ok(partial)) => results.push(partial),
+                    Ok(Err(message)) => return Err(message),
+                    Err(_) => return Err("is parcacigi panikledi".to_string()),
+                }
+            }
+            Ok::<Vec<(u64, u64)>, String>(results)
+        })?;
+        for (w, c) in partials {
+            words += w;
+            chars += c;
+        }
+    }
+    let mut tokens: u64 = 0;
+    if tokenized_lang.is_dir() {
+        for path in collect_suffix_files(tokenized_lang, ".btok")? {
+            let len = fs::metadata(&path).map_err(|e| e.to_string())?.len();
+            if len < 20 || (len - 20) % 2 != 0 {
+                return Err(format!("BTID token alani bozuk: {}", path.display()));
+            }
+            let mut header = [0u8; 20];
+            fs::File::open(&path)
+                .and_then(|mut f| f.read_exact(&mut header))
+                .map_err(|e| e.to_string())?;
+            if &header[0..4] != b"BTID" {
+                return Err(format!("BTID magic gecersiz: {}", path.display()));
+            }
+            let version = u16::from_le_bytes(header[4..6].try_into().unwrap());
+            if version != 2 {
+                return Err(format!("desteklenmeyen BTID surumu: {version}"));
+            }
+            tokens += (len - 20) / 2;
+        }
+    }
+    Ok(FertilityStat { tokens, words, chars })
+}
+
+// ---------------------------------------------------------------------------
+// Filtrelenmis havuzu anahtar kelimeyle kategorilere ekleme
+// (Python append_filtered_categories.py ile ayni semantik).
+// ---------------------------------------------------------------------------
+
+fn history_keywords(lang: &str) -> &'static [&'static str] {
+    match lang {
+        "tr" => &[
+            "tarih", "savaş", "imparatorluk", "osmanlı", "cumhuriyetin kuruluş", "yüzyıl",
+            "dönem", "krallık", "fetih", "antlaşma",
+        ],
+        _ => &[
+            "history", "war", "empire", "century", "kingdom", "battle", "treaty", "ancient",
+            "dynasty",
+        ],
+    }
+}
+
+fn culture_keywords(lang: &str) -> &'static [&'static str] {
+    match lang {
+        "tr" => &[
+            "edebiyat", "roman", "şiir", "sanat", "müzik", "sinema", "tiyatro", "gelenek",
+            "halk", "ressam", "yazar",
+        ],
+        _ => &[
+            "literature", "novel", "poetry", "art", "music", "film", "theatre", "theater",
+            "tradition", "painter", "writer",
+        ],
+    }
+}
+
+fn contains_keyword(text_lower: &str, keywords: &[&str]) -> bool {
+    keywords.iter().any(|k| text_lower.contains(k))
+}
+
+fn classify_record(record: &str, lang: &str) -> &'static str {
+    let head: String = record.chars().take(4000).collect();
+    let lowered = head.to_lowercase();
+    if contains_keyword(&lowered, history_keywords(lang)) {
+        "history"
+    } else if contains_keyword(&lowered, culture_keywords(lang)) {
+        "culture"
+    } else {
+        "general"
+    }
+}
+
+struct CategoryWriter {
+    directory: PathBuf,
+    category: String,
+    index: usize,
+    records: Vec<String>,
+    bytes: usize,
+    rows: Vec<(String, usize, String, String, String)>,
+}
+
+impl CategoryWriter {
+    fn new(directory: PathBuf, category: &str, start_index: usize) -> Self {
+        Self {
+            directory,
+            category: category.to_string(),
+            index: start_index,
+            records: Vec::new(),
+            bytes: 0,
+            rows: Vec::new(),
+        }
+    }
+
+    fn add(
+        &mut self,
+        record: &str,
+        lang: &str,
+        confidence: f64,
+        category: &str,
+    ) -> Result<(), String> {
+        self.records.push(record.to_string());
+        self.bytes += record.len() + 2;
+        self.rows.push((
+            format!("{category}/shard_{:05}.txt", self.index),
+            self.records.len(),
+            lang.to_string(),
+            format_confidence(confidence),
+            category.to_string(),
+        ));
+        if self.bytes >= 4 * 1024 * 1024 {
+            self.flush()?;
+        }
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), String> {
+        if self.records.is_empty() {
+            return Ok(());
+        }
+        fs::create_dir_all(&self.directory).map_err(|e| e.to_string())?;
+        let path = self.directory.join(format!("shard_{:05}.txt", self.index));
+        let body = format!("{}\n", self.records.join("\n\n"));
+        fs::write(&path, body).map_err(|e| e.to_string())?;
+        self.index += 1;
+        self.records.clear();
+        self.bytes = 0;
+        Ok(())
+    }
+}
+
+fn format_confidence(confidence: f64) -> String {
+    if confidence.fract() == 0.0 {
+        format!("{confidence:.1}")
+    } else {
+        format!("{confidence}")
+    }
+}
+
+fn next_shard_index(directory: &Path) -> usize {
+    let mut best: Option<usize> = None;
+    if let Ok(entries) = fs::read_dir(directory) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if let Some(stem) = name.strip_suffix(".txt") {
+                if let Some((_, num)) = stem.split_once('_') {
+                    if let Ok(value) = num.parse::<usize>() {
+                        best = Some(best.map_or(value, |b: usize| b.max(value)));
+                    }
+                }
+            }
+        }
+    }
+    best.map(|b| b + 1).unwrap_or(0)
+}
+
+/// Filtreli havuzu (kaynak manifesti opsiyonel) dil kategorilerine ekler;
+/// mevcut shard numaralandirma korunur, manifest'e satirlar appenda yazilir.
+pub fn append_classified(
+    source: &Path,
+    lang: &str,
+    target_root: &Path,
+    manifest_path: &Path,
+) -> Result<BTreeMap<String, usize>, String> {
+    if !source.is_dir() {
+        return Err(format!("kaynak yok: {}", source.display()));
+    }
+    let mut lang_map: HashMap<(String, usize), (String, f64)> = HashMap::new();
+    let source_manifest = source.join("language_manifest.csv");
+    if source_manifest.exists() {
+        let text = fs::read_to_string(&source_manifest).map_err(|e| e.to_string())?;
+        for line in text.lines().skip(1) {
+            let parts: Vec<&str> = line.split(',').collect();
+            if parts.len() >= 4 {
+                if let Ok(record) = parts[1].parse::<usize>() {
+                    let conf = parts[3].parse::<f64>().unwrap_or(0.0);
+                    lang_map.insert(
+                        (parts[0].to_string(), record),
+                        (parts[2].to_string(), conf),
+                    );
+                }
+            }
+        }
+    }
+    let mut writers: HashMap<&'static str, CategoryWriter> = HashMap::new();
+    for category in ["general", "culture", "history"] {
+        let start = next_shard_index(&target_root.join(category));
+        writers.insert(
+            category,
+            CategoryWriter::new(target_root.join(category), category, start),
+        );
+    }
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut shard_paths = collect_txt_files(source)?;
+    shard_paths.retain(|p| {
+        p.file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with("shard_"))
+    });
+    for shard_path in &shard_paths {
+        let shard_name = shard_path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let text = fs::read_to_string(shard_path).map_err(|e| e.to_string())?;
+        for (number, record) in split_records(&text).into_iter().enumerate() {
+            let (record_lang, conf) = lang_map
+                .get(&(shard_name.clone(), number + 1))
+                .cloned()
+                .unwrap_or_else(|| ("und".to_string(), 0.0));
+            let category = classify_record(&record, lang);
+            writers
+                .get_mut(category)
+                .unwrap()
+                .add(&record, &record_lang, conf, category)?;
+            *counts.entry(category.to_string()).or_insert(0) += 1;
+        }
+    }
+    let mut rows: Vec<(String, usize, String, String, String)> = Vec::new();
+    for category in ["general", "culture", "history"] {
+        let writer = writers.get_mut(category).unwrap();
+        writer.flush()?;
+        rows.extend(writer.rows.drain(..));
+    }
+    let existed = manifest_path.exists();
+    let mut out = String::new();
+    if !existed {
+        out.push_str("shard,record,lang,confidence,category\n");
+    }
+    for (shard, record, rlang, conf, category) in &rows {
+        out.push_str(&format!("{shard},{record},{rlang},{conf},{category}\n"));
+    }
+    if let Some(parent) = manifest_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(manifest_path)
+        .map_err(|e| e.to_string())?;
+    use std::io::Write as _;
+    file.write_all(out.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(counts)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1854,6 +2157,67 @@ mod tests {
         assert_eq!(got_a, tokens_a);
         assert_eq!(got_b, tokens_b);
         assert_eq!(first_btok_token_count(&out), Some(tokens_a.len()));
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn fertility_counts_words_chars_tokens() {
+        let base = std::env::temp_dir().join(format!(
+            "bozkurt-fert-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let filtered = base.join("filtered/tr");
+        let tokenized = base.join("tokenized/tr");
+        fs::create_dir_all(&filtered).unwrap();
+        fs::create_dir_all(&tokenized).unwrap();
+        fs::write(filtered.join("shard_00000.txt"), "bir iki üç dört\n\nbeş altı").unwrap();
+        write_btok(&tokenized.join("shard_00000.btok"), &[256, 1, 2, 3, 257], 16384, 42).unwrap();
+        let stat = fertility_for(&filtered, &tokenized, 2).unwrap();
+        assert_eq!(stat.words, 6);
+        assert_eq!(stat.chars, "bir iki üç dört\n\nbeş altı".chars().count() as u64);
+        assert_eq!(stat.tokens, 5);
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn append_classified_splits_categories() {
+        let base = std::env::temp_dir().join(format!(
+            "bozkurt-append-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let source = base.join("src");
+        let target = base.join("target");
+        fs::create_dir_all(&source).unwrap();
+        let history = "Osmanlı tarihi ve savaşlar üzerine uzun bir yazı";
+        let culture_rec = "Türk edebiyatı ve roman geleneği üzerine bir deneme";
+        let general = "Bugün hava çok güzel ve insanlar dışarıda yürüyüş yapıyor";
+        fs::write(
+            source.join("shard_00000.txt"),
+            format!("{history}\n\n{culture_rec}\n\n{general}\n"),
+        )
+        .unwrap();
+        fs::write(
+            source.join("language_manifest.csv"),
+            "shard,record,lang,confidence\nshard_00000.txt,1,tr,0.9900\nshard_00000.txt,2,tr,0.9800\nshard_00000.txt,3,tr,0.9700\n",
+        )
+        .unwrap();
+        let manifest = target.join("language_manifest.csv");
+        let counts = append_classified(&source, "tr", &target, &manifest).unwrap();
+        assert_eq!(counts.get("history"), Some(&1));
+        assert_eq!(counts.get("culture"), Some(&1));
+        assert_eq!(counts.get("general"), Some(&1));
+        let hist = fs::read_to_string(target.join("history/shard_00000.txt")).unwrap();
+        assert!(hist.contains("Osmanlı tarihi"));
+        let rows = fs::read_to_string(&manifest).unwrap();
+        assert!(rows.contains("history/shard_00000.txt,1,tr,0.99,history"), "{rows}");
         fs::remove_dir_all(&base).unwrap();
     }
 
