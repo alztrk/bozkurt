@@ -21,7 +21,7 @@ CKPT_DIR = Path("/content/checkpoints")
 
 ARMS = [
     ("adam_b8", []),
-    ("normuon_b8", ["--optimizer", "normuon", "--muon-lr", "0.02"]),
+    ("normuon_b8", ["--optimizer", "normuon", "--muon-lr", "0.002"]),
 ]
 
 
