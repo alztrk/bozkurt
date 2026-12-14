@@ -50,8 +50,10 @@ def configs() -> list[dict]:
         use_liger=True,
         profile=os.environ.get("BENCH_PROFILE", "") == "1",
     )
-    steps = _env_int("BENCH_STEPS", 60)
-    warmup = _env_int("BENCH_WARMUP", 20)
+    # Kisa olcum varsayilani: 30 adim/10 isinma, 60 adimla fark < %1 (14 Ara olcumu).
+    # Kesin karar gereken adaylarda BENCH_STEPS=120 + BENCH_REPEATS=3 ile tekrar.
+    steps = _env_int("BENCH_STEPS", 30)
+    warmup = _env_int("BENCH_WARMUP", 10)
     if os.environ.get("BENCH_MATRIX", "") == "sweep":
         out = []
         for arch, seq, batch in (
