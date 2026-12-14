@@ -12,8 +12,13 @@ path = "src/bin/tokenizer.rs"
 name = "filter"
 path = "src/bin/filter.rs"
 
+[[bin]]
+name = "subset"
+path = "src/bin/subset.rs"
+
 [dependencies]
 whatlang = "0.18"
+blake2b_simd = "1.0"
 
 [lib]
 name = "bozkurt_tools"

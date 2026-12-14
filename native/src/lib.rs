@@ -2,7 +2,7 @@
 //!
 //! Format sozlesmesi: docs/btid-format.md (BTID v2).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fs;
 use std::hash::Hasher;
 use std::io::{BufWriter, Write as _};
@@ -903,6 +903,451 @@ pub fn decode_btok(
     fs::write(out_path, decoded).map_err(|e| format!("cikti yazilamadi: {e}"))
 }
 
+// ---------------------------------------------------------------------------
+// Alt kume secimi (Python bozkurt.dataset.subset ile birebir ayni semantik:
+// blake2b-8(salt + tokenlar) % 10000 ile dokuman secimi, %5 holdout.
+// ---------------------------------------------------------------------------
+
+pub struct SubsetReport {
+    pub unique_tokens: u64,
+    pub pool_tokens: u64,
+    pub holdout_tokens: u64,
+    pub epochs: u64,
+    pub manifest_path: PathBuf,
+}
+
+/// Dokuman hash kesri binde biri: blake2b(digest_size=8) % 10000.
+pub fn hash_permille(tokens: &[u16], salt: &str) -> u16 {
+    let mut params = blake2b_simd::Params::new();
+    params.hash_length(8);
+    let mut state = params.to_state();
+    state.update(salt.as_bytes());
+    if cfg!(target_endian = "little") {
+        let bytes = unsafe {
+            std::slice::from_raw_parts(tokens.as_ptr() as *const u8, tokens.len() * 2)
+        };
+        state.update(bytes);
+    } else {
+        for token in tokens {
+            state.update(&token.to_le_bytes());
+        }
+    }
+    let out = state.finalize();
+    let mut digest = [0u8; 8];
+    digest.copy_from_slice(&out.as_bytes()[..8]);
+    (u64::from_le_bytes(digest) % 10000) as u16
+}
+
+fn subset_fraction(size_name: &str) -> Result<f64, String> {
+    match size_name {
+        "50m" => Ok(0.50),
+        "150m" => Ok(0.75),
+        "300m" | "500m" | "750m" | "1b" => Ok(1.00),
+        _ => Err(format!("bilinmeyen boyut: {size_name}")),
+    }
+}
+
+fn nominal_params(size_name: &str) -> Result<u64, String> {
+    // Python ModelConfig.parameter_count (baz preset) degerleri.
+    match size_name {
+        "50m" => Ok(50_148_864),
+        "150m" => Ok(149_894_400),
+        "300m" => Ok(299_414_528),
+        "500m" => Ok(502_723_840),
+        "750m" => Ok(747_778_560),
+        "1b" => Ok(1_009_858_560),
+        _ => Err(format!("bilinmeyen boyut: {size_name}")),
+    }
+}
+
+fn category_share(category: &str) -> f64 {
+    match category {
+        "general" => 0.40,
+        "culture" => 0.20,
+        "history" => 0.15,
+        "code" => 0.15,
+        "math" => 0.10,
+        _ => 0.40,
+    }
+}
+
+fn doc_spans(tokens: &[u16], path: &Path) -> Result<Vec<(usize, usize)>, String> {
+    let starts: Vec<usize> = tokens
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &t)| if t == BOS_ID { Some(i) } else { None })
+        .collect();
+    let ends: Vec<usize> = tokens
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &t)| if t == EOS_ID { Some(i) } else { None })
+        .collect();
+    if starts.len() != ends.len() {
+        return Err(format!(
+            "BOS/EOS sayisi uyusmuyor: {}",
+            path.display()
+        ));
+    }
+    Ok(starts.into_iter().zip(ends).map(|(s, e)| (s, e + 1)).collect())
+}
+
+fn collect_btok_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut files = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        for entry in fs::read_dir(&current).map_err(|e| e.to_string())? {
+            let path = entry.map_err(|e| e.to_string())?.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("btok"))
+            {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+fn stratum_of(path: &Path, master: &Path) -> (String, String) {
+    let relative = path.strip_prefix(master).unwrap_or(path);
+    let parts: Vec<String> = relative
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    if parts.len() >= 3 {
+        (parts[0].clone(), parts[1].clone())
+    } else {
+        ("und".to_string(), "general".to_string())
+    }
+}
+
+struct ShardInfo {
+    path: PathBuf,
+    stratum: (String, String),
+    hashes: Vec<u16>,
+    lens: Vec<u32>,
+}
+
+struct BufferWriter {
+    directory: PathBuf,
+    vocab_size: usize,
+    fingerprint: u64,
+    max_tokens: usize,
+    buf: Vec<u16>,
+    lens: VecDeque<usize>,
+    buffered_tokens: usize,
+    total_tokens: u64,
+    total_docs: u64,
+    index: usize,
+}
+
+impl BufferWriter {
+    fn new(directory: PathBuf, vocab_size: usize, fingerprint: u64, max_tokens: usize) -> Self {
+        Self {
+            directory,
+            vocab_size,
+            fingerprint,
+            max_tokens,
+            buf: Vec::new(),
+            lens: VecDeque::new(),
+            buffered_tokens: 0,
+            total_tokens: 0,
+            total_docs: 0,
+            index: 0,
+        }
+    }
+
+    fn feed(&mut self, tokens: &[u16]) -> Result<(), String> {
+        self.buf.extend_from_slice(tokens);
+        self.lens.push_back(tokens.len());
+        self.buffered_tokens += tokens.len();
+        self.total_tokens += tokens.len() as u64;
+        self.total_docs += 1;
+        while self.buffered_tokens >= self.max_tokens {
+            let mut acc = 0usize;
+            while acc < self.max_tokens {
+                match self.lens.pop_front() {
+                    Some(length) => acc += length,
+                    None => break,
+                }
+            }
+            if acc == 0 {
+                break;
+            }
+            self.write_chunk(acc)?;
+            self.buf.drain(..acc);
+            self.buffered_tokens -= acc;
+        }
+        Ok(())
+    }
+
+    fn write_chunk(&mut self, count: usize) -> Result<(), String> {
+        fs::create_dir_all(&self.directory).map_err(|e| e.to_string())?;
+        let path = self.directory.join(format!("shard_{:05}.btok", self.index));
+        write_btok(&path, &self.buf[..count], self.vocab_size, self.fingerprint)?;
+        self.index += 1;
+        Ok(())
+    }
+
+    fn flush_rest(&mut self) -> Result<(), String> {
+        if !self.buf.is_empty() {
+            let count = self.buf.len();
+            self.write_chunk(count)?;
+            self.buf.clear();
+            self.lens.clear();
+            self.buffered_tokens = 0;
+        }
+        Ok(())
+    }
+}
+
+/// Boyut bazli ic ice alt kume uretimi (bkz. Python subset.build_subset).
+/// Hash'ler tek paralel geciste hesaplanip saklanir; yazma seri ve sirali
+/// oldugu icin cikti Python surumuyle ayni dokuman secimini uretir.
+pub fn run_subset(
+    master: &Path,
+    output: &Path,
+    size_name: &str,
+    seed: u64,
+    workers: usize,
+) -> Result<SubsetReport, String> {
+    let workers = workers.max(1);
+    let fraction = subset_fraction(size_name)?;
+    let holdout_fraction = 0.05f64;
+    let shard_max_tokens = 2_000_000usize;
+    let shard_paths = collect_btok_files(master)?;
+    if shard_paths.is_empty() {
+        return Err(format!("ana havuzda .btok yok: {}", master.display()));
+    }
+    let mut strata_paths: BTreeMap<(String, String), Vec<PathBuf>> = BTreeMap::new();
+    for path in &shard_paths {
+        strata_paths
+            .entry(stratum_of(path, master))
+            .or_default()
+            .push(path.clone());
+    }
+
+    // Paralel asama: dokuman hash'leri + uzunluklari (tek gecis).
+    let tasks: Vec<(usize, PathBuf, String)> = shard_paths
+        .iter()
+        .enumerate()
+        .map(|(idx, path)| {
+            let stratum = stratum_of(path, master);
+            (idx, path.clone(), format!("{seed}:{}/{}", stratum.0, stratum.1))
+        })
+        .collect();
+    let next_task = AtomicUsize::new(0);
+    let tasks_ref = &tasks;
+    let partials: Vec<Vec<(usize, Vec<u16>, Vec<u32>, usize, u64)>> = std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for _ in 0..workers {
+            let next_ref = &next_task;
+            handles.push(scope.spawn(move || -> Result<Vec<(usize, Vec<u16>, Vec<u32>, usize, u64)>, String> {
+                let mut local = Vec::new();
+                loop {
+                    let index = next_ref.fetch_add(1, Ordering::SeqCst);
+                    if index >= tasks_ref.len() {
+                        break;
+                    }
+                    let (idx, path, salt) = &tasks_ref[index];
+                    let (vs, fp, tokens) = read_btok(path)?;
+                    let spans = doc_spans(&tokens, path)?;
+                    let mut hashes = Vec::with_capacity(spans.len());
+                    let mut lens = Vec::with_capacity(spans.len());
+                    for (start, end) in &spans {
+                        hashes.push(hash_permille(&tokens[*start..*end], salt));
+                        lens.push((end - start) as u32);
+                    }
+                    local.push((*idx, hashes, lens, vs, fp));
+                }
+                Ok(local)
+            }));
+        }
+        let mut results = Vec::new();
+        for handle in handles {
+            match handle.join() {
+                Ok(Ok(partial)) => results.push(partial),
+                Ok(Err(message)) => return Err(message),
+                Err(_) => return Err("is parcacigi panikledi".to_string()),
+            }
+        }
+        Ok::<Vec<Vec<(usize, Vec<u16>, Vec<u32>, usize, u64)>>, String>(results)
+    })?;
+
+    let mut infos: Vec<Option<ShardInfo>> = (0..shard_paths.len()).map(|_| None).collect();
+    let mut vocab_size: Option<usize> = None;
+    let mut fingerprint: Option<u64> = None;
+    for partial in partials {
+        for (idx, hashes, lens, vs, fp) in partial {
+            match (vocab_size, fingerprint) {
+                (None, None) => {
+                    vocab_size = Some(vs);
+                    fingerprint = Some(fp);
+                }
+                (Some(v0), Some(f0)) if (vs, fp) != (v0, f0) => {
+                    return Err("havuzdaki shard'lar farkli sozluk kullaniyor".to_string());
+                }
+                _ => {}
+            }
+            let path = shard_paths[idx].clone();
+            let stratum = stratum_of(&path, master);
+            infos[idx] = Some(ShardInfo {
+                path,
+                stratum,
+                hashes,
+                lens,
+            });
+        }
+    }
+    let (vocab_size, fingerprint) = match (vocab_size, fingerprint) {
+        (Some(v), Some(f)) => (v, f),
+        _ => return Err("havuz bos".to_string()),
+    };
+
+    let mut pool_tokens: BTreeMap<(String, String), u64> = BTreeMap::new();
+    for stratum in strata_paths.keys() {
+        pool_tokens.insert(stratum.clone(), 0);
+    }
+    for info in infos.iter().flatten() {
+        let mut total = 0u64;
+        for (hash, len) in info.hashes.iter().zip(info.lens.iter()) {
+            if (*hash as f64 / 10000.0) >= holdout_fraction {
+                total += *len as u64;
+            }
+        }
+        *pool_tokens.get_mut(&info.stratum).unwrap() += total;
+    }
+    let pool_total: u64 = pool_tokens.values().sum();
+    let unique_target_total = fraction * pool_total as f64;
+
+    let mut targets: BTreeMap<(String, String), f64> = BTreeMap::new();
+    for (lang, cat) in pool_tokens.keys() {
+        targets.insert(
+            (lang.clone(), cat.clone()),
+            (unique_target_total / 2.0) * category_share(cat),
+        );
+    }
+    for _ in 0..10 {
+        let capped: BTreeMap<(String, String), f64> = targets
+            .iter()
+            .map(|(s, t)| (s.clone(), t.min(pool_tokens[s] as f64)))
+            .collect();
+        let leftover = unique_target_total - capped.values().sum::<f64>();
+        if leftover <= 1.0 {
+            break;
+        }
+        let total_headroom: f64 = pool_tokens
+            .iter()
+            .map(|(s, p)| (*p as f64 - capped[s]).max(0.0))
+            .sum();
+        if total_headroom <= 0.0 {
+            break;
+        }
+        for (stratum, target) in targets.iter_mut() {
+            let room = pool_tokens[stratum] as f64 - capped[stratum];
+            if room > 0.0 {
+                *target += leftover * (room / total_headroom);
+            }
+        }
+    }
+    let inclusion: BTreeMap<(String, String), f64> = pool_tokens
+        .iter()
+        .map(|(s, p)| (s.clone(), (targets[s] / (*p as f64).max(1.0)).min(1.0)))
+        .collect();
+
+    // Seri yazma asamas: shard sirasiyla, dokuman sinirli bolmeli.
+    fs::create_dir_all(output).map_err(|e| e.to_string())?;
+    let holdout_root = output
+        .parent()
+        .map(|p| p.join("holdout"))
+        .unwrap_or_else(|| PathBuf::from("holdout"));
+    let mut writers: HashMap<(String, String), BufferWriter> = HashMap::new();
+    let mut holdout_writers: HashMap<(String, String), BufferWriter> = HashMap::new();
+    let mut included_docs: BTreeMap<(String, String), u64> = BTreeMap::new();
+    let mut holdout_tokens: u64 = 0;
+
+    for info in infos.iter().flatten() {
+        let stratum = info.stratum.clone();
+        let threshold = holdout_fraction + inclusion[&stratum] * (1.0 - holdout_fraction);
+        let (_vs, _fp, tokens) = read_btok(&info.path)?;
+        let spans = doc_spans(&tokens, &info.path)?;
+        let sub = writers.entry(stratum.clone()).or_insert_with(|| {
+            BufferWriter::new(
+                output.join(&stratum.0).join(&stratum.1),
+                vocab_size,
+                fingerprint,
+                shard_max_tokens,
+            )
+        });
+        let hold = holdout_writers.entry(stratum.clone()).or_insert_with(|| {
+            BufferWriter::new(
+                holdout_root.join(&stratum.0).join(&stratum.1),
+                vocab_size,
+                fingerprint,
+                shard_max_tokens,
+            )
+        });
+        let mut included = 0u64;
+        for (doc_index, &(start, end)) in spans.iter().enumerate() {
+            let frac = info.hashes[doc_index] as f64 / 10000.0;
+            if frac < holdout_fraction {
+                hold.feed(&tokens[start..end])?;
+            } else if frac < threshold {
+                sub.feed(&tokens[start..end])?;
+                included += 1;
+            }
+        }
+        *included_docs.entry(stratum).or_insert(0) += included;
+    }
+    for writer in writers.values_mut() {
+        writer.flush_rest()?;
+    }
+    for writer in holdout_writers.values_mut() {
+        writer.flush_rest()?;
+        holdout_tokens += writer.total_tokens;
+    }
+
+    let unique_total: u64 = writers.values().map(|w| w.total_tokens).sum();
+    let nominal = nominal_params(size_name)?;
+    let target_seen = 20 * nominal;
+    let denom = unique_total.max(1);
+    let epochs_unclamped = target_seen.div_ceil(denom);
+    let epochs = epochs_unclamped.clamp(1, 4);
+    let seen_tokens = unique_total * epochs;
+
+    let mut strata_json = String::new();
+    let mut first = true;
+    for (stratum, pool) in &pool_tokens {
+        if !first {
+            strata_json.push_str(",\n");
+        }
+        first = false;
+        let key = format!("{}/{}", stratum.0, stratum.1);
+        let uniq = writers.get(stratum).map(|w| w.total_tokens).unwrap_or(0);
+        let docs = included_docs.get(stratum).copied().unwrap_or(0);
+        strata_json.push_str(&format!(
+            "    \"{key}\": {{\"pool_tokens\": {pool}, \"unique_tokens\": {uniq}, \"documents_included\": {docs}, \"inclusion\": {}}}",
+            inclusion[stratum]
+        ));
+    }
+    let manifest = format!(
+        "{{\n  \"size\": \"{size_name}\",\n  \"seed\": {seed},\n  \"unique_fraction_of_pool\": {fraction},\n  \"pool_tokens\": {pool_total},\n  \"unique_tokens\": {unique_total},\n  \"holdout_tokens\": {holdout_tokens},\n  \"recommended_epochs\": {epochs},\n  \"seen_tokens\": {seen_tokens},\n  \"tokens_per_parameter_seen\": {},\n  \"vocab_size\": {vocab_size},\n  \"vocab_fingerprint\": {fingerprint},\n  \"strata\": {{\n{strata_json}\n  }}\n}}\n",
+        seen_tokens as f64 / nominal as f64
+    );
+    let manifest_path = output.join("manifest.json");
+    fs::write(&manifest_path, manifest).map_err(|e| e.to_string())?;
+    Ok(SubsetReport {
+        unique_tokens: unique_total,
+        pool_tokens: pool_total,
+        holdout_tokens,
+        epochs,
+        manifest_path,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1168,6 +1613,50 @@ mod tests {
         fs::create_dir_all(&output).unwrap();
         fs::write(output.join("x.txt"), "x").unwrap();
         assert!(run_filter(&input, &output, 1, 0).is_err());
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn hash_permille_matches_python_blake2b() {
+        // Python hashlib.blake2b(digest_size=8) ile ayni degerler (salt: "0:tr/general").
+        assert_eq!(hash_permille(&[256, 100, 200, 257], "0:tr/general"), 7501);
+        assert_eq!(hash_permille(&[256, 65, 66, 67, 257], "0:tr/general"), 414);
+        assert_eq!(hash_permille(&[300, 301, 302], "0:tr/general"), 1436);
+    }
+
+    #[test]
+    fn subset_end_to_end() {
+        let base = std::env::temp_dir().join(format!(
+            "bozkurt-subset-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let master = base.join("master");
+        let output = base.join("out");
+        for (lang, cat) in [("tr", "general"), ("en", "code")] {
+            let dir = master.join(lang).join(cat);
+            fs::create_dir_all(&dir).unwrap();
+            let mut tokens: Vec<u16> = Vec::new();
+            for doc in 0..30u16 {
+                tokens.push(BOS_ID);
+                for i in 0..40u16 {
+                    tokens.push(300 + (doc * 7 + i) % 500);
+                }
+                tokens.push(EOS_ID);
+            }
+            write_btok(&dir.join("shard_00000.btok"), &tokens, 16384, 42).unwrap();
+        }
+        let report = run_subset(&master, &output, "50m", 0, 2).unwrap();
+        assert!(report.unique_tokens > 0);
+        assert!(report.pool_tokens > report.unique_tokens);
+        let manifest = fs::read_to_string(output.join("manifest.json")).unwrap();
+        assert!(manifest.contains("\"size\": \"50m\""), "{manifest}");
+        assert!(manifest.contains("\"tr/general\""), "{manifest}");
+        let holdout = base.join("holdout");
+        assert!(holdout.join("tr/general/shard_00000.btok").exists());
         fs::remove_dir_all(&base).unwrap();
     }
 }
