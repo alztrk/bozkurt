@@ -167,7 +167,12 @@ def _text_field(row: dict) -> str:
     return ""
 
 
-def download_openwebtext2(writer: ShardWriter, limit: int | None, keywords: list[str] | None = None) -> None:
+def download_openwebtext2(
+    writer: ShardWriter,
+    limit: int | None,
+    keywords: list[str] | None = None,
+    skip: int = 0,
+) -> None:
     """OpenWebText2 tar'ini dogrudan akisla okur (her uye zstd'li JSONL parcasi).
 
     datasets/tar streaming katmani uye hizasini bozabildigi icin urllib+tarfile
@@ -194,6 +199,7 @@ def download_openwebtext2(writer: ShardWriter, limit: int | None, keywords: list
     except Exception:
         pass
     written_start = writer.total_records
+    skipped = 0
     decompressor = zstd.ZstdDecompressor()
     with urllib.request.urlopen(request) as response:
         with tarfile.open(fileobj=response, mode="r|*") as tar:
@@ -218,6 +224,9 @@ def download_openwebtext2(writer: ShardWriter, limit: int | None, keywords: list
                     except Exception:
                         continue
                     if keywords is not None and not contains_keyword(text, keywords):
+                        continue
+                    if skipped < skip:
+                        skipped += 1
                         continue
                     if text.strip():
                         writer.add(text)
@@ -389,8 +398,8 @@ def download_tr_general(writer: ShardWriter, limit: int | None) -> None:
         download_turkish_sentences(writer, remaining)
 
 
-def download_en_general(writer: ShardWriter, limit: int | None) -> None:
-    download_openwebtext2(writer, limit)
+def download_en_general(writer: ShardWriter, limit: int | None, skip: int = 0) -> None:
+    download_openwebtext2(writer, limit, skip=skip)
     remaining = _remaining(writer, limit)
     if remaining is None or remaining > 0:
         download_wikipedia(writer, "en", remaining)
@@ -442,6 +451,8 @@ def main() -> int:
     parser.add_argument("--category", choices=("code", "math", "history", "culture", "general"))
     parser.add_argument("--out-root", type=Path, default=ROOT / "data" / "raw")
     parser.add_argument("--limit", type=int, help="veri seti basina kayit siniri (smoke icin)")
+    parser.add_argument("--skip", type=int, default=0,
+                        help="OWT2: akisin basindan atlanacak belge sayisi (devam ettirme)")
     parser.add_argument("--source", choices=("all", "wiki", "finenews"), default="all")
     args = parser.parse_args()
 
@@ -466,7 +477,10 @@ def main() -> int:
             elif key in REGISTRY:
                 func, label = REGISTRY[key]
                 print(f"[{lang}/{category}] {label} indiriliyor...")
-                func(writer, args.limit)
+                if key == ("en", "general") and args.skip:
+                    download_en_general(writer, args.limit, skip=args.skip)
+                else:
+                    func(writer, args.limit)
                 print(f"  yazilan kayit: {writer.total_records}")
             else:
                 reason = PENDING.get(key, "aday yok")
