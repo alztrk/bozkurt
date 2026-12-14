@@ -764,8 +764,15 @@ pub fn write_btok(
     bytes.extend_from_slice(&0u16.to_le_bytes());
     bytes.extend_from_slice(&(vocab_size as u32).to_le_bytes());
     bytes.extend_from_slice(&fingerprint.to_le_bytes());
-    for token in tokens {
-        bytes.extend_from_slice(&token.to_le_bytes());
+    if cfg!(target_endian = "little") {
+        let raw = unsafe {
+            std::slice::from_raw_parts(tokens.as_ptr() as *const u8, tokens.len() * 2)
+        };
+        bytes.extend_from_slice(raw);
+    } else {
+        for token in tokens {
+            bytes.extend_from_slice(&token.to_le_bytes());
+        }
     }
     fs::write(path, bytes).map_err(|e| format!("btok yazilamadi: {e}"))
 }
@@ -784,9 +791,17 @@ pub fn read_btok(path: &Path) -> Result<(usize, u64, Vec<u16>), String> {
     if (bytes.len() - 20) % 2 != 0 {
         return Err("BTID token alani tek baytli (kesik)".to_string());
     }
-    let mut tokens = Vec::with_capacity((bytes.len() - 20) / 2);
-    for chunk in bytes[20..].chunks_exact(2) {
-        tokens.push(u16::from_le_bytes(chunk.try_into().unwrap()));
+    let count = (bytes.len() - 20) / 2;
+    let mut tokens = vec![0u16; count];
+    let src = unsafe { bytes.as_ptr().add(20) };
+    if cfg!(target_endian = "little") && (src as usize) % 2 == 0 {
+        unsafe {
+            std::ptr::copy_nonoverlapping(src as *const u16, tokens.as_mut_ptr(), count);
+        }
+    } else {
+        for (dst, chunk) in tokens.iter_mut().zip(bytes[20..].chunks_exact(2)) {
+            *dst = u16::from_le_bytes(chunk.try_into().unwrap());
+        }
     }
     Ok((vocab_size, fingerprint, tokens))
 }
