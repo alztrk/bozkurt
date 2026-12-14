@@ -57,6 +57,8 @@ class TrainSettings:
     fused_ce: bool = False
     optimizer_name: str = "adamw"
     muon_lr: float = 0.02
+    muon_ns: str = "quintic"
+    weight_decay: float = 0.01
     quant_anneal_steps: int = 0
     quant_snap: float = 0.0
     mtp_weight: float = 0.0
@@ -194,6 +196,8 @@ def train(settings: TrainSettings) -> Path:
                 {"params": other_params, "use_muon": False, "lr": settings.learning_rate},
             ],
             lr=settings.learning_rate,
+            weight_decay=settings.weight_decay,
+            ns_mode=settings.muon_ns,
         )
         quant_scale = config.quant_lr_scale if config.ternary_weights else 1.0
         lr_scales = [settings.muon_lr / settings.learning_rate * quant_scale, 1.0]
@@ -211,6 +215,7 @@ def train(settings: TrainSettings) -> Path:
                 {"params": other_params, "lr": settings.learning_rate},
             ],
             lr=settings.learning_rate,
+            weight_decay=settings.weight_decay,
             fused=(device.type == "cuda"),
         )
         lr_scales = [config.quant_lr_scale, 1.0]
@@ -218,6 +223,7 @@ def train(settings: TrainSettings) -> Path:
         optimizer = torch.optim.AdamW(
             model.parameters(),
             lr=settings.learning_rate,
+            weight_decay=settings.weight_decay,
             fused=(device.type == "cuda"),
         )
 
@@ -366,6 +372,7 @@ def train(settings: TrainSettings) -> Path:
                 "learning_rate": settings.learning_rate,
                 "seed": settings.seed,
                 "optimizer_name": settings.optimizer_name,
+                "muon_ns": settings.muon_ns,
             },
         }
 
@@ -520,6 +527,9 @@ def main() -> None:
                         help="Ternary++ preseti (SubLN+debias+EMA+EWGS; --quant-scheme ile sema)")
     parser.add_argument("--optimizer", choices=("adamw", "normuon"), default="adamw")
     parser.add_argument("--muon-lr", type=float, default=0.02)
+    parser.add_argument("--muon-ns", choices=("quintic", "cubic"), default="quintic",
+                        help="NS ortogonalizasyon bicimi (cubic: arXiv:2606.00371)")
+    parser.add_argument("--weight-decay", type=float, default=0.01)
     parser.add_argument("--quant-anneal-steps", type=int, default=0)
     parser.add_argument("--quant-snap", type=float, default=0.0)
     parser.add_argument("--mtp-depth", type=int, default=0)
@@ -586,6 +596,8 @@ def main() -> None:
         fused_ce=args.fused_ce,
         optimizer_name=args.optimizer,
         muon_lr=args.muon_lr,
+        muon_ns=args.muon_ns,
+        weight_decay=args.weight_decay,
         quant_anneal_steps=args.quant_anneal_steps,
         quant_snap=args.quant_snap,
         mtp_weight=args.mtp_weight,
