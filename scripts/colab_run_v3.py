@@ -25,6 +25,11 @@ def main() -> int:
         if alive:
             return 0
     CKPT.parent.mkdir(parents=True, exist_ok=True)
+    # Taze VM'de liger-kernel olmayabilir; yoksa kur.
+    probe = subprocess.run([sys.executable, "-c", "import liger_kernel"], capture_output=True)
+    if probe.returncode:
+        print("liger-kernel kuruluyor...", flush=True)
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "liger-kernel"], check=True)
     env = dict(os.environ, PYTHONPATH=f"{ROOT}/src:{ROOT}")
     cmd = [
         sys.executable, "-m", "bozkurt.train",
