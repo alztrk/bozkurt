@@ -59,6 +59,7 @@ class TrainSettings:
     muon_lr: float = 0.02
     quant_anneal_steps: int = 0
     quant_snap: float = 0.0
+    mtp_weight: float = 0.0
     resume: Path | None = None
     init_from: Path | None = None
     metrics_path: Path | None = None
@@ -392,6 +393,7 @@ def train(settings: TrainSettings) -> Path:
             inputs, targets = train_batcher.next_batch()
             inputs, targets = inputs.to(device), targets.to(device)
             with autocast_context():
+                hidden_states = None
                 if fused_ce_fn is not None:
                     if compiled_trunk is not None:
                         hidden_states = compiled_trunk(inputs)
@@ -402,9 +404,30 @@ def train(settings: TrainSettings) -> Path:
                         raw_model.token_embedding.weight,
                         targets.reshape(-1),
                     )
+                elif settings.mtp_weight > 0.0:
+                    hidden_states = raw_model.hidden_states(inputs)
+                    loss = chunked_cross_entropy_from_hidden(
+                        hidden_states, raw_model.token_embedding.weight, targets,
+                        softcap=config.final_logit_softcap,
+                    )
                 else:
                     logits = model(inputs)
                     loss = chunked_cross_entropy(logits, targets)
+                if settings.mtp_weight > 0.0 and hidden_states is not None:
+                    # MTP yardimci kaybi: baslik i, targets'te (i+1) kaydirili tokeni tahmin eder.
+                    aux_terms = []
+                    for head_index, head in enumerate(raw_model.mtp_heads):
+                        fut = head(hidden_states, raw_model.token_embedding.weight)
+                        if config.final_logit_softcap is not None:
+                            cap = config.final_logit_softcap
+                            fut = cap * torch.tanh(fut / cap)
+                        shift = head_index + 1
+                        if fut.shape[1] > shift:
+                            aux_terms.append(
+                                chunked_cross_entropy(fut[:, :-shift], targets[:, shift:])
+                            )
+                    if aux_terms:
+                        loss = loss + settings.mtp_weight * torch.stack(aux_terms).mean()
             if settings.quant_snap > 0.0:
                 snap_terms = []
                 for module in raw_model.modules():
@@ -499,6 +522,8 @@ def main() -> None:
     parser.add_argument("--muon-lr", type=float, default=0.02)
     parser.add_argument("--quant-anneal-steps", type=int, default=0)
     parser.add_argument("--quant-snap", type=float, default=0.0)
+    parser.add_argument("--mtp-depth", type=int, default=0)
+    parser.add_argument("--mtp-weight", type=float, default=0.0)
     parser.add_argument("--compile", action="store_true")
     parser.add_argument("--fused-ce", action="store_true", help="Liger fused linear CE (Linux/Colab)")
     parser.add_argument(
@@ -538,6 +563,11 @@ def main() -> None:
             quant_scheme=args.quant_scheme, quant_ratio=args.quant_ratio,
             quant_debias=args.quant_debias,
         )
+    if args.mtp_depth > 0:
+        config_override = replace(
+            config_override or get_model_config(args.model_size),
+            mtp_depth=args.mtp_depth,
+        )
     settings = TrainSettings(
         data_dir=args.data, output=args.output, steps=args.steps,
         model_size=args.model_size, model_config_override=config_override,
@@ -558,6 +588,7 @@ def main() -> None:
         muon_lr=args.muon_lr,
         quant_anneal_steps=args.quant_anneal_steps,
         quant_snap=args.quant_snap,
+        mtp_weight=args.mtp_weight,
         resume=args.resume, init_from=args.init_from,
     )
     output = train(settings)
