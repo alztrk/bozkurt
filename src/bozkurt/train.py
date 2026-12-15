@@ -230,6 +230,31 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _restore_latest_valid_mirror(output: Path, mirror_dir: Path) -> Path | None:
+    """En yeni checksum-dogrulamali aynayı birincil ciktiya atomik geri yukler."""
+    import shutil
+
+    if not mirror_dir.is_dir():
+        return None
+    copies = sorted(mirror_dir.glob(f"{output.stem}-step*.pt"))
+    for copy_path in reversed(copies):
+        sidecar = copy_path.with_suffix(".pt.sha256")
+        if not sidecar.exists():
+            continue
+        recorded = sidecar.read_text(encoding="utf-8").split()[0]
+        if _sha256_file(copy_path) != recorded:
+            print(f"UYARI: mirror checksum uyusmazligi, atlandi: {copy_path.name}",
+                  file=sys.stderr, flush=True)
+            continue
+        output.parent.mkdir(parents=True, exist_ok=True)
+        temporary = output.with_suffix(output.suffix + ".tmp")
+        shutil.copyfile(copy_path, temporary)
+        temporary.replace(output)
+        print(f"Mirror'dan checkpoint geri yuklendi: {copy_path}", flush=True)
+        return output
+    return None
+
+
 def _is_transient_mirror_dir(path: Path) -> bool:
     """Colab /content (drive haric) gecicidir; kalici sanilmasini onler."""
     text = str(path).replace("\\", "/")
@@ -278,9 +303,15 @@ def train(settings: TrainSettings) -> Path:
     if settings.resume is not None and settings.init_from is not None:
         raise ValueError("--resume ve --init-from birlikte kullanilamaz")
     if (settings.auto_resume and settings.resume is None
-            and settings.init_from is None and settings.output.exists()):
-        # Atomik yazim sayesinde mevcut dosya ya tam eski ya tam yeni checkpoint'tir.
-        settings = replace(settings, resume=settings.output)
+            and settings.init_from is None):
+        if settings.output.exists():
+            # Atomik yazim sayesinde mevcut dosya ya tam eski ya tam yeni checkpoint'tir.
+            settings = replace(settings, resume=settings.output)
+        elif settings.checkpoint_mirror_dir is not None:
+            # Birincil kayip (oturum sonu): checksum-dogrulamali en yeni ayna.
+            if _restore_latest_valid_mirror(
+                    settings.output, settings.checkpoint_mirror_dir) is not None:
+                settings = replace(settings, resume=settings.output)
     if settings.steps < 1 or settings.batch_size < 1:
         raise ValueError("steps/batch_size pozitif olmali")
     random.seed(settings.seed)
