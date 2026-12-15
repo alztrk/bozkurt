@@ -87,6 +87,8 @@ class ModelConfig:
     # --- Performans bayraklari (varsayilan kapali; Faz 1 olcumleriyle secilir) ---
     fused_rms_norm: bool = False
     rope_cache: bool = False
+    # --- Recurrent deney bayraklari (varsayilan kapali) ---
+    loop_detach_between: bool = False
 
     def __post_init__(self) -> None:
         if self.d_model <= 0 or self.n_layers <= 0 or self.n_heads <= 0 or self.ffn_dim <= 0:

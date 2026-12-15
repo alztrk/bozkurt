@@ -91,6 +91,11 @@ class CausalTransformer(nn.Module):
 
         presents: list[KeyValue] = []
         for loop_index in range(self.config.loop_count):
+            if (loop_index > 0 and self.config.loop_detach_between
+                    and torch.is_grad_enabled() and self.training):
+                # Truncated backprop: gecisler arasi gradyan akisi kesilir
+                # (paylasilan agirliklar son gecisten gradyan almaya devam eder).
+                hidden = hidden.detach()
             for index, block in enumerate(self.blocks):
                 effective_index = loop_index * self.config.n_layers + index
                 past = (
