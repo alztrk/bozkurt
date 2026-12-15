@@ -4,7 +4,8 @@ Semalar (olcek alpha = satir ortalama mutlak degeri):
 - "ternary": {-alpha, 0, +alpha} (BitNet b1.58)
 - "dual5":  {-1, -r, 0, +r, +1} * alpha (ara olcek r; kullanici onerisi {0.3, 1})
 - "asym":  pozitif taraf alpha katlari (adim alpha, 0..2), negatif taraf
-  (r*alpha) katlari (adim r*alpha, -2..0); r=0.2 ornegi. Asimetrik izgara.
+  (r*alpha) katlari (adim r*alpha, alt sinir -2*alpha); r=0.2 ornegiyle toplam
+  13 seviye. Asimetrik izgara; toplam seviye sayisi ratio'ya baglidir.
 - "asym2": asym + taraf-bazli olcekler (alpha+ pozitif ort. mutlak,
   alpha- negatif ort. mutlak); dagilim asimetrikse uyum saglar.
 - "sym13": 13 simetrik seviye, adim alpha/3.
@@ -72,7 +73,7 @@ def quantize_weight(
         candidates = (
             (torch.clamp(torch.round(scaled), -1.0, 1.0) * alpha, math.log2(3)),
             (sym13, math.log2(13)),
-            (_asym2(w, ratio), math.log2(13)),
+            (_asym2(w, ratio), math.log2(3 + math.floor(2.0 / ratio))),
         )
         best_q, best_score = None, None
         for q_cand, bits in candidates:
@@ -146,15 +147,15 @@ class QuantizedLinear(nn.Module):
         self.anneal_t = 1.0  # train loop'u anneal adimlarinda gunceller
         self.weight = nn.Parameter(torch.empty(out_features, in_features))
         nn.init.normal_(self.weight, mean=0.0, std=0.02)
+        if learn_scale:
+            init_alpha = self.weight.detach().abs().mean(dim=1, keepdim=True).clamp_min(1e-8)
+            self.log_alpha = nn.Parameter(torch.log(init_alpha))
         if init_on_lattice:
             with torch.no_grad():
                 self.weight.copy_(self.quantized_weight())
         if ema > 0.0:
             # Nicemleme hedefi yavas hareket eden EMA'dan: esik salinimini sonumluyor.
             self.register_buffer("ema_weight", self.weight.detach().clone())
-        if learn_scale:
-            init_alpha = self.weight.detach().abs().mean(dim=1, keepdim=True).clamp_min(1e-8)
-            self.log_alpha = nn.Parameter(torch.log(init_alpha))
 
     def quantized_weight(self) -> Tensor:
         buffer = getattr(self, "ema_weight", None)
@@ -163,17 +164,27 @@ class QuantizedLinear(nn.Module):
         if self.learn_scale:
             alpha = torch.exp(self.log_alpha.float())
             scaled = src / alpha
-            scaled_ste = scaled + (torch.round(scaled) - scaled).detach()
             if self.scheme == "ternary":
+                scaled_ste = scaled + (torch.round(scaled) - scaled).detach()
                 return torch.clamp(scaled_ste, -1.0, 1.0) * alpha
-            return torch.clamp(scaled_ste * 3.0, -6.0, 6.0) * (alpha / 3.0)
+            scaled3 = scaled * 3.0
+            ste3 = scaled3 + (torch.round(scaled3) - scaled3).detach()
+            return torch.clamp(ste3, -6.0, 6.0) * (alpha / 3.0)
         return quantize_weight(src, self.scheme, self.ratio, self.penalty)
+
+    @torch.no_grad()
+    def update_ema(self) -> None:
+        """EMA'yi tek ilerlemede gunceller; train dongusu optimizer adiminda cagirir.
+
+        Eski davranis (forward icinde her cagrida) gradient checkpointing
+        recompute'i ve gradient accumulation ile etkileşip katsayiyi
+        degistiriyordu; artik ilerleme basina tam bir guncelleme olur.
+        """
+        if self.ema > 0.0 and hasattr(self, "ema_weight"):
+            self.ema_weight.mul_(self.ema).add_(self.weight.detach(), alpha=1.0 - self.ema)
 
     def forward(self, x: Tensor) -> Tensor:
         w = self.weight
-        if self.training and self.ema > 0.0:
-            with torch.no_grad():
-                self.ema_weight.mul_(self.ema).add_(w.detach(), alpha=1.0 - self.ema)
         q = self.quantized_weight()
         if self.learn_scale:
             # Olcek gradyani LSQ benzeri yoldan akar (scaled_ste uretti).
@@ -189,7 +200,8 @@ class QuantizedLinear(nn.Module):
         y = F.linear(x, w_ste)
         if self.debias:
             # Satir ortalamasi bias ini sifirla: c = mean(w - q) (sabit terim).
-            c = (w.detach().float() - q).mean(dim=1, keepdim=True)
+            # Anneal sirasinda debias da ayni katsayiyla girer (t=0 saf FP).
+            c = (w.detach().float() - q).mean(dim=1, keepdim=True) * self.anneal_t
             y = y + (c.t() * x.float().sum(dim=-1, keepdim=True)).to(y.dtype)
         return y
 

@@ -31,7 +31,8 @@ class TokenBatcher:
             raise ValueError("hicbir shard bir pencereden uzun degil")
         # Shard agirliklari bir kez: kisa shard'lar (pencere sigmaz) dislanir.
         valid = self._lengths > sequence_length
-        weights = np.where(valid, self._lengths, 0).astype(np.float64)
+        # Uniform pencere orneklemesi: agirlik gecerli pencere sayisiyla orantili.
+        weights = np.where(valid, self._lengths - sequence_length, 0).astype(np.float64)
         self._weights = weights / weights.sum()
         self._max_offsets = np.where(valid, self._lengths - sequence_length - 1, 0)
         self._document_pool: list[tuple[int, int, int]] | None = None

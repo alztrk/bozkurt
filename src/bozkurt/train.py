@@ -141,7 +141,8 @@ def _resolve_config(settings: TrainSettings) -> ModelConfig:
     if settings.sequence_length is not None:
         if settings.sequence_length > config.max_seq_len:
             raise ValueError("sequence_length, modelin azami uzunlugunu asamiyor")
-        config = replace(config, max_seq_len=settings.sequence_length)
+        # Train penceresi model baglamindan ayrilor: daha kisa pencereyle
+        # egitim checkpoint config'ini kuculmez (baglam modeli config'te kalir).
     if settings.gradient_checkpointing:
         config = replace(config, gradient_checkpointing=True)
     return config
@@ -176,7 +177,7 @@ def train(settings: TrainSettings) -> Path:
         raise ValueError(
             f"veri sozluk boyutu {shards[0].vocab_size}, model {config.vocab_size}"
         )
-    seq_len = config.max_seq_len
+    seq_len = settings.sequence_length if settings.sequence_length is not None else config.max_seq_len
 
     model = CausalTransformer(config).to(device)
     lr_scales = [1.0]
@@ -186,7 +187,7 @@ def train(settings: TrainSettings) -> Path:
         embed_id = id(model.token_embedding.weight)
         matrix_params, other_params = [], []
         for _name, param in model.named_parameters():
-            if param.ndim >= 2 and id(param) != embed_id:
+            if param.ndim >= 2 and id(param) != embed_id and not _name.endswith("log_alpha"):
                 matrix_params.append(param)
             else:
                 other_params.append(param)
@@ -205,7 +206,7 @@ def train(settings: TrainSettings) -> Path:
         embed_id = id(model.token_embedding.weight)
         quant_params, other_params = [], []
         for _name, param in model.named_parameters():
-            if param.ndim >= 2 and id(param) != embed_id:
+            if param.ndim >= 2 and id(param) != embed_id and not _name.endswith("log_alpha"):
                 quant_params.append(param)
             else:
                 other_params.append(param)
@@ -239,7 +240,9 @@ def train(settings: TrainSettings) -> Path:
         if expected_fp is not None and shards and expected_fp != shards[0].fingerprint:
             raise ValueError("resume tokenizer fingerprint'i mevcut veriyle uyusmuyor")
         saved_settings = payload.get("train_settings") or {}
-        for field in ("batch_size", "gradient_accumulation", "warmup_steps"):
+        for field in ("batch_size", "gradient_accumulation", "warmup_steps",
+                      "learning_rate", "seed", "optimizer_name", "muon_ns",
+                      "weight_decay"):
             if field in saved_settings and saved_settings[field] != getattr(settings, field):
                 raise ValueError(f"resume ayar uyumsuzlugu: {field}")
         restored_batcher_state = payload.get("batcher_rng_state")
@@ -257,6 +260,9 @@ def train(settings: TrainSettings) -> Path:
         for field in ("d_model", "n_layers", "n_heads", "ffn_dim", "vocab_size"):
             if saved[field] != getattr(config, field):
                 raise ValueError(f"init-from uyumsuz alan: {field}")
+        expected_fp = payload.get("vocab_fingerprint")
+        if expected_fp is not None and shards and expected_fp != shards[0].fingerprint:
+            raise ValueError("init-from tokenizer fingerprint'i veri ile uyusmuyor")
         model.load_state_dict(payload["model"])
         tokens_processed = int(payload.get("tokens_processed", 0))
 
@@ -302,10 +308,14 @@ def train(settings: TrainSettings) -> Path:
         train_shards, seq_len, settings.batch_size,
         mode=settings.training_window_mode, seed=settings.seed,
     )
-    validation_batcher = TokenBatcher(
-        validation_shards, seq_len, settings.batch_size,
-        mode="document", seed=settings.seed + seq_len,
-    )
+    try:
+        validation_batcher = TokenBatcher(
+            validation_shards, seq_len, settings.batch_size,
+            mode="document", seed=settings.seed + seq_len,
+        )
+    except ValueError:
+        # Kisa dokumanli veri (orn. SFT): validation atlanir, egitim surer.
+        validation_batcher = None
     if restored_batcher_state is not None:
         train_batcher._rng.bit_generator.state = restored_batcher_state
 
@@ -323,6 +333,8 @@ def train(settings: TrainSettings) -> Path:
         return torch.autocast(device.type, enabled=False)
 
     def run_validation(step: int) -> None:
+        if validation_batcher is None:
+            return
         model.eval()
         validation_batcher.reset(settings.seed + seq_len)
         total_loss = torch.zeros((), device=device)
@@ -373,6 +385,7 @@ def train(settings: TrainSettings) -> Path:
                 "seed": settings.seed,
                 "optimizer_name": settings.optimizer_name,
                 "muon_ns": settings.muon_ns,
+                "weight_decay": settings.weight_decay,
             },
         }
 
@@ -454,6 +467,9 @@ def train(settings: TrainSettings) -> Path:
         )
         grad_ok = grad_ok * torch.isfinite(grad_norm).float()
         optimizer.step()
+        for module in raw_model.modules():
+            if isinstance(module, QuantizedLinear):
+                module.update_ema()
 
         if step % settings.log_interval == 0 or step == settings.steps:
             # Tek senkron noktasi: sonluluk kontrolleri checkpoint'ten once burada.
@@ -552,12 +568,12 @@ def main() -> None:
             quant_scheme=args.quant_scheme, quant_ratio=args.quant_ratio,
             quant_debias=args.quant_debias,
             window_backend="flex" if args.compile else "mask",
-            max_seq_len=args.sequence_length,
+            max_seq_len=None,
         )
     elif args.ternary_plus:
         config_override = get_ternary_config(
             args.model_size, scheme=args.quant_scheme,
-            quant_ratio=args.quant_ratio, max_seq_len=args.sequence_length,
+            quant_ratio=args.quant_ratio, max_seq_len=None,
         )
     elif args.hybrid_fp:
         config_override = get_hybrid_fp_config(
@@ -565,7 +581,7 @@ def main() -> None:
             quant_scheme=args.quant_scheme, quant_ratio=args.quant_ratio,
             quant_debias=args.quant_debias,
             window_backend="flex" if args.compile else "mask",
-            max_seq_len=args.sequence_length,
+            max_seq_len=None,
         )
     elif args.ternary:
         config_override = replace(

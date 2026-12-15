@@ -476,11 +476,11 @@ class CausalTransformer(nn.Module):
                 for layer in cache.layers:
                     # Yalnizca yazilmis dilim siralanir; tam kapasite kopyalanmaz.
                     layer.key_buffer[:, :, :written, :] = layer.key_buffer[
-                        parent_global
-                    ][:, :, :written, :]
+                        :, :, :written, :
+                    ].index_select(0, parent_global)
                     layer.value_buffer[:, :, :written, :] = layer.value_buffer[
-                        parent_global
-                    ][:, :, :written, :]
+                        :, :, :written, :
+                    ].index_select(0, parent_global)
                 scores = flat_values
                 seqs = torch.cat((seqs, next_tokens.reshape(-1, 1)), dim=1)
 
@@ -509,15 +509,15 @@ class CausalTransformer(nn.Module):
             outputs: list[list[int]] = []
             for row in range(batch):
                 pool = list(finished[row])
-                if not pool:
-                    # Bitmis hipotez yoksa canli isinlardan en iyisi secilir.
-                    for beam in range(num_beams):
-                        pool.append(
-                            (
-                                float(scores[row, beam]),
-                                seqs[row * num_beams + beam].tolist(),
-                            )
+                # Canli isinlar da havuza girer: bitmis aday, yuksek skorlu
+                # canlidan (uzunluk sinirina ulasmis) otomatik galip sayilmaz.
+                for beam in range(num_beams):
+                    pool.append(
+                        (
+                            float(scores[row, beam]),
+                            seqs[row * num_beams + beam].tolist(),
                         )
+                    )
                 pool.sort(key=final_key, reverse=True)
                 outputs.append(pool[0][1])
             width = max(len(row) for row in outputs)

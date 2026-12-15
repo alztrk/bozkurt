@@ -50,6 +50,10 @@ class Vocab:
                 raise ValueError("sozluk kesik: girdi tasti")
             entries.append(data[pos : pos + length])
             pos += length
+        if any(len(e) == 0 for e in entries):
+            raise ValueError("sozlukte bos girdi var")
+        if len(set(entries)) != len(entries):
+            raise ValueError("sozlukte yinelenen girdi var")
         if pos != len(data):
             raise ValueError("sozluk sonunda fazladan bayt var")
         return cls(entries)
