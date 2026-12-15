@@ -83,6 +83,19 @@ değerlendirme) açıklar; §5 sonuçları pilotlardan ana koşulara,
 referans karşılaştırmasından gramer analizine kadar sunar;
 §6–7 tartışma ve sınırlılıklarla kapanır.
 
+Bu çalışmayı yönlendiren araştırma soruları şunlardır:
+**S1.** Hibrit dikkat (yerel GQA+pencere / küresel tam dikkat),
+base mimariye göre eşit token bütçesinde kalite/hız dengesini
+iyileştirir mi? **S2.** NorMuon ve cubic varyantı, AdamW'ye göre
+küçük ölçekte tutarlı kazanç sağlar mı? **S3.** Asimetrik ternary
+nicemleme, anneal takvimiyle FP kalitesine yaklaşabilir mi?
+**S4.** Token bütçesini artırmak (overtraining) Türkçe gramer
+ve üretim kalitesini ölçülebilir biçimde iyileştirir mi?
+**S5.** SFT, pretraining bilgisini davranışa çevirebilir mi,
+yoksa bilgi tavanı pretraining ölçeğine mi bağlıdır?
+Bulgular bu sorulara tek tek cevap verecek şekilde §5'te
+düzenlenmiştir.
+
 ## 2. İlgili çalışmalar
 
 - **Ölçek yasaları:** Chinchilla'nın compute-optimal token bütçesi
@@ -260,6 +273,20 @@ paylaşım hesabını katman boyutu tablosuyla birlikte yapar.
 Paketleme zlib ile ~1,5× sıkıştırma sağlar ve Python tarafıyla
 birebir uyumludur; VM'e aktarım bu paketler üzerinden yapılır.
 
+Araç detayları: Filtre, kayıt başına boyut (>1MB ve <200B elenir),
+kelime sayısı (en az 30), harf oranı (≥%55), kontrol karakteri
+oranı (≤%1) ve tekrar karakteri (≤%45) denetimlerini ve normalize
+hash ile tam kopya elemeyi uygular; kabul edilen kayıtlara dil
+manifesti (TR/EN, güven) yazar. Tokenizer, küme-dengeli
+örneklemeyle iki dilden eşit bütçede BPE girdileri toplar ve
+16.384 girdilik sözlüğü bir kez eğitip dondurur — sözlük değişimi
+tüm checkpoint'leri geçersiz kılacağı için proje boyunca
+korunmuştur. Alt küme seçimi, katman başına havuz sayımını ve
+paylaşım hedeflerini (genel %40, kültür %20, tarih %15, kod %15,
+matematik %10) iki geçişte çözer; aynı hash semantiği Python ve
+Rust uygulamalarında birebir aynıdır ve test vektörleriyle
+doğrulanmıştır.
+
 ### 3.4 Eğitim tarifi
 
 Kanıtlanmış tarif: bf16 autocast + `torch.compile` + Liger fused CE,
@@ -383,6 +410,15 @@ kısa bütçede fayda değil yük olduğunu gösterir.
 | SmolLM2-135M | 2,157 | 2,152 | 1,155 | 0,865 |
 | GPT-2 | 3,052 | 3,057 | 1,235 | 1,422 |
 
+Referans tablosunun okuması: Türkçe bits/byte'ta farkımız
+(%22-30) dil payından gelir; İngilizcede SmolLM2-360M'ın
+üstünlüğü, 360M parametre ve trilyonlarca tokenlık bütçesinin
+doğal sonucudur. GPT-2'nin Türkçe'deki çöküşü (3,05) ve
+üretimdeki karakter döngüleri, İngilizce-tek-dilli ön-eğitimin
+Türkçe'ye aktarım sınırını gösterir. Kodda SmolLM2 ailesinin
+üstünlüğü, pay ve bütçe kombinasyonunun ürünüdür; bizim
+kod payımız %8,3 ile hedeflenen %15'in altındadır.
+
 ### 5.4 Türkçe gramer (107 çift)
 
 v2: 89/107, v3: 90/107, **v4: 91/107 (%85,0)**. Referanslar 22'lik
@@ -414,6 +450,20 @@ gelir; SFT 150M sonrasında 1-2 epoch + checkpoint seçimiyle uygulanacak.
 Şekil 3 — Veri hattı (kaynaklardan eğitime):
 
 ![Veri hattı şeması](figs/pipeline.svg)
+
+SFT ayrıntısı: veri, Dolly'nin 15.011 kaydı ve Marian ile
+Türkçe'ye çevrilmiş ikizleridir; şablon
+`### Instruction / ### Response` biçimindedir ve kayıp tüm
+tokenlar üzerindedir (tamamlanma-maskeleme yok). Altı epoch
+koşusunda validation kaybı 500. adımda 1,038 ile en iyi
+değerine ulaşıp sonra yükselir; üretim probları formatın
+öğrenildiğini ama olguların yanlışlandığını gösterir
+(başkent sorularında yanlış ülkeler, aritmetikte örüntü
+döngüsü). İki çıkarım: (i) epoch sayısı ve checkpoint seçimi
+SFT kalitesini belirler — 1-2 epoch aralığı doğrudur;
+(ii) maskeli kayıp ve daha kaliteli Türkçe yönerge verisi,
+sonraki sürümün kaldıraçlarıdır. Yine de olgu tavanı
+pretraining ölçeğinden gelir; SFT bunu aşamaz.
 
 ### 5.6 Hata analizi (üretim problarından)
 
