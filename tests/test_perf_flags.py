@@ -203,5 +203,55 @@ class CombinedFlagsTests(unittest.TestCase):
                 )
 
 
+class CheckpointMirrorTests(unittest.TestCase):
+    def test_mirror_copy_and_checksum(self) -> None:
+        from bozkurt.train import _sha256_file
+
+        with tempfile.TemporaryDirectory() as tmp:
+            mirror = Path(tmp) / "mirror"
+            settings = small_settings(tmp, steps=2, checkpoint_interval=1,
+                                      checkpoint_mirror_dir=mirror,
+                                      checkpoint_mirror_keep=5)
+            train(settings)
+            copies = sorted(mirror.glob("model-step*.pt"))
+            self.assertTrue(copies)
+            for copy_path in copies:
+                sidecar = copy_path.with_suffix(".pt.sha256")
+                self.assertTrue(sidecar.exists())
+                recorded = sidecar.read_text(encoding="utf-8").split()[0]
+                self.assertEqual(recorded, _sha256_file(copy_path))
+
+    def test_mirror_retention_keeps_newest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            mirror = Path(tmp) / "mirror"
+            settings = small_settings(tmp, steps=3, checkpoint_interval=1,
+                                      checkpoint_mirror_dir=mirror,
+                                      checkpoint_mirror_keep=2)
+            train(settings)
+            copies = sorted(mirror.glob("model-step*.pt"))
+            self.assertEqual([c.name for c in copies],
+                             ["model-step000002.pt", "model-step000003.pt"])
+
+    def test_auto_resume_continues(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            first = small_settings(tmp, steps=2)
+            train(first)
+            resumed = small_settings(tmp, steps=4, auto_resume=True,
+                                     metrics_path=Path(tmp) / "auto.metrics.jsonl")
+            resumed.data_dir = first.data_dir
+            train(resumed)
+            payload = torch.load(resumed.output, weights_only=True)
+            self.assertEqual(payload["step"], 4)
+
+    def test_mirror_failure_is_loud(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            blocker = Path(tmp) / "blocker"
+            blocker.write_text("not a dir", encoding="utf-8")
+            settings = small_settings(tmp, steps=1,
+                                      checkpoint_mirror_dir=blocker)
+            with self.assertRaises(RuntimeError):
+                train(settings)
+
+
 if __name__ == "__main__":
     unittest.main()
