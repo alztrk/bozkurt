@@ -298,7 +298,7 @@ Kategori bazında token sayıları (tokenize havuz):
 | Dil | Genel | Kültür | Tarih | Kod | Matematik | Toplam |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | TR | 4.175,2M | 1.352,2M | 4.615,3M | — | 2,9M | **10.145,6M** |
-| EN | 3.597,1M | 1.941,1M | 1.661,9M | 614,6M | 691,6M | **8.506,3M** |
+| EN | 3.608,1M | 2.065,1M | 1.941,6M | 614,6M | 691,6M | **8.921,0M** |
 
 Tokenizer: 16.384 BPE (v2, proje boyunca donduruldu). Fertility:
 TR 2,563 token/kelime, EN 2,153.
