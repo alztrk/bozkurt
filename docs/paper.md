@@ -505,17 +505,24 @@ dinamiklerini kararlı tutar.
 
 ### 5.2 Ana koşular (holdout kategori kaybı)
 
-| Grup | v3 (1,96B tok) | v4 (5,0B tok) |
-| --- | --- | --- |
-| en/code | 1,101 | 1,034 |
-| en/culture | 2,566 | 2,501 |
-| en/general | 1,211 | 1,175 |
-| en/history | 2,655 | 2,584 |
-| en/math | 2,649 | 2,583 |
-| tr/culture | 2,414 | 2,417 |
-| tr/general | 2,462 | 2,075 |
-| tr/history | 2,441 | 2,306 |
-| **Ortalama** | 2,187 | **2,085** |
+| Grup | v3 (1,96B tok) | v4 (5,0B tok) | v5 150M (2,29B tok) |
+| --- | --- | --- | --- |
+| en/code | 1,101 | 1,034 | **1,137** |
+| en/culture | 2,566 | 2,501 | 2,548 |
+| en/general | 1,211 | 1,175 | 1,224 |
+| en/history | 2,655 | 2,584 | 2,638 |
+| en/math | 2,649 | 2,583 | 2,640 |
+| tr/culture | 2,414 | 2,417 | 2,464 |
+| tr/general | 2,462 | 2,075 | 2,134 |
+| tr/history | 2,441 | 2,306 | 2,355 |
+| **Ortalama** | 2,187 | **2,085** | 2,143 |
+
+v5 (150M, 35.000 adım, final validation 2,297) bu tabloya
+ölçekten çok bütçe sınırı olarak girer: 142M parametreye rağmen
+yalnızca 2,29B token gördüğü için 50M/v4'ün (5,0B token) gerisinde
+kaldı; kategori sıralaması v3/v4 ile aynıdır (en/code ve en/general
+en düşük, kültür/tarih/matematik en yüksek). Kapasite artışı,
+token bütçesi eşitlenmeden tek başına kazanç değildir.
 
 Şekil 2b — v5 (150M) eğitim kayıp eğrisi (ara ölçüm, adım ~19.650):
 
@@ -562,9 +569,13 @@ mertebesinde bile anlamlıdır, çünkü metnin toplam baytına
 
 ### 5.4 Türkçe gramer (107 çift)
 
-v2: 89/107, v3: 90/107, **v4: 91/107 (%85,0)**. Referanslar 22'lik
-ilke kümesinde ≤14/22. Sistematik zayıflık 2. şahıs uyumudur;
-ünlü uyumu çiftleri neredeyse eksiksiz geçilmektedir.
+v2: 89/107, v3: 90/107, v4: 91/107 (%85,0), **v5 final: 99/107
+(%92,5)**. Referanslar 22'lik ilke kümesinde ≤14/22. Sistematik
+zayıflık her sürümde 2. şahıs uyumudur (v5'in 8 hatasının 6'sı
+"sen" özneli şimdiki/aorist çiftleri + 1. çoğul geçmiş zaman);
+ünlü uyumu çiftleri neredeyse eksiksiz geçilmektedir. v5'in
+kazancı ölçekten gelirken 2. şahıs kör noktası bütçeden
+bağımsız sürmektedir: diyalog verisi olmadan düzelmesi beklenmez.
 
 Hata deseninin dökümü (v4, 16 kaçırılan çift): 2. tekil şahıs
 (senin/geliyorsun/yapmışsın/öğretmensin) 8 çift, 2. çoğul şahıs
@@ -606,6 +617,20 @@ SFT kalitesini belirler — 1-2 epoch aralığı doğrudur;
 sonraki sürümün kaldıraçlarıdır. Yine de olgu tavanı
 pretraining ölçeğinden gelir; SFT bunu aşamaz.
 
+v5 SFT'si (150M base; aynı Dolly+Marian verisi, completion-only
+maske, lr 1e-4, 349 adım ≈1x ve 698 adım ≈2x token bütçesi) bu
+dersi tersine çevirdi: eğitim kaybı 2,89 → 2,40 (1x) ve 1,94'e
+(2x) indi ancak ayrı tutulan SFT validation kaybı iki koşuda da
+~3,15'te düz kaldı; 10 probluk kontrolde iki checkpoint de
+**0/10 katı doğru** verdi (soru tekrarı ve döngü baskın, olgular
+yanlış). Yani bu bütçe ve öğrenme hızında format bile
+genelleştirilememiş, kayıp yalnızca eğitim örneklerinin
+ezberlenmesiyle düşmüştür. v4'teki 6-epoch sonucuyla birlikte
+okunduğunda SFT'nin davranışı bütçeye duyarlıdır ve ara bölge
+(2-4 epoch, daha yüksek lr pilotu, held-out completion kaybıyla
+erken durdurma) V6'da ölçülecektir; olgu tavanı yine pretraining
+ölçeğindedir.
+
 ### 5.6 Hata analizi (üretim problarından)
 
 | Hata türü | Örnek | Gözlem |
@@ -616,42 +641,60 @@ pretraining ölçeğinden gelir; SFT bunu aşamaz.
 | Matematik | sonucu yerine örüntüyü sürdürme (`5+3 => 6+3…`) | aritmetik bu ölçekte güvenilir değil |
 | Dil-içi savrulma | sampling'de varlık salatası | düşük sıcaklıkta daha az, T=0,8'de belirgin |
 
-#### v5 ara checkpoint insan değerlendirmesi
+#### v5 ara ve final checkpoint insan değerlendirmesi
 
-Ara checkpoint (adım 26.000, 1,704B token, 142,2M parametre) CPU'da
-15 kategori × 10 soru (kolay/orta/zor karışık) ile değerlendirildi;
-ham çıktılar `docs/v5-eval-raw.md` dosyasındadır. Katı puanlamayla
-(doğru ve tutarlı cevap = 1) greedy başarı tüm kategorilerde
-0/10'dur: model soruları çoğunlukla tekrarlıyor, EOS ile boş
-dönüyor veya konu dışı haber üslubuyla devam ediyor. Kısmi
-notlar: EN dil bilgisinde "quick" cevabı ima ediliyor, bağlam
-hatırlamada ad/yaş kısmen tekrarlanıyor. Sampling de olgusal
-doğruluk üretmiyor. Bu, base model beklentisiyle tutarlıdır:
-doğrudan soru biçimi, pretraining dağılımında seyrektir ve
-ara checkpoint'in LR'ı hâlâ yüksektir. Nihai hüküm tam
-koşu (35.000 adım) + SFT sonrasına bırakılmıştır. CPU çıkarım
-hızı ~35 tok/sn ölçülmüştür (eğitimle eşzamanlı, 4 thread).
+Ara checkpoint (adım 26.000, 1,70B token) ve final checkpoint
+(adım 35.000, 2,294B token, 142,2M parametre) CPU'da aynı 150
+soruluk küme (15 kategori × 10, kolay/orta/zor) ile değerlendirildi;
+ara ham çıktılar `docs/v5-eval-raw.md`, final ham çıktılar
+`docs/v5-final-eval-raw.md` dosyasındadır. Katı puanlamayla
+(doğru ve tutarlı cevap = 1) greedy başarı iki checkpoint'te de
+**0/150**'dir: model soruyu tekrarlıyor, EOS ile boş dönüyor
+(finalde toplam 15/150 boş; EN dil bilgisi 4/10, yaratıcı 5/10)
+veya konu dışı haber üslubuyla sürüyor. Kısmi bilgi yalnızca
+bağlam tekrarında görünür (köpek isimleri doğru aktarılıyor ama
+cevap cümlesi kurulmuyor). Sampling de olgusal doğruluk
+üretmiyor. LR'ın düşüşü ve ek 8.000 adım davranışı değiştirmedi:
+sorun geçici değil, base modelin soru-cevap biçimine ve olgu
+bilgisine erişememesidir. CPU çıkarımı ~35 tok/sn ölçülmüştür.
 
-#### v5 ara checkpoint insan değerlendirmesi
+#### Çoktan seçmeli test: neden şans seviyesinde?
 
-Ara checkpoint (adım 26.000, 1,70B token, 142,2M parametre) CPU'da
-15 kategori × 10 soru (kolay/orta/zor karışık) ile değerlendirildi;
-ham çıktılar `docs/v5-eval-raw.md` dosyasındadır. Katı puanlamayla
-(doğru ve tutarlı cevap = 1) greedy başarı tüm kategorilerde
-0/10'dur: model soruları çoğunlukla tekrarlıyor, EOS ile boş
-dönüyor veya konu dışı haber üslubuyla devam ediyor. Kısmi
-notlar: EN dil bilgisinde "quick" cevabı ima ediliyor, bağlam
-hatırlamada ad/yaş kısmen tekrarlanıyor. Sampling de olgusal
-doğruluk üretmiyor. Çoktan seçmeli likelihood testinde (60 soru)
-skor 13/60 = %21,7'dir; şans eşiği ~%25,4'tür (4 seçenekli
-59 soru + 1 iki seçenekli). Bilim (%40) ve dil bilgisi (%40)
-kategorileri şansın üzerindedir. Bu, base model beklentisiyle
-tutarlıdır: doğrudan soru biçimi, pretraining dağılımında
-seyrektir ve ara checkpoint'in LR'ı hâlâ yüksektir. Nihai hüküm
-tam koşu (35.000 adım) + SFT sonrasına bırakılmıştır. CPU çıkarım
-hızı ~35 tok/sn ölçülmüştür (eğitimle eşzamanlı, 4 thread).
+60 soruluk likelihood testinde ara checkpoint 13/60 (%21,7),
+final checkpoint 17/60 (%28,3) verdi; şans beklentisi ~15,3/60'tır
+(59 soru × 1/4 + 1 soru × 1/2). İki skor da şansın gürültü
+bandının içindedir: "şansın altında kalma" istatistiksel olarak
+kurulmamıştır. Kategori dökümü (final): TR kültür 2/10, EN kültür
+3/10, matematik 0/10, mantık 2/10, bilim 5/10, dil bilgisi 5/10.
+Bilim ve dil bilgisinin %50'si, sembol/zaman gibi kalıplaşmış
+ilişkilerin öğrenildiğini gösterir.
 
-### 5.8 Yorum
+Dört mekanizma şans seviyesini açıklar:
+
+1. **Tasarım yanlılığı:** doğru cevap indeksi dengesizdir
+   (indeks 1: 34/60, indeks 3: 1/60). Matematikte doğru cevap
+   8/10 indeksi 1'dir; model bu kategoride indeksi 1'i hiç
+   seçmemiştir (çoğu maddede fark 1 natın altında, iki maddede
+   3+ nattır). Skor, bilgiden çok konum ve sıklık önceliğini
+   ölçmektedir.
+2. **Token-sınırı hipotezi reddedildi:** seçeneklerin ayrı
+   kodlanması yerine prompt+seçenek birlikte kodlanarak
+   (joint) iki puanlama (ortalama/toplam logprob) koşuldu;
+   sonuçlar 15/60 ve 14/60 ile eski yöntemden (17/60) iyi değil.
+3. **Sinyal yokluğu:** çoğu maddede doğru seçenek ile en iyi
+   yanlış seçenek arasındaki fark ortalama token başına 1
+   natın altındadır; model "Cevap:" devamında doğru olguyu
+   ayırt edememekte, insan değerlendirmesindeki tekrar
+   davranışıyla tutarlı biçimde en sık/şablon cevaba kaymaktadır.
+4. **Ölçek:** n=60'ta %28 ile %25 arasındaki fark anlamlı
+   değildir; kategori başına 10 soru alt küme hükmü vermez.
+
+Sonuç: test, bu ölçekte ayırt edici değildir; V6'da konum
+dengeli, daha büyük (≥200 madde) ve joint puanlamalı bir küme
+kullanılacaktır. Öğrenme sürüyor mu sorusunun yanıtı burada
+değil, holdout kaybı ve gramerdeki (+8 çift) net iyileşmededir.
+
+### 5.7 Yorum
 
 Üç desen öne çıkıyor. Birincisi, optimizasyon kazancı mimari
 kazançtan büyüktür: NorMuon'un −0,39 nat'ı, Hybrid FP'nin base'e
