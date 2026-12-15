@@ -393,6 +393,8 @@ alır; 150M sonrası 1-2 epoch + checkpoint seçimiyle tekrarlanacak.
 Bu bölüm "ne yaptık"tan çok "ne yaşadık"ı kayda geçirmek için var;
 ileride aynı hataları tekrar etmemek için yazıldı.
 
+![Yolculuk zaman çizelgesi](figs/timeline.svg)
+
 ### İlk koşu: kayıp düştü, konuşma öğrenilmedi
 
 İlk deneme (C filtre/tokenizer + 13 katmanlı PyTorch transformer,

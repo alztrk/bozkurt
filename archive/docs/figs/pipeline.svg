@@ -1,52 +1,68 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 300" font-family="sans-serif" font-size="14">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 360" font-family="sans-serif">
   <defs>
-    <marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
-      <path d="M0,0 L8,3 L0,6 Z" fill="#333"/>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#334155"/>
     </marker>
   </defs>
-  <rect x="5" y="95" width="140" height="105" rx="10" fill="#fff4e0" stroke="#753"/>
-  <text x="75" y="125" text-anchor="middle" font-weight="bold">Kaynaklar</text>
-  <text x="75" y="148" text-anchor="middle">Wikipedia TR/EN</text>
-  <text x="75" y="168" text-anchor="middle">Fine-News TR</text>
-  <text x="75" y="188" text-anchor="middle">OWT2 · Stack · Math</text>
+  <text x="500" y="34" text-anchor="middle" font-size="20" font-weight="bold" fill="#0f172a">Veri Hattı (Rust ağırlıklı)</text>
+  <text x="500" y="57" text-anchor="middle" font-size="13" fill="#475569">Kaynaklardan eğitime — deterministik, yeniden üretilebilir, paralel</text>
 
-  <rect x="175" y="95" width="140" height="105" rx="10" fill="#eaf2ff" stroke="#335"/>
-  <text x="245" y="125" text-anchor="middle" font-weight="bold">Rust filter</text>
-  <text x="245" y="148" text-anchor="middle">kalite + dil tespiti</text>
-  <text x="245" y="168" text-anchor="middle">kopya eleme</text>
-  <text x="245" y="188" text-anchor="middle">kategori etiketleme</text>
+  <g font-size="13" text-anchor="middle">
+    <rect x="15" y="105" width="145" height="118" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+    <circle cx="87" cy="128" r="12" fill="#d97706"/><text x="87" y="133" fill="#fff" font-weight="bold">1</text>
+    <text x="87" y="158" font-weight="bold" font-size="15" fill="#0f172a">Kaynaklar</text>
+    <text x="87" y="180" fill="#334155">Wikipedia TR/EN</text>
+    <text x="87" y="200" fill="#334155">Fine-News TR</text>
+    <text x="87" y="220" fill="#334155">OWT2 · Stack · Math</text>
 
-  <rect x="345" y="95" width="140" height="105" rx="10" fill="#eaf2ff" stroke="#335"/>
-  <text x="415" y="125" text-anchor="middle" font-weight="bold">Rust tokenizer</text>
-  <text x="415" y="148" text-anchor="middle">BPE 16.384 (v2)</text>
-  <text x="415" y="168" text-anchor="middle">doküman kodlama</text>
-  <text x="415" y="188" text-anchor="middle">BTID v2 shard</text>
+    <rect x="185" y="105" width="145" height="118" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+    <circle cx="257" cy="128" r="12" fill="#2563eb"/><text x="257" y="133" fill="#fff" font-weight="bold">2</text>
+    <text x="257" y="158" font-weight="bold" font-size="15" fill="#0f172a">Rust Filter</text>
+    <text x="257" y="180" fill="#334155">kalite + dil tespiti</text>
+    <text x="257" y="200" fill="#334155">kopya eleme</text>
+    <text x="257" y="220" fill="#334155">kategori etiketleme</text>
 
-  <rect x="515" y="95" width="140" height="105" rx="10" fill="#f3f8e8" stroke="#353"/>
-  <text x="585" y="125" text-anchor="middle" font-weight="bold">Havuz</text>
-  <text x="585" y="148" text-anchor="middle">9,09B token</text>
-  <text x="585" y="168" text-anchor="middle">TR 2,55B</text>
-  <text x="585" y="188" text-anchor="middle">EN 6,54B</text>
+    <rect x="355" y="105" width="145" height="118" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+    <circle cx="427" cy="128" r="12" fill="#2563eb"/><text x="427" y="133" fill="#fff" font-weight="bold">3</text>
+    <text x="427" y="158" font-weight="bold" font-size="15" fill="#0f172a">Rust Tokenizer</text>
+    <text x="427" y="180" fill="#334155">BPE 16.384 (v2)</text>
+    <text x="427" y="200" fill="#334155">doküman kodlama</text>
+    <text x="427" y="220" fill="#334155">BTID v2 shard</text>
 
-  <rect x="685" y="95" width="140" height="105" rx="10" fill="#eaf2ff" stroke="#335"/>
-  <text x="755" y="125" text-anchor="middle" font-weight="bold">Rust subset</text>
-  <text x="755" y="148" text-anchor="middle">iç içe hash seçimi</text>
-  <text x="755" y="168" text-anchor="middle">%5 holdout ayrılır</text>
-  <text x="755" y="188" text-anchor="middle">pack (zlib)</text>
+    <rect x="525" y="105" width="145" height="118" rx="12" fill="#dcfce7" stroke="#059669" stroke-width="2"/>
+    <circle cx="597" cy="128" r="12" fill="#059669"/><text x="597" y="133" fill="#fff" font-weight="bold">4</text>
+    <text x="597" y="158" font-weight="bold" font-size="15" fill="#0f172a">Havuz</text>
+    <text x="597" y="180" fill="#334155">9,09B token</text>
+    <text x="597" y="200" fill="#334155">TR 2,55B</text>
+    <text x="597" y="220" fill="#334155">EN 6,54B</text>
 
-  <rect x="855" y="95" width="120" height="105" rx="10" fill="#ffeef2" stroke="#533"/>
-  <text x="915" y="125" text-anchor="middle" font-weight="bold">A100 eğitim</text>
-  <text x="915" y="148" text-anchor="middle">compile + Liger</text>
-  <text x="915" y="168" text-anchor="middle">Hybrid FP</text>
-  <text x="915" y="188" text-anchor="middle">NorMuon cubic</text>
+    <rect x="695" y="105" width="145" height="118" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+    <circle cx="767" cy="128" r="12" fill="#2563eb"/><text x="767" y="133" fill="#fff" font-weight="bold">5</text>
+    <text x="767" y="158" font-weight="bold" font-size="15" fill="#0f172a">Rust Subset</text>
+    <text x="767" y="180" fill="#334155">iç içe hash seçimi</text>
+    <text x="767" y="200" fill="#334155">%5 holdout ayrılır</text>
+    <text x="767" y="220" fill="#334155">pack (zlib)</text>
 
-  <line x1="145" y1="148" x2="169" y2="148" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
-  <line x1="315" y1="148" x2="339" y2="148" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
-  <line x1="485" y1="148" x2="509" y2="148" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
-  <line x1="655" y1="148" x2="679" y2="148" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
-  <line x1="825" y1="148" x2="849" y2="148" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+    <rect x="865" y="105" width="120" height="118" rx="12" fill="#ffe4e6" stroke="#e11d48" stroke-width="2"/>
+    <circle cx="925" cy="128" r="12" fill="#e11d48"/><text x="925" y="133" fill="#fff" font-weight="bold">6</text>
+    <text x="925" y="158" font-weight="bold" font-size="15" fill="#0f172a">A100 Eğitim</text>
+    <text x="925" y="180" fill="#334155">compile + Liger</text>
+    <text x="925" y="200" fill="#334155">Hybrid FP</text>
+    <text x="925" y="220" fill="#334155">NorMuon cubic</text>
+  </g>
 
-  <rect x="300" y="235" width="380" height="46" rx="9" fill="#f6f6f6" stroke="#555"/>
-  <text x="490" y="263" text-anchor="middle">Değerlendirme: holdout kategori kaybı · TR gramer (107 çift) · bits/byte · üretim probları</text>
-  <text x="490" y="55" text-anchor="middle" fill="#444">Veri hattının kritik adımları Rust; eğitim PyTorch. Alt kümeler deterministik hash ile iç içedir (küçük ⊂ büyük).</text>
+  <g stroke="#334155" stroke-width="2.5">
+    <line x1="160" y1="164" x2="179" y2="164" marker-end="url(#arr)"/>
+    <line x1="330" y1="164" x2="349" y2="164" marker-end="url(#arr)"/>
+    <line x1="500" y1="164" x2="519" y2="164" marker-end="url(#arr)"/>
+    <line x1="670" y1="164" x2="689" y2="164" marker-end="url(#arr)"/>
+    <line x1="840" y1="164" x2="859" y2="164" marker-end="url(#arr)"/>
+  </g>
+
+  <rect x="170" y="258" width="660" height="48" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/>
+  <text x="500" y="287" text-anchor="middle" font-size="14" fill="#0f172a">Değerlendirme: holdout kategori kaybı · TR gramer (107 çift) · bits/byte · üretim probları</text>
+  <line x1="925" y1="223" x2="925" y2="252" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <line x1="925" y1="252" x2="830" y2="252" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4 3"/>
+
+  <text x="500" y="335" text-anchor="middle" font-size="12" fill="#64748b">Alt kümeler deterministik hash ile iç içedir (küçük ⊂ büyük) · kritik adımlar Rust, eğitim PyTorch</text>
 </svg>
