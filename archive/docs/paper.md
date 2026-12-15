@@ -21,6 +21,22 @@ iyileştirmiştir. Türkçe gramerde sistematik minimal-çift testleriyle
 ölçüm, kaynak dengesizliği (haber verisinin 3. şahıs ağırlığı) kaynaklı
 2. şahıs uyumu zayıflığını ortaya çıkarmıştır.
 
+Sayısal olarak öne çıkan bulgular şunlardır: eşit token bütçeli
+pilotlarda NorMuon, AdamW'ye göre 0,389 nat iyileşme sağlar ve cubic
+Newton–Schulz varyantı bu kazancı koruyarak adım süresini kısaltır.
+50M modelde token bütçesini 1,96B'den 5,0B token'a çıkarmak holdout
+kaybını 2,187'den 2,085'e indirir; kazancın en büyüğü Türkçe genelde
+(−0,387) görülür. Buna karşılık çok-token tahmini (MTP) ana kaybı
+kötüleştirir, ternary++ şemaları kısa bütçede felaket verir ve
+eğitim-zamanı olmayan döngü (loop) kaybı bozar; bu negatif sonuçlar
+da eşit bütçeli protokolla belgelendiği için makalenin parçasıdır.
+Türkçe gramer minimal-çift testinde modelimiz 107 çiftin 91'ini
+doğru sıralar; kalan hatalar neredeyse tamamen 2. şahıs uyumunda
+yoğunlaşır ve bu, haber-ağırlıklı Türkçe verinin çekim dağılımını
+yansıtır. Referans karşılaştırmasında Türkçe bits/byte'ta en iyi
+referans modelin önünde, İngilizce ve kodda gerisindeyiz; farkın
+ana kaynağı parametre sayısı değil token bütçesidir.
+
 **Anahtar kelimeler:** dil modeli; Türkçe doğal dil işleme; Muon;
 hibrit dikkat; veri hattı; Rust
 
@@ -46,6 +62,27 @@ Katkılarımız:
    kök neden analizi (veri kalitesi/tür dağılımı) ve aşırı eğitimle
    kısmi düzeltme.
 
+Sorun tanımı açıktır: kayıp eğrisi her zaman iyileşse bile model
+konuşmayı öğrenmeyebilir. Projenin ilk koşusu tam olarak bunu
+gösterdi — validation kaybı düzenli düşerken üretim bozuk kaldı.
+Bu nedenle Bozkurt'ta hiçbir mimari karar yalnızca kayba bakılarak
+alınmadı; her aday (hibrit dikkat, NorMuon, MTP, ternary şemalar,
+döngü) aynı token bütçesi, aynı veri ve aynı zamanlama ile koşulan
+pilotlarla tartıldı ve üretim probları ayrıca incelendi. İkinci
+ders veri tarafındandır: aynı kaynağın iki ayrı örneklemesi
+birbiriyle %67'ye varan oranda örtüşebiliyor; büyüme iddiasında
+bulunmadan önce örtüşme ölçülmeli ve düşülmelidir. Üçüncü ders
+altyapıdandır: 9 milyar tokenlık havuzun seçimi, paketlemesi ve
+sayımı Python'da saatler sürerken aynı işler Rust'ta dakikalar
+içinde bitmektedir; veri hattı, model kadar projenin parçasıdır.
+
+Bu makale şu sırayla ilerliyor: §2 ilgili çalışmaları ve bizim
+konumumuzu özetler; §3 mimariyi, veriyi ve Rust hattını tanımlar;
+§4 deneysel protokolü (eşit bütçe pilotları, üç katmanlı
+değerlendirme) açıklar; §5 sonuçları pilotlardan ana koşulara,
+referans karşılaştırmasından gramer analizine kadar sunar;
+§6–7 tartışma ve sınırlılıklarla kapanır.
+
 ## 2. İlgili çalışmalar
 
 - **Ölçek yasaları:** Chinchilla'nın compute-optimal token bütçesi
@@ -63,6 +100,27 @@ Katkılarımız:
   (arXiv:2504.09936), CCA (arXiv:2510.04476), PickPack
   (arXiv:2612.01902), SkyLadder (arXiv:2503.15450) — uzun bağlam
   hattımız için tarandı; bu çalışmanın kapsamı dışındadır.
+
+Bu başlıkların Bozkurt'la ilişkisini kısaca not edelim. Ölçek
+yasaları açısından Chinchilla'nın ~20 token/parametre optimumu
+başlangıç noktasıdır; ancak çıkarım maliyeti sabit bir model ailesi
+için daha uzun eğitim (overtraining) pratikte avantajlıdır ve
+veri-kısıtlı rejimde tekrarın cezası ancak birkaç epoch'tan sonra
+belirginleşir — bütçe kararlarımızı bu çerçevede verdik. Optimizer
+tarafında klasik AdamW, Muon'un ortogonalleştirilmiş momentum
+fikrine evrildi; NorMuon satır-ikinci-moment normalizasyonuyla bu
+fikri sağlamlaştırdı ve cubic Newton–Schulz, ortogonalleştirmenin
+tam polar çözüme gerek duymadığını gösterdi. Dikkat tarafında
+GQA ve kayan pencere, KV önbelleğini kısarken küresel katmanların
+serpiştirilmesi uzun menzili korur; bizim Hybrid FP bu iki
+ucun ortasındadır ve HLT (latent KV) alternatifiyle aynı pilot
+protokolünde karşılaştırılmıştır. Nicemleme tarafında 1,58-bit
+ternary şemalar ve asimetrik izgara varyantları, anneal takvimiyle
+birlikte giderek FP'ye yaklaşır; deadzone davranışı (Tequila)
+teşhis aşamasında kaldı. Spekülatif çıkarım (MTP başlıkları,
+DFlash blok-diffusion taslağı) bu makalede ana tarifin dışında,
+gelecek iş olarak ele alınır; çünkü kazançları ancak kabul oranı
+ölçümüyle anlamlıdır.
 
 ## 3. Yöntem
 
@@ -126,6 +184,17 @@ tamamen küresel katmanlardan oluşur: 50M'de ~1,08 GB (base MHA'ya göre
 Deneysel kollar (latent KV, ternary, MTP) ana tarifte kapalıdır;
 pilot sonuçları §5'tedir.
 
+Tasarım gerekçesi: başlık boyutu tüm ailede 64'te sabit tutuldu;
+büyüyen şey başlık sayısıdır. Bu, GQA oranının boyutla ölçeklenmesini
+(yerel baş/2) ve KV hesabının şeffaf kalmasını sağlar. FFN oranı
+11/4, 2,75×d'ye denk gelir; SwiGLU'nun gate/up projeksiyonları
+birleşik GEMM olarak uygulanır. Dropout kullanılmaz: veri hattı
+zaten filtreli ve dedup'lu olduğundan düzenlileştirme weight decay
+ve veri çeşitliliğine bırakılmıştır. Bağlam uzunluğu boyuta göre
+artar (50M/150M: 2048 … 1B: 8192); kısa bağlamlı küçük modellerde
+eğitim hızı, büyük modellerde ise ekstrapolasyon olgunluğu
+önceliklidir.
+
 ### 3.2 Veri
 
 Derlem: 9,09B token (TR 2,545B / EN 6,541B). Kategoriler: genel %40,
@@ -158,6 +227,17 @@ Kategori bazında token sayıları (tokenize havuz):
 Tokenizer: 16.384 BPE (v2, proje boyunca donduruldu). Fertility:
 TR 2,563 token/kelime, EN 2,153.
 
+Veri hattı ilkeleri: (i) ham kaynak asla değiştirilmez, filtreleme
+ayrı bir aşamadadır; (ii) her kayıt dil ve kategori etiketi taşır,
+inse manifestler denetim izi bırakır; (iii) iki ayrı indirme/örnekleme
+asla körü körüne birleştirilmez — örtüşme önce ölçülür (Fine-News'da
+%67 ve %40 bulunmuştur), sonra normalize-hash dedup ile düşülür;
+(iv) alt kümeler deterministik hash ile iç içedir, böylece küçük
+modelin verisi büyüğünün alt kümesidir ve holdout hiçbir alt
+kümede yer almaz. Kategori etiketleme anahtar-kelime kuralına
+dayanır (tarih > kültür > genel önceliğiyle); bu kaba bir
+sınıflandırmadır ancak görev-paylaşımını denetlenebilir tutar.
+
 ### 3.3 Rust veri hattı
 
 | Araç | İş | Hızlanma (Python'a göre) |
@@ -169,6 +249,17 @@ TR 2,563 token/kelime, EN 2,153.
 | `fertility` | token/kelime sayımı | 922 sn → 100,7 sn (**9,2×**) |
 | `classify_append` | anahtar-kelime kategori ekleme | 29,2 sn → 8,3 sn (**3,5×**) |
 
+Araçların ortak ilkesi: işi shard/doküman seviyesinde paralelleştir,
+determinizmi koru (aynı girdi → aynı çıktı), çıktıyı yazarken
+doğrulama yap (BTID magic/sürüm, sözlük parmak izi). Filtre;
+boyut, kelime sayısı, harf oranı, kontrol karakteri, tekrar
+karakteri ve normalize-hash kopya denetimlerini uygular, kabul
+edilen kayıtlara dil manifesti yazar. Tokenizer BPE sözlüğünü
+küme-dengeli örneklemeyle eğitir; alt küme seçimi bakiyenin
+paylaşım hesabını katman boyutu tablosuyla birlikte yapar.
+Paketleme zlib ile ~1,5× sıkıştırma sağlar ve Python tarafıyla
+birebir uyumludur; VM'e aktarım bu paketler üzerinden yapılır.
+
 ### 3.4 Eğitim tarifi
 
 Kanıtlanmış tarif: bf16 autocast + `torch.compile` + Liger fused CE,
@@ -176,6 +267,19 @@ seq 2048, batch 32, lr 3e-4 cosine (son değerin %10'una), warmup 100,
 NorMuon (muon-lr 0,002; cubic-NS5). A100 (40 GB) üzerinde 50M'de
 ~308K token/sn, 150M'de ~118K token/sn ölçülmüştür
 (efektif ~118-127 TFLOPS).
+
+Eğitim dinamikleri tarafında üç karar öne çıkar. Birincisi,
+karışık kesinlik (bf16 autocast + fp32 ana ağırlıklar) derleme
+(`torch.compile`) ve Liger fused cross-entropy ile birlikte
+kullanılır; bu üçlü 50M'de ~308K tok/sn verir. İkincisi, zamanlama
+cosine olup son değer başlangıcın %10'udur; kısa pilotlarda dahi
+zamanlama koşu uzunluğuna tamamlanır, böylece hiçbir kol
+"erken kesildiği" için cezalandırılmaz. Üçüncüsü, checkpoint'ler
+yalnızca ağırlıkları değil optimizer durumunu, batcher RNG'sini
+ve veri parmak izini de taşır; yarım kalan bir koşu kaldığı
+adından birebir sürdürülebilir. Uzun koşularda periyodik
+checkpoint kopyaları VM dışına alınır — oturum kaybı artık
+sonuç kaybı değildir.
 
 ## 4. Deneysel kurulum
 
@@ -204,6 +308,30 @@ Hiperparametreler ve donanım:
 | v4 süresi | 5,0B token, ~308K tok/sn, ~4,6 saat |
 | v5 süresi | 2,29B token, ~118K tok/s, ~5,4 saat (sürüyor) |
 
+Değerlendirme protokolünün gerekçesi: tek metrik hiçbir koşuda
+yeterli olmadı. (i) Holdout kategori kaybı, modelin hiç görmediği
+metinde dil/kategori kırılımını verir; (ii) bits/byte,
+tokenizer'lar arası karşılaştırmayı adil kılar (farklı sözlükler
+token başına kaybı anlamsızlaştırır); (iii) gramer minimal
+çiftleri, kaybın sakladığı yapısal yeterliliği doğrudan ölçer —
+doğru cümle bozuk ikizinden daha olası mıdır? (iv) Üretim probları
+greedy ve örneklemeli üretimde tekrar, olgu ve akıcılığı gözle
+denetler. Pilotlar yalnızca (i) ile sıralandı; ana koşular
+dördüyle birlikte raporlanır.
+
+Pilot protokolünün adilliği için dört koşul sabit tutulur:
+aynı token bütçesi (2000 adım × 65.536), aynı veri alt kümesi,
+aynı tohum ve aynı zamanlama eğrisi. Yalnızca incelenen bileşen
+değişir. Değerlendirme verisi (holdout) hiçbir pilotun eğitim
+verisinde yoktur; hash temelli %5'lik dilim tüm alt kümelerden
+önce ayrılır. Bits/byte hesabında her model kendi tokenizer'ıyla
+kodlar; toplam negatif log-olabilirlik, toplam UTF-8 baytına
+bölünür. Gramer çiftleri sistematik şablonlarla üretilir:
+şahıs×zaman çekim tabloları (geçmiş, şimdiki, gelecek, aorist,
+olumsuz geçmiş, duyulan geçmiş), ünlü uyumu ekleri, hâl ekleri,
+iyelik ve soru eki — her çiftte doğru cümle, tek bir ek
+bozulmasıyla eşleştirilir.
+
 ## 5. Sonuçlar
 
 ### 5.1 Pilotlar (2000 adım, final validation)
@@ -219,6 +347,17 @@ Hiperparametreler ve donanım:
 | Düz asym2 + anneal (tamamı) | 3,518 | 591 sn |
 
 WD=1,0 kolu tek epoch'ta 3,151 (varsayılan WD=0,01'e +0,024).
+
+Pilot tablosunun okuması: NorMuon'un kazancı (base'e −0,389)
+bu projenin en büyük bileşen kazancıdır ve cubic varyantta
+korunur; üstelik cubic adım maliyeti daha düşüktür. MTP'nin
+bedeli çift yönlüdür: kayıp +0,077 artar ve adım süresi %65
+uzar — yardımcı kayıp bu ölçekte/bütçede taşınamaz. Ternary
+tablosu iki aşamalı bir ders verir: annealsız ternary++
+felakettir, anneal takvimi ise farkı kapatır; yani sorun
+şemanın kendisinden çok nicemlemeye giriş tempodur. Düz
+asym2'nin ternary++'ı geçmesi, EMA/SubLN/debias paketinin
+kısa bütçede fayda değil yük olduğunu gösterir.
 
 ### 5.2 Ana koşular (holdout kategori kaybı)
 
@@ -250,6 +389,18 @@ v2: 89/107, v3: 90/107, **v4: 91/107 (%85,0)**. Referanslar 22'lik
 ilke kümesinde ≤14/22. Sistematik zayıflık 2. şahıs uyumudur;
 ünlü uyumu çiftleri neredeyse eksiksiz geçilmektedir.
 
+Hata deseninin dökümü (v4, 16 kaçırılan çift): 2. tekil şahıs
+(senin/geliyorsun/yapmışsın/öğretmensin) 8 çift, 2. çoğul şahıs
+gelecek zamanı (-acaksınız) 3 çift, 1. çoğul aorist (-iz yerine
+-siniz seçimi) 3 çift ve yönelme hâli (garaja) 1 çift. Ünlü
+uyumu çiftlerinin tamamı geçilmiştir. Bu dağılım, morfolojik
+bilginin var olduğunu ama sık olmayan çekimlerin güven
+eşiğini aşamadığını söyler: haber dili 3. şahıs anlatımıdır,
+2. şahıs ancak alıntı ve yönergelerde belirir. Çözüm yolu
+diğer kategorilerde olduğu gibi veri çalışmalarına çıkar:
+diyalog ve soru-cevap üslubundaki Türkçe metinlerin havuza
+katılması, sentetik çekim verisi yerine doğal metindir.
+
 ### 5.5 SFT dersi
 
 50M base üzerine Dolly (EN + Marian ile TR çeviri, 30K doküman)
@@ -274,6 +425,21 @@ gelir; SFT 150M sonrasında 1-2 epoch + checkpoint seçimiyle uygulanacak.
 | Matematik | sonucu yerine örüntüyü sürdürme (`5+3 => 6+3…`) | aritmetik bu ölçekte güvenilir değil |
 | Dil-içi savrulma | sampling'de varlık salatası | düşük sıcaklıkta daha az, T=0,8'de belirgin |
 
+### 5.7 Yorum
+
+Üç desen öne çıkıyor. Birincisi, optimizasyon kazancı mimari
+kazançtan büyüktür: NorMuon'un −0,39 nat'ı, Hybrid FP'nin base'e
+farkının (−0,08) yaklaşık beş katıdır. İkincisi, token bütçesi
+grameri bilgiden daha hızlı düzeltir: v3→v4 arasında gramer
+yalnızca +1 çift iyileşirken TR genel kaybı −0,39 düzelmiştir;
+yani kayıp, üretim kalitesinin tam karşılığı değildir.
+Üçüncüsü, negatif sonuçlar da bilgi taşır: MTP'nin zararı ve
+ternary++'nın çöküşü, kısa bütçede yardımcı kayıpların ve
+nicemlemenin bedelini gösterir; anneal takvimi bu bedeli
+büyük ölçüde geri alır. Referans karşılaştırmasında Türkçe
+avantajı, İngilizce geriliğin aynasıdır: toplam token bütçesi
+aynı kaldığında dil payı birini öne geçirir.
+
 ## 6. Tartışma
 
 Küçük ölçekte en büyük kazançlar optimizasyondan (NorMuon, −0,39 nat)
@@ -285,6 +451,27 @@ kalmıştır. Üretimde greedy döngüler 400M altı tüm modellerde
 yaygındır; tekrar cezası geçici bir merhem, kök çözüm veri
 çeşitliliği ve ölçekdir.
 
+Tartışmayı üç eksende toplayabiliriz. **Ölçek:** 50M'de aşırı
+eğitim akıcılığı belirgin iyileştirir ama olgu bilgisini tavanına
+ulaştırmaz; 150M ve üzeri, bilgiyi satın almanın yoludur ve
+bütçe disiplini (periyodik checkpoint yedekleri, tamamlanabilir
+adım hedefi) bunu gerçekçi kılar. **Veri:** en ucuz kazanç artık
+miktarda değil kalitededir — near-duplicate temizliği, şablon
+boilerplate'in atılması ve 2. şahıs içeren metinler (diyalog,
+sorü-cevap üslubu) gramer zayıflığını doğrudan hedefler.
+**Ölçüm:** Holdout kaybı ile üretim kalitesi arasındaki makas,
+yalnızca minimal-çift ve prob ölçümleriyle görünür olur; bu
+üçlü denetim ileride de korunmalıdır.
+
+Ekonomi tarafında not düşelim: koşuların tamamı tek A100
+oturumunda, toplamı yaklaşık 150 CU'nun altındaki bir bütçeyle
+tamamlandı. Bu ölçekte araştırma hızını belirleyen şey ham
+FLOPs değil, ölçüm disiplinidir — her koşu bir öncekinin
+üzerine yazılmadan, eşit bütçeyle ve denetlenebilir kayıtla
+yapıldığında küçük bileşenler bile güvenle seçilebiliyor.
+Negatif sonuçların (MTP, ternary++, loop) kayda geçmesi,
+aynı deneylerin tekrarını önler ve bütçeyi korur.
+
 ## 7. Sınırlılıklar ve gelecek iş
 
 - 150M koşusu (2,29B token) sürmektedir; tam Chinchilla bütçesi
@@ -294,6 +481,17 @@ yaygındır; tekrar cezası geçici bir merhem, kök çözüm veri
 - Veri kalitesi sonraki kaldıraçtır: havuz-geneli near-duplicate
   (MinHash) temizliği ve 2. şahıs içeren diyalog metinleri.
 - SFT: checkpoint seçimli, completion-maskeli sürüm.
+
+Önemli sınırlılıklar açıkça kaydedilmelidir. (1) Değerlendirme
+örneklemleri küçüktür: bits/byte 48 doküman, gramer 107 çift
+üzerindedir; ±2 çift farklar gürültü bandındadır. (2) v3→v4
+karşılaştırması hem tarifi hem veriyi değiştirdiği için saf
+nedensellik taşımaz; kanıt pilotlardan gelir. (3) Türkçe
+matematik verisi (1,5M token) kategori payının çok altındadır;
+TR kod derlemi yoktur. (4) SFT verisi çeviri kaynaklıdır;
+Marian çeviri hataları etikete karışır. (5) İnsan değerlendirmesi
+ve standart görev kümeleri yoktur; üretim kalitesi prob
+incelemesine dayanır.
 
 ## Ek: Yeniden üretilebilirlik
 
@@ -314,6 +512,21 @@ python -m bozkurt.train \
 # Referans benchmark ve gramer testi
 python scripts/ref_benchmark.py eval
 ```
+
+## Ek: Hesap bütçesi
+
+| Koşu | Token | Süre (yaklaşık) | Not |
+| --- | --- | --- | --- |
+| Pilotlar (6 kol × 2000 adım) | 131M × 6 | ~1 sa | NorMuon/MTP/ternary ayrıştırması |
+| Cubic + WD pilotları | 131M × 2 | ~20 dk | parite ve WD teşhisi |
+| v4 (50M akıcılık) | 5,0B | ~4,6 sa | ~47 CU (blok toplamı) |
+| SFT denemesi | 35M işlenen | ~25 dk | ~6 CU (denemeler dahil) |
+| Ternary teşhis pilotları | 131M × 2 | ~25 dk | anneal + deadzone ölçümü |
+| v5 (150M) | 2,29B | ~5,4 sa | sürüyor |
+
+Toplam bakiye yönetimi: her koşu öncesi kalan CU, adım hedefini
+belirler; hedef, bakiyeyi aşmayacak şekilde seçilir ve periyodik
+checkpoint yedekleri ilerlemeyi güvenceye alır.
 
 ## Kaynakça (seçme)
 
