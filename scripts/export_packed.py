@@ -24,17 +24,14 @@ from bozkurt.model.ternary import QuantizedLinear
 def pack_indices(indices: np.ndarray, bits: int) -> bytes:
     flat = indices.reshape(-1).astype(np.int64)
     if bits == 2:
-        out = bytearray((len(flat) + 3) // 4)
-        for i, value in enumerate(flat):
-            out[i // 4] |= int(value) << (2 * (i % 4))
-        return bytes(out)
-    out = bytearray((len(flat) + 1) // 2)
-    for i, value in enumerate(flat):
-        if i % 2 == 0:
-            out[i // 2] |= int(value)
-        else:
-            out[i // 2] |= int(value) << 4
-    return bytes(out)
+        pad = (-len(flat)) % 4
+        grouped = np.pad(flat, (0, pad)).reshape(-1, 4)
+        packed = (grouped << (2 * np.arange(4))).sum(axis=1).astype(np.uint8)
+        return packed.tobytes()
+    pad = (-len(flat)) % 2
+    grouped = np.pad(flat, (0, pad)).reshape(-1, 2)
+    packed = (grouped[:, 0] | (grouped[:, 1] << 4)).astype(np.uint8)
+    return packed.tobytes()
 
 
 def unpack_indices(data: bytes, count: int, bits: int) -> np.ndarray:
@@ -110,23 +107,26 @@ def main() -> int:
         arrays[key] = np.frombuffer(data, dtype=np.uint8).copy()
         arrays[key + "__scale"] = scale.numpy().astype(np.float32)
         meta[key] = {"scheme": module.scheme, "bits": bits, "offset": offset,
-                     "shape": list(src.shape)}
+                     "shape": list(src.shape), "debias": bool(module.debias)}
         total_packed += len(data) + scale.numel() * 4
         total_bf16 += src.numel() * 2
-        # dogrulama: geri acma nicemlenmis agirlikla birebir mi?
+        # dogrulama: geri acma, modulun kendi quantized_weight() ciktisi ile
+        # birebir mi? (learn_scale dahil: src + log_alpha modulu yuklenip sorulur)
         restored_idx = unpack_indices(data, idx.size, bits).reshape(src.shape) + offset
-        step = scale if module.scheme != "ternary" else scale
-        restored = torch.tensor(restored_idx, dtype=torch.float32) * step
-        from bozkurt.model.ternary import quantize_weight
-
-        expected = quantize_weight(src, module.scheme, module.ratio, module.penalty)
-        if module.learn_scale:
-            # learn_scale yolu quantize_weight()'ten ayri olcek kullanir; sayisal
-            # karsilastirma yerine yalnizca bicim dogrulanir.
-            assert restored.shape == expected.shape
-        else:
-            err = float((restored - expected).abs().max())
-            assert err < 1e-5, f"{name} geri acma hatasi {err}"
+        restored = torch.tensor(restored_idx, dtype=torch.float32) * scale
+        with torch.no_grad():
+            module.weight.data.copy_(src)
+            if hasattr(module, "ema_weight"):
+                module.ema_weight.copy_(src)
+            if module.learn_scale and f"{name}.log_alpha" in state:
+                module.log_alpha.copy_(state[f"{name}.log_alpha"].float())
+            expected = module.quantized_weight().detach()
+        err = float((restored - expected).abs().max())
+        assert err < 1e-5, f"{name} geri acma hatasi {err}"
+        if module.debias:
+            # Debias katsayisi geri acilmis q'dan uretilemez; satir bazli saklanir.
+            debias_c = (src - restored).mean(dim=1, keepdim=True).float()
+            arrays[key + "__debias"] = debias_c.numpy().astype(np.float32)
     arrays["__meta__"] = np.array([json.dumps(meta)])
     args.output.parent.mkdir(parents=True, exist_ok=True)
     np.savez(args.output, **arrays)

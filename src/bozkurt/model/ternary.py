@@ -144,6 +144,7 @@ class QuantizedLinear(nn.Module):
         self.ema = ema
         self.ewgs = ewgs
         self.learn_scale = learn_scale
+        self.init_on_lattice = init_on_lattice
         self.anneal_t = 1.0  # train loop'u anneal adimlarinda gunceller
         self.weight = nn.Parameter(torch.empty(out_features, in_features))
         nn.init.normal_(self.weight, mean=0.0, std=0.02)
@@ -171,6 +172,24 @@ class QuantizedLinear(nn.Module):
             ste3 = scaled3 + (torch.round(scaled3) - scaled3).detach()
             return torch.clamp(ste3, -6.0, 6.0) * (alpha / 3.0)
         return quantize_weight(src, self.scheme, self.ratio, self.penalty)
+
+    @torch.no_grad()
+    def resync_after_reinit(self) -> None:
+        """Disaridan agirlik yeniden baslatildiginda bagimli durumu senkronlar.
+
+        Transformer residual-init out_proj/down_proj agirliklarini yeniden
+        ornekler; learn_scale olcegi, lattice snap ve EMA kopyasi bu agirliga
+        gore yeniden turetilmelidir (yoksa olcek bayat kalir).
+        """
+        if self.learn_scale:
+            alpha = self.weight.detach().float().abs().mean(
+                dim=1, keepdim=True
+            ).clamp_min(1e-8)
+            self.log_alpha.copy_(torch.log(alpha).to(self.log_alpha.dtype))
+        if self.init_on_lattice:
+            self.weight.copy_(self.quantized_weight())
+        if hasattr(self, "ema_weight"):
+            self.ema_weight.copy_(self.weight.detach())
 
     @torch.no_grad()
     def update_ema(self) -> None:
