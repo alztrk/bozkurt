@@ -201,22 +201,8 @@ Model tek boyutta değil; altı boyutlu bir aile olarak tanımlı. Hepsinde söz
 yalnızca gizli genişlik, katman sayısı ve bağlam uzunluğuyla büyüyor.
 Yapılandırmalar `src/bozkurt/config.py` içinde, parametre sayıları analitik
 hesaplanıp testlerle sabitlenmiştir. Aşağıdaki tablo **varsayılan** ayarlar
-için geçerlidir; opsiyonel alanlar varsayılanlarıyla birlikte şunlardır:
-`n_kv_heads=None` (MHA), `n_kv_heads_global=None` (global katman KV sayısı
-ayrı verilebilir), `attention_window_size=None` (tam dikkat),
-`global_layer_interval=None`, `global_rope_base=None`, `latent_kv_dim=None`
-(global katmanlarda latent KV), `latent_rope_dim=32`, `ternary_weights=False`,
-`quant_scheme="ternary"`, `quant_ratio=0.3`, `quant_penalty=0.01`,
-`quant_debias=False`, `quant_ema=0.0`, `quant_lr_scale=1.0`, `subln=False`,
-`window_backend="mask"`,
-`qk_norm=False`, `sandwich_norm=False`, `scale_embedding_by_sqrt_d=False`,
-`gated_attention=False`, `rope_fraction=1.0`, `nope_layer_interval=None`,
-`final_logit_softcap=None`, `gradient_checkpointing=False`,
-`rope_scaling="none"`, `original_max_seq_len=None`,
-`yarn_beta_fast=32`, `yarn_beta_slow=1`, `mtp_depth=0`, `loop_count=1`
-(yinelemeli derinlik: benzersiz bloklar bu kez çalışır; parametre sayısı
-benzersiz bloklara göredir — `research/looped-transformer.md`).
-(Bu alanlar parametre sayısını etkileyebilir; analitik formül hepsini hesaba katar.)
+için geçerlidir; opsiyonel alanların varsayılanları ve parametre
+sayısına etkileri `src/bozkurt/config.py`'de tanımlıdır.
 
 | Boyut | Gizli genişlik | Katman | Başlık | FFN | Bağlam | Parametre |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
