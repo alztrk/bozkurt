@@ -106,6 +106,14 @@ makalenin iddiasını daraltır: Bozkurt, "tek GPU ile sıfırdan
 iki dilli küçük model eğitilebilir mi ve hangi bileşenler
 gerçekten işe yarar?" sorusuna ölçümlü cevaplar üretir.
 
+Hedef kitle iki gruptur: Türkçe için sıfırdan model eğitmek
+isteyen araştırmacılar ve küçük ölçekte tekrar üretilebilir
+araştırma disiplini kurmak isteyen geliştiriciler. Bu yüzden
+makale yalnızca sonuçları değil, ölçüm protokollerini ve
+hata kayıtlarını da aktarır. Kod, veri hattı araçları ve
+sürüm bilgisi kamuoyuna açıktır; checkpoint'ler ve metrikler
+değerlendirme betikleriyle birlikte yayınlanacaktır.
+
 ## 2. İlgili çalışmalar
 
 - **Ölçek yasaları:** Chinchilla'nın compute-optimal token bütçesi
@@ -641,6 +649,16 @@ Son olarak sözlük (16.384) proje boyunca donduruldu: TR
 fertility'si EN'den %19 kötüdür (%2,563'e karşı %2,153);
 daha büyük ya da yeniden dengelenmiş bir sözlük bu farkı
 azaltabilirdi, ancak checkpoint uyumluluğu bunu engelledi.
+
+Gelecek iş sırası deneysel değere göre dizilmiştir:
+(1) 150M sonucunun holdout/gramer/prob üçlüsüyle kapanışı,
+(2) SFT'nin 1-2 epoch checkpoint seçimiyle tekrarı,
+(3) düz asym2 uzun pilotu (anneal %25, 8000 adım),
+(4) havuz-geneli near-duplicate temizliği ve TR diyalog
+verisiyle 2. şahıs açığının kapatılması, (5) seq4096
+eğitimiyle uzun bağlam ve YaRN ekstrapolasyon ölçümü.
+Her adımda aynı disiplin geçerlidir: eşit bütçe, ayrı
+holdout, gramer ve üretim denetimi.
 
 ## Ek: Yeniden üretilebilirlik
 
