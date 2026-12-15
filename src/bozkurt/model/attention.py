@@ -48,11 +48,18 @@ class KVCache:
 
 @dataclass(slots=True)
 class StaticKVLayer:
-    """Onceden ayrilmis tek katmanlik K/V tamponlari (yerinde yazma)."""
+    """Onceden ayrilmis tek katmanlik K/V tamponlari (yerinde yazma).
+
+    Yerel (pencereli) katmanlarda tampon dairesel (ring) calisir: kapasite
+    pencere kadardir, yazma fiziksel konuma sarar; `view` kronolojik sirali
+    son `pencere` girdisini dondurur. `length` mantiksal toplam uzunluktur
+    (kapasiteyi asabilir).
+    """
 
     key_buffer: Tensor
     value_buffer: Tensor
     length: int = 0
+    window: int | None = None
 
     @property
     def capacity(self) -> int:
@@ -64,23 +71,58 @@ class StaticKVLayer:
                 f"statik cache yazma ofseti {offset}, beklenen {self.length} "
                 "(bosluk/geri sarma once reset_length ile yapilmali)"
             )
-        end = offset + key.shape[2]
-        if end > self.capacity:
-            raise ValueError(
-                f"statik cache kapasitesi asildi: konum {end} > kapasite {self.capacity}"
-            )
         if key.shape != value.shape or key.shape[0] != self.key_buffer.shape[0] \
                 or key.shape[1] != self.key_buffer.shape[1] \
                 or key.shape[3] != self.key_buffer.shape[3]:
             raise ValueError("statik cache yazma bicimi uyusmuyor")
-        self.key_buffer[:, :, offset:end, :].copy_(key)
-        self.value_buffer[:, :, offset:end, :].copy_(value)
-        self.length = end
+        seq_len = key.shape[2]
+        if self.window is None:
+            end = offset + seq_len
+            if end > self.capacity:
+                raise ValueError(
+                    f"statik cache kapasitesi asildi: konum {end} > kapasite {self.capacity}"
+                )
+            self.key_buffer[:, :, offset:end, :].copy_(key)
+            self.value_buffer[:, :, offset:end, :].copy_(value)
+        else:
+            window = self.capacity
+            pos = offset % window
+            done = 0
+            while done < seq_len:
+                take = min(seq_len - done, window - pos)
+                self.key_buffer[:, :, pos:pos + take, :].copy_(key[:, :, done:done + take, :])
+                self.value_buffer[:, :, pos:pos + take, :].copy_(value[:, :, done:done + take, :])
+                done += take
+                pos = (pos + take) % window
+        self.length = offset + seq_len
 
     def view(self, length: int) -> KeyValue:
+        if self.window is None:
+            return (
+                self.key_buffer[:, :, :length, :],
+                self.value_buffer[:, :, :length, :],
+            )
+        valid = min(length, self.capacity)
+        if valid == 0:
+            return (
+                self.key_buffer[:, :, :0, :],
+                self.value_buffer[:, :, :0, :],
+            )
+        start = (length - valid) % self.capacity
+        if start + valid <= self.capacity:
+            return (
+                self.key_buffer[:, :, start:start + valid, :],
+                self.value_buffer[:, :, start:start + valid, :],
+            )
         return (
-            self.key_buffer[:, :, :length, :],
-            self.value_buffer[:, :, :length, :],
+            torch.cat(
+                (self.key_buffer[:, :, start:, :], self.key_buffer[:, :, :valid - (self.capacity - start), :]),
+                dim=2,
+            ),
+            torch.cat(
+                (self.value_buffer[:, :, start:, :], self.value_buffer[:, :, :valid - (self.capacity - start), :]),
+                dim=2,
+            ),
         )
 
 
@@ -106,6 +148,7 @@ class StaticKVCache:
         head_dim: int,
         device: torch.device,
         dtype: torch.dtype,
+        window_sizes: list[int | None] | None = None,
     ) -> "StaticKVCache":
         if layer_count < 1 or capacity < 1:
             raise ValueError("katman/kapasite pozitif olmali")
@@ -115,17 +158,23 @@ class StaticKVCache:
             kv_per_layer = list(n_kv_heads)
         else:
             kv_per_layer = [n_kv_heads] * layer_count
-        layers = [
-            StaticKVLayer(
-                key_buffer=torch.empty(
-                    batch, kv, capacity, head_dim, device=device, dtype=dtype
-                ),
-                value_buffer=torch.empty(
-                    batch, kv, capacity, head_dim, device=device, dtype=dtype
-                ),
+        if window_sizes is not None and len(window_sizes) != layer_count:
+            raise ValueError("katman basina pencere listesi katman sayisi kadar olmali")
+        layers = []
+        for i, kv in enumerate(kv_per_layer):
+            window = window_sizes[i] if window_sizes is not None else None
+            layer_capacity = min(capacity, window) if window is not None else capacity
+            layers.append(
+                StaticKVLayer(
+                    key_buffer=torch.empty(
+                        batch, kv, layer_capacity, head_dim, device=device, dtype=dtype
+                    ),
+                    value_buffer=torch.empty(
+                        batch, kv, layer_capacity, head_dim, device=device, dtype=dtype
+                    ),
+                    window=window,
+                )
             )
-            for kv in kv_per_layer
-        ]
         return cls(layers=layers, length=0)
 
     def reset_length(self, length: int) -> None:
@@ -264,7 +313,9 @@ class SelfAttention(nn.Module):
                 raise ValueError("dinamik ve statik cache birlikte kullanilamaz")
             static_layer.write(absolute_offset, key, value)
             key, value = static_layer.view(absolute_offset + seq_len)
-            stored_past_len = absolute_offset
+            # Ring tamponu yalnizca son pencereyi dondurur; stored_past_len
+            # gorunumdeki gecmis kayit sayisidir (masked dikkat bunu kullanir).
+            stored_past_len = key.shape[2] - seq_len
             present = None  # tamponlar model tarafinda tutulur
         else:
             if past_key_value is not None:
@@ -485,6 +536,10 @@ class SelfAttention(nn.Module):
     ) -> Tensor | tuple[Tensor, tuple]:
         if static_layer is not None:
             raise RuntimeError("SGF statik cache desteklemiyor; dinamik cache kullanin")
+        if key_padding_mask is not None:
+            # Sikistirilmis anahtar konumlari padding maskesiyle birebir eslesmez;
+            # sessiz yanlis sonuc yerine acik hata ver.
+            raise RuntimeError("SGF padded batch desteklemiyor (key_padding_mask=None kullanin)")
         seq_len = x.shape[1]
         if seq_len <= self.sgf_window:
             output, present = self._forward_sgf_chunk(x, past_key_value, key_padding_mask)
@@ -543,8 +598,12 @@ class SelfAttention(nn.Module):
             k_rope = apply_rotary_embedding(k_rope, cosine, sine)
 
         stored_past_len = 0
+        past_key = past_value = None
+        new_latent = latent
         if past_key_value is not None:
-            past_latent, past_k_rope = past_key_value
+            past_latent, past_k_rope = past_key_value[:2]
+            if len(past_key_value) > 2:
+                past_key, past_value = past_key_value[2], past_key_value[3]
             stored_past_len = int(past_latent.shape[2])
             if absolute_offset < stored_past_len:
                 raise ValueError(
@@ -555,22 +614,33 @@ class SelfAttention(nn.Module):
                 k_rope = torch.cat((past_k_rope, k_rope), dim=2)
             else:
                 k_rope = k_rope.new_empty(batch, self.n_kv_heads, latent.shape[2], 0)
-        present = (latent, k_rope) if use_cache else None
 
-        parts: list[Tensor] = []
-        if self.rope_dim > 0:
-            parts.append(k_rope)
-        if self.k_up is not None:
-            body = self.k_up(latent).view(
-                batch, latent.shape[2], self.n_kv_heads, self.head_dim - self.rope_dim
+        # Incremental projeksiyon: gecmis latent'ler yeniden projekte edilmez;
+        # yalnizca yeni dilim k_up/v_up'tan gecer, proje edilmis onek cache'ten gelir.
+        def project(lat: Tensor, kr: Tensor):
+            parts: list[Tensor] = []
+            if self.rope_dim > 0:
+                parts.append(kr)
+            if self.k_up is not None:
+                body = self.k_up(lat).view(
+                    batch, lat.shape[2], self.n_kv_heads, self.head_dim - self.rope_dim
+                ).transpose(1, 2)
+                parts.append(body)
+            k = parts[0] if len(parts) == 1 else torch.cat(parts, dim=-1)
+            if self.k_norm is not None:
+                k = self.k_norm(k)
+            v = self.v_up(lat).view(
+                batch, lat.shape[2], self.n_kv_heads, self.head_dim
             ).transpose(1, 2)
-            parts.append(body)
-        key = parts[0] if len(parts) == 1 else torch.cat(parts, dim=-1)
-        if self.k_norm is not None:
-            key = self.k_norm(key)
-        value = self.v_up(latent).view(
-            batch, latent.shape[2], self.n_kv_heads, self.head_dim
-        ).transpose(1, 2)
+            return k, v
+
+        new_key, new_value = project(new_latent, k_rope[:, :, stored_past_len:, :] if self.rope_dim > 0 else k_rope)
+        if past_key is not None:
+            key = torch.cat((past_key, new_key), dim=2)
+            value = torch.cat((past_value, new_value), dim=2)
+        else:
+            key, value = new_key, new_value
+        present = (latent, k_rope, key, value) if use_cache else None
 
         attended = self._attend(
             query, key, value, absolute_offset, stored_past_len, key_padding_mask
