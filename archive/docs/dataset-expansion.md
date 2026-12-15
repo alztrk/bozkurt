@@ -199,7 +199,60 @@ planı). Kalite barajı düşürülerek sayı tamamlanmadı.
   verinin bileşimiyle ulaşılması gerçekçi yoldur; kalite barajı
   düşürülerek sayı tamamlanmayacaktır.
 
-## 8. Sınırlılıklar
+## 8. Tur 2 (sürekli genişletme döngüsü)
+
+### 8.1 Pack düzeltmeleri (kategori dengesizliği kök nedeni)
+
+- **Kategori bazlı eşikler:** science/code/dialogue (110B/15k), instruction
+  (110/18), concept (180/22), math/logic (180/25). Tek tip baraj kaldırıldı
+  (`--uniform-limits` ile eski davranışa dönülebilir).
+- **Kategori bazlı iskelet sınırları:** science/code 5000, dialogue/instruction
+  1000, concept 300, math/logic 6. Kök neden: kısa formül sorularında tüm
+  parametre varyasyonları aynı iskelete düşüp eleniyordu (bilim=36 doküman).
+- **Kategori kotaları:** `--quota math=90000 ...` (dil başına). Kota dolunca
+  kategori `quota_full` olarak elenir, diğerleri dolar.
+- **Red istatistikleri:** `too_short:<kat>`, `duplicate`, `skeleton_cap:<kat>`,
+  `quota_full`, `category_filtered` — summary.json'da raporlanır.
+
+### 8.2 Yeni aileler (generators_extra.py, toplam 55 alt kategori)
+
+Çok adımlı sözel problemler (indirim+KDV, iki etaplı hız, birlikte iş),
+istatistik (ortalama/medyan/varyans/ağırlıklı ortalama/grafik yüzde değişim),
+Bayes koşullu olasılık (sayı tablosundan), kuadratik tepe, limit, teğet,
+vektör iç çarpımı, benzer üçgenler, çokgen açıları, çember çevresi, ivme/iş/
+güç/basınç, kimya (mol, seyreltme M₁V₁=M₂V₂, pH, kütlece yüzde), sıralı görev
+planlama, nedensel muhakeme (üçüncü değişken, kontrollü deney, ters
+nedensellik), takvim tarih ekleme, yığın/sözlük/kabarcık sıralama izleri.
+
+### 8.3 Türkçe doğal kaynak: tr_numina_v1 (tamamlandı)
+
+`ituperceptron/turkish-math-186k` = project-numina/NuminaMath-1.5'in Türkçe
+çevirisi. Üst kaynak lisansı **Apache-2.0**; çeviri reposunda ayrı lisans
+etiketi yok → atıf ve köken `ingest_meta.json`'da korundu. Filtreler:
+`problem_is_valid=Evet` + `solution_is_valid=Evet`, kalite, benchmark
+işaretçisi, mevcut TR math'e karşı dedup.
+Sonuç: 185.937 satır tarandı, **train 109.809 doküman = 75.430.523 token**,
+eval 5.806 doküman = 4.003.489 token. Red: problem_invalid 18.318,
+solution_invalid 13.249, repeated_lines 17.580, too_short 15.093, vb.
+Örneklem denetimi (40 doküman, `audit_sample.txt`): çeviri matematik olarak
+tutarlı; bulgular — göreli görüntü-linkleri (mathpix CDN) metin gürültüsü
+olarak kaldı (55 shard dosyasından 37'sinde en az bir link), birkaç çeviri
+seçimi zayıf ("ortasentri"). Merge öncesi link temizliği önerilir.
+TR matematik (staging eklenirse): 18.4M + 75.4M ≈ **93.8M token**.
+
+### 8.4 OpenWebMath (sürüyor)
+
+`open-web-math/open-web-math` (ODC-By) streaming ingest, hedef 120K doküman,
+mevcut EN math'e karşı dedup, 15GB disk guard ile. Sonuçlar tamamlanınca §8.5'e
+işlenecek.
+
+### 8.5 synth_v2 (sürüyor)
+
+Kotalı koşu: dil başına 250K hedef (math 90K, logic 60K, science 30K, code
+30K, concept 15K, instruction 15K, dialogue 10K), yeni aileler dahil,
+kategori eşikleri+iskelet haritası aktif.
+
+## 9. Sınırlılıklar
 
 - Sentetik kavram kartlarındaki olgusal iskelet yazar tarafından yazıldı;
   programatik ailelerdeki cevaplar makineyle doğrulandı, kavram metinleri

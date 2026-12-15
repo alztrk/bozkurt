@@ -38,6 +38,24 @@ HEADER = struct.Struct("<4sHHIQ")
 HEADER_SIZE = HEADER.size
 MAX_SKELETON_PER_KEY = 6
 
+# Kategori bazli kabul esikleri (bayt, kelime): bilimsel formül ve kod
+# sorulari kisa olabilir; kavram anlatimi orta; matematik/mantik uzun cozumlu.
+CATEGORY_LIMITS = {
+    "science": (110, 15),
+    "code": (110, 15),
+    "dialogue": (110, 15),
+    "instruction": (110, 18),
+    "concept": (180, 22),
+    "math": (180, 25),
+    "logic": (180, 25),
+}
+# Kategori bazli iskelet (near-dup) siniri: formul/alistirma ailelerinde
+# parametre varyasyonu egitimin ozudur (skaler yuksek), anlatimda dusuk.
+CATEGORY_SKELETON_CAPS = {
+    "science": 5000, "code": 5000, "dialogue": 1000,
+    "concept": 300, "instruction": 1000, "math": 6, "logic": 6,
+}
+
 
 def norm_hash(text: str) -> str:
     norm = re.sub(r"\s+", " ", text.lower()).strip()
@@ -121,7 +139,9 @@ def generate_pack(out: Path, vocab_path: Path, count_per_lang: int, seed: int,
                   langs=("tr", "en"), min_bytes: int = 180, min_words: int = 25,
                   resume: bool = False, dedup_dirs: dict[str, Path] | None = None,
                   only_categories: tuple[str, ...] | None = None,
-                  skeleton_cap: int = MAX_SKELETON_PER_KEY) -> dict:
+                  skeleton_cap: int | None = None,
+                  quotas: dict[str, int] | None = None,
+                  uniform_limits: bool = False) -> dict:
     vocab, fingerprint = load_vocab(vocab_path)
     manifest_path = out / "manifest.csv"
     existing_hashes: set[str] = set()
@@ -166,6 +186,11 @@ def generate_pack(out: Path, vocab_path: Path, count_per_lang: int, seed: int,
 
     new_rows: list[dict] = []
     seen: set[str] = set(existing_hashes)
+    rejection_stats: dict[str, int] = {}
+    accepted_by_cat: dict[str, dict[str, int]] = {l: {} for l in langs}
+
+    def _rej(key: str) -> None:
+        rejection_stats[key] = rejection_stats.get(key, 0) + 1
 
     for lang in langs:
         rng = random.Random(seed + (0 if lang == "tr" else 1000003))
@@ -181,16 +206,23 @@ def generate_pack(out: Path, vocab_path: Path, count_per_lang: int, seed: int,
                 raise RuntimeError(f"{lang}: kabul edilebilir ornek uretilemedi (deneme limiti)")
             ex = generate_one(rng, lang)
             if only_categories and ex.category not in only_categories:
-                continue
+                _rej("category_filtered"); continue
+            if quotas and ex.category in quotas and \
+                    accepted_by_cat[lang].get(ex.category, 0) >= quotas[ex.category]:
+                _rej("quota_full"); continue
+            lim_b, lim_w = (min_bytes, min_words) if uniform_limits else \
+                CATEGORY_LIMITS.get(ex.category, (min_bytes, min_words))
             b = len(ex.text.encode("utf-8"))
-            if b < min_bytes or len(ex.text.split()) < min_words:
-                continue
+            if b < lim_b or len(ex.text.split()) < lim_w:
+                _rej(f"too_short:{ex.category}"); continue
             h = norm_hash(ex.text)
             if h in seen:
-                continue
+                _rej("duplicate"); continue
+            cap = skeleton_cap if skeleton_cap is not None else \
+                CATEGORY_SKELETON_CAPS.get(ex.category, MAX_SKELETON_PER_KEY)
             sk = skeleton(ex.text)
-            if skeleton_counts.get(sk, 0) >= skeleton_cap:
-                continue
+            if skeleton_counts.get(sk, 0) >= cap:
+                _rej(f"skeleton_cap:{ex.category}"); continue
             generated_total += 1
             if skipped < skip:
                 skipped += 1
@@ -215,6 +247,7 @@ def generate_pack(out: Path, vocab_path: Path, count_per_lang: int, seed: int,
             })
             total_tokens[lang] += len(token_ids)
             total_docs[lang] += 1
+            accepted_by_cat[lang][ex.category] = accepted_by_cat[lang].get(ex.category, 0) + 1
             accepted += 1
         print(f"{lang}: yeni {accepted} dokuman, {total_tokens[lang]:,} token")
 
@@ -249,7 +282,12 @@ def generate_pack(out: Path, vocab_path: Path, count_per_lang: int, seed: int,
         "vocab_size": vocab.total_size,
         "vocab_fingerprint": fingerprint,
         "min_bytes": min_bytes, "min_words": min_words,
-        "skeleton_cap": skeleton_cap,
+        "uniform_limits": uniform_limits,
+        "category_limits": CATEGORY_LIMITS if not uniform_limits else {},
+        "skeleton_cap": skeleton_cap if skeleton_cap is not None else CATEGORY_SKELETON_CAPS,
+        "quotas_per_lang": quotas or {},
+        "accepted_by_category": accepted_by_cat,
+        "rejection_stats": rejection_stats,
     }
     (out / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     return summary
@@ -270,7 +308,12 @@ def main() -> int:
     ap.add_argument("--dedup-math-en", type=Path, default=None)
     ap.add_argument("--only-categories", nargs="+", default=None,
                     help="yalniz bu ince kategoriler (or. science code concept dialogue)")
-    ap.add_argument("--skeleton-cap", type=int, default=MAX_SKELETON_PER_KEY)
+    ap.add_argument("--skeleton-cap", type=int, default=None,
+                    help="tum kategorilerde tek sinir; verilmezse kategori haritasi")
+    ap.add_argument("--quota", action="append", default=[],
+                    help="kategori=kota (dil basina), or. --quota math=100000 (tekrarlanabilir)")
+    ap.add_argument("--uniform-limits", action="store_true",
+                    help="kategori esiklerini yok say, --min-bytes/--min-words her yerde")
     args = ap.parse_args()
 
     dedup_dirs = {}
@@ -281,11 +324,15 @@ def main() -> int:
 
     if not args.vocab.exists():
         raise SystemExit(f"vocab bulunamadi: {args.vocab}")
+    quotas = {}
+    for q in args.quota:
+        k, _, v = q.partition("=")
+        quotas[k.strip()] = int(v)
     summary = generate_pack(args.out, args.vocab, args.count_per_lang, args.seed,
                             tuple(args.langs), args.min_bytes, args.min_words,
                             args.resume, dedup_dirs or None,
                             tuple(args.only_categories) if args.only_categories else None,
-                            args.skeleton_cap)
+                            args.skeleton_cap, quotas or None, args.uniform_limits)
     print(json.dumps(summary["tokens_new"], ensure_ascii=False))
     return 0
 
