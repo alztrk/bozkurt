@@ -456,13 +456,14 @@ benchmark'a chunked_ce ablasyonu (gövde derli). Faz 0, ternary
 oturumu sona erip yeterli bütçe sağlanınca script ile koşulacak;
 50M ölçeği zaman kalmazsa sonraki faza kalacak.
 
-**HPLT bin-10 + bin-9a tamamlandı (2026-12-15):** Bin-10 toplamı
-170,6K doküman → TR 8,84B. Bin-9 ilk 150K doküman (filtre:
-150.109 kabul) → **+691M token; TR 9,53B** (genel 3.940M,
-kültür 1.271M, tarih 4.320M). Doküman başına verim bin-9'da
-düşük (4,6K tok). Bin-9 ikinci dilimi (135K doküman) indiriliyor;
-tamamlanınca TR ~10,1B ile 10B hedefi kapanacak. Toplam corpus
-18,04B (TR 9,53B / EN 8,51B).
+**HPLT ile 10B TR hedefi aşıldı (2026-12-15):** Bin-10 (170,6K
+doküman, +1,81B) ve bin-9 iki dilimi (285K doküman, +1,30B)
+sonrası TR havuzu **10,146B token** (genel 4.175M, kültür
+1.352M, tarih 4.615M, matematik 2,9M); toplam corpus **18,65B**
+(TR 10,15B / EN 8,51B). EN tarafında ~1,5B açık için HPLT EN
+bin-10 akışı başlatıldı (ilk dilim 200K doküman hedefi).
+Türkçe matematik hâlâ yalnızca 2,9M token — hedefli kaynak
+arama sürüyor.
 
 ## Yolculuk günlüğü: nelerle karşılaştık?
 
