@@ -517,6 +517,10 @@ dinamiklerini kararlı tutar.
 | tr/history | 2,441 | 2,306 |
 | **Ortalama** | 2,187 | **2,085** |
 
+Şekil 2b — v5 (150M) eğitim kayıp eğrisi (ara ölçüm, adım ~19.650):
+
+![v5 kayıp eğrisi](figs/v5-loss-curve.png)
+
 v3→v4 farkının anatomisi: token bütçesi 2,56 katına çıktı ve
 havuzdaki TR payı üç katına yaklaştı. En büyük düzelme TR
 genelde (−0,387) görülür; TR kültür plato yapar (−0,003),
