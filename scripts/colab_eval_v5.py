@@ -7,6 +7,7 @@ Sonuclar /content/v5_eval.json dosyasina da yazilir.
 
 import json
 import math
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -49,7 +50,7 @@ def main() -> int:
 
     import ref_benchmark as rb
 
-    device = torch.device("cuda")
+    device = torch.device(os.environ.get("EVAL_DEVICE", "cuda"))
     vocab = Vocab.load(VOCAB)
     model, _payload = load_model(CKPT, device)
     model.eval()

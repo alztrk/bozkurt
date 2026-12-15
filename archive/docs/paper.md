@@ -632,7 +632,26 @@ ara checkpoint'in LR'ı hâlâ yüksektir. Nihai hüküm tam
 koşu (35.000 adım) + SFT sonrasına bırakılmıştır. CPU çıkarım
 hızı ~35 tok/sn ölçülmüştür (eğitimle eşzamanlı, 4 thread).
 
-### 5.7 Yorum
+#### v5 ara checkpoint insan değerlendirmesi
+
+Ara checkpoint (adım 26.000, 1,70B token, 142,2M parametre) CPU'da
+15 kategori × 10 soru (kolay/orta/zor karışık) ile değerlendirildi;
+ham çıktılar `docs/v5-eval-raw.md` dosyasındadır. Katı puanlamayla
+(doğru ve tutarlı cevap = 1) greedy başarı tüm kategorilerde
+0/10'dur: model soruları çoğunlukla tekrarlıyor, EOS ile boş
+dönüyor veya konu dışı haber üslubuyla devam ediyor. Kısmi
+notlar: EN dil bilgisinde "quick" cevabı ima ediliyor, bağlam
+hatırlamada ad/yaş kısmen tekrarlanıyor. Sampling de olgusal
+doğruluk üretmiyor. Çoktan seçmeli likelihood testinde (60 soru)
+skor 13/60 = %21,7'dir; şans eşiği ~%25,4'tür (4 seçenekli
+59 soru + 1 iki seçenekli). Bilim (%40) ve dil bilgisi (%40)
+kategorileri şansın üzerindedir. Bu, base model beklentisiyle
+tutarlıdır: doğrudan soru biçimi, pretraining dağılımında
+seyrektir ve ara checkpoint'in LR'ı hâlâ yüksektir. Nihai hüküm
+tam koşu (35.000 adım) + SFT sonrasına bırakılmıştır. CPU çıkarım
+hızı ~35 tok/sn ölçülmüştür (eğitimle eşzamanlı, 4 thread).
+
+### 5.8 Yorum
 
 Üç desen öne çıkıyor. Birincisi, optimizasyon kazancı mimari
 kazançtan büyüktür: NorMuon'un −0,39 nat'ı, Hybrid FP'nin base'e
@@ -809,6 +828,16 @@ ele alma koşulları:
 - **NS'in FP32 maliyeti (5.2):** eğri doğru ve ölçüldü; bf16 ya da
   toplu-matmul varyantları ancak optimizer adımı darboğaz
   olursa (300M+) gündeme gelir.
+
+Veri genişletme planı (onay bekliyor): Hedef, EN'i azaltmadan
+TR'yi ~10B tokene çıkarmaktır (mevcut açık ~7,45B). Aday kaynaklar:
+HPLT 3.0 Türkçe (CC0, kalite-sıralı 228GB; üst kalite dilimleri
+alınacak), Temiz OSCAR 2301 (2,19B kelime, temizlenmiş), CulturaX
+/ Temiz mC4 TR (21B kelime, 168GB; lisans zinciri mC4/OSCAR/CC0),
+OpenSubtitles TR (diyalog; lisans incelemesi gerekli). Her kaynak
+önce sürümlü staging havuzunda filtreden geçer, exact + doğrulanmış
+MinHash near-duplicate temizliğinden sonra ana havuza eklenir;
+büyük indirme öncesi disk ve lisans onayı kapıdır.
 
 ## Ek: Yeniden üretilebilirlik
 

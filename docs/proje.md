@@ -384,6 +384,16 @@ Tokenizer'da 8 baytı aşan 538 girdi eski encoder'da erişilemezdi;
 dinamik tavan düzeltmesi TR'de %0,95 token tasarrufu sağlıyor,
 eski shard/checkpoint'ler geriye uyumlu kaldı.
 
+**V6 yol haritası (2026-12-15):** Hedef ~150M bütçesinde en yüksek
+kalite; 5/10/20/50/100B token bütçelerinin maliyeti ölçüldü
+(117,6K tok/sn: 20B ≈ 47 sa / ~453 CU). Kalıcı corpus hedefi
+10B TR + 10B EN (açık ~7,45B TR). Önce v5 final + SFT
+değerlendirmeleri tamamlanacak; büyük veri indirmeleri, mimari
+deneyler ve V6 eğitimi rapor onayı sonrası başlayacak.
+Ara checkpoint insan değerlendirmesi 0/150 (katı) ve MC %21,7
+ile base-model tavanını doğruladı; ham çıktılar
+`docs/v5-eval-raw.md` içinde.
+
 ## Yolculuk günlüğü: nelerle karşılaştık?
 
 Bu bölüm "ne yaptık"tan çok "ne yaşadık"ı kayda geçirmek için var;
