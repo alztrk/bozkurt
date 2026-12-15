@@ -230,6 +230,12 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _is_transient_mirror_dir(path: Path) -> bool:
+    """Colab /content (drive haric) gecicidir; kalici sanilmasini onler."""
+    text = str(path).replace("\\", "/")
+    return text.startswith("/content") and not text.startswith("/content/drive")
+
+
 def _mirror_checkpoint(source: Path, mirror_dir: Path, step: int, keep: int,
                        source_stem: str | None = None) -> Path:
     """Checkpoint'i aynaya atomik kopyalar, checksum yan dosyasi yazar, retention uygular."""
@@ -441,6 +447,11 @@ def train(settings: TrainSettings) -> Path:
     if settings.checkpoint_mirror_dir is not None:
         from concurrent.futures import ThreadPoolExecutor
 
+        if _is_transient_mirror_dir(settings.checkpoint_mirror_dir):
+            print("UYARI: checkpoint aynasi gecici /content altinda; oturum "
+                  "kaybinda bu kopyalar da kaybolur. Kalici alan icin "
+                  "/content/drive veya oturum disi bir yol kullanin.",
+                  file=sys.stderr, flush=True)
         mirror_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ckpt-mirror")
 
     def _mirror_failed(step: int, exc: Exception) -> None:
@@ -490,12 +501,14 @@ def train(settings: TrainSettings) -> Path:
 
         mirror_executor.submit(_job)
     response_marker = None
+    separator_newline_ids = None
+    separator_colon_ids = None
     if settings.completion_only:
         if settings.mtp_weight > 0.0:
             raise ValueError("completion-only MTP ile birlikte kullanilamaz")
         if settings.training_window_mode != "stream":
             raise ValueError("completion-only yalniz stream pencere modunda desteklenir")
-        from bozkurt.dataset import Vocab
+        from bozkurt.dataset import Vocab, build_separator_sets
 
         vocab_path = next(
             (p for p in (settings.data_dir.parent / "tokenizer_16k_v2.vocab",
@@ -505,18 +518,31 @@ def train(settings: TrainSettings) -> Path:
         )
         if vocab_path is None:
             raise ValueError("completion-only icin tokenizer dosyasi bulunamadi")
-        response_marker = Vocab.load(vocab_path).encode("\n\n### Response:\n")
+        loaded_vocab = Vocab.load(vocab_path)
+        full_marker = loaded_vocab.encode("\n\n### Response:\n")
+        # Son token (':\n') birlesmeleri sinir durumlari yaratir; cekirdek +
+        # ayrac kumeleriyle arama yapilir (bkz. batcher.completion_starts).
+        response_marker = full_marker[:-1]
+        token_bytes = [loaded_vocab.decode_bytes([tid])
+                       for tid in range(loaded_vocab.total_size)]
+        separator_newline_ids, separator_colon_ids = build_separator_sets(token_bytes)
     train_batcher = TokenBatcher(
         train_shards, seq_len, settings.batch_size,
         mode=settings.training_window_mode, seed=settings.seed,
         response_marker=response_marker,
+        separator_newline_ids=separator_newline_ids,
+        separator_colon_ids=separator_colon_ids,
     )
     try:
         # Validation: temsilci stream pencereleri, her olcumde ayni sabit tohumlu
-        # orneklem (reset) — dokuman-baslangici yanliligi yok.
+        # orneklem (reset) — dokuman-baslangici yanliligi yok. Completion-only'de
+        # validation da ayni maskeyle hesaplanir (egitim hedefiyle esdeger).
         validation_batcher = TokenBatcher(
             validation_shards, seq_len, settings.batch_size,
             mode=settings.training_window_mode, seed=settings.seed + seq_len,
+            response_marker=response_marker,
+            separator_newline_ids=separator_newline_ids,
+            separator_colon_ids=separator_colon_ids,
         )
     except ValueError:
         # Kisa dokumanli veri (orn. SFT): validation atlanir, egitim surer.
@@ -587,6 +613,22 @@ def train(settings: TrainSettings) -> Path:
         total_loss = torch.zeros((), device=device)
         with torch.no_grad():
             for _ in range(settings.eval_batches):
+                if settings.completion_only:
+                    inputs, targets, val_mask = validation_batcher.next_batch()
+                    inputs = inputs.to(device)
+                    targets = targets.to(device)
+                    val_mask = val_mask.to(device)
+                    with autocast_context():
+                        if compiled_trunk is not None:
+                            val_hidden = compiled_trunk(inputs)
+                        else:
+                            val_hidden = raw_model.hidden_states(inputs)
+                        loss = chunked_cross_entropy_from_hidden(
+                            val_hidden, raw_model.token_embedding.weight, targets,
+                            softcap=config.final_logit_softcap, mask=val_mask,
+                        )
+                    total_loss = total_loss + loss.detach()
+                    continue
                 inputs, targets = validation_batcher.next_batch()
                 inputs, targets = inputs.to(device), targets.to(device)
                 with autocast_context():

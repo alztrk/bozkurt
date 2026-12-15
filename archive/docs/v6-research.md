@@ -4,6 +4,11 @@ Durum: araştırma aşaması (2026-12-15). Yeni mimari implementasyonu ve
 V6 eğitimi bu raporun onayını bekler. GPU bütçesi harcanmadı.
 Kontrol grubu: V5 Hybrid FP 150M (d768, L19, 142,2M) aynen korunur.
 
+Güncelleme (hazırlık aşaması): SFT validation masking düzeltildi
+(validation da completion maskesiyle), marker ayraç çözümü sağlamlaştırıldı,
+programatik matematik üretimi eklendi (TR matematik 26,7M token).
+Deney protokolü: `docs/v6-experiment-protocol.md`.
+
 Hedef: ~150M parametre, distillation/öğretmen model olmadan,
 seçilmiş görevlerde 1B–3B modellerle rekabet edebilecek kalite.
 
