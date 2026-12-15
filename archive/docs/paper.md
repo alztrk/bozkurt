@@ -183,7 +183,8 @@ olgu doğruluğunu düzeltmemiştir; 6 epoch overfit etmiştir
 (validation 1,038 → 1,351). Sonuç: bilgi pretraining ölçeğinden
 gelir; SFT 150M sonrasında 1-2 epoch + checkpoint seçimiyle uygulanacak.
 
-[TODO: Şekil 2 — v1/v3/v4 kayıp eğrileri; Şekil 3 — veri hattı şeması]
+Şekil 2 — v3/v4 validation eğrileri: [docs/figs/v3-v4-validation.png](figs/v3-v4-validation.png).
+[TODO: Şekil 3 — mimari ve veri hattı şeması]
 
 ## 6. Tartışma
 
