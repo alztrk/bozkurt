@@ -108,6 +108,13 @@ hash ile iç içe (nested) seçilir; ilk %5'lik dilim global holdout'tur.
 SFT verisi: `databricks/databricks-dolly-15k` (CC BY-SA 3.0) ve
 Marian çevrimi (Helsinki-NLP/opus-mt-tc-big-en-tr, CC BY 4.0).
 
+Kategori bazında token sayıları (tokenize havuz):
+
+| Dil | Genel | Kültür | Tarih | Kod | Matematik | Toplam |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| TR | 1.075,7M | 303,3M | 1.164,6M | — | 1,5M | **2.545,2M** |
+| EN | 2.562,6M | 1.418,7M | 1.254,0M | 614,6M | 691,6M | **6.541,5M** |
+
 Tokenizer: 16.384 BPE (v2, proje boyunca donduruldu). Fertility:
 TR 2,563 token/kelime, EN 2,153.
 
@@ -144,6 +151,18 @@ NorMuon (muon-lr 0,002; cubic-NS5). A100 (40 GB) üzerinde 50M'de
   hâl ekleri, iyelik, soru eki).
 - **Üretim probları:** kısa+uzun bağlam promptlarında greedy üretim
   ve tekrar metriği (4-gram tekrar oranı).
+
+Hiperparametreler ve donanım:
+
+| Kalem | Değer |
+| --- | --- |
+| Donanım | Colab A100 40 GB (tek GPU) |
+| Kesinlik / derleme | bf16 autocast + `torch.compile` + Liger fused CE |
+| Bağlam / batch | seq 2048, batch 32 (65.536 token/adım) |
+| Öğrenme hızı | 3e-4, cosine → %10'u, warmup 100 |
+| Optimizer | NorMuon, muon-lr 0,002, cubic-NS5, WD 0,01 |
+| v4 süresi | 5,0B token, ~308K tok/sn, ~4,6 saat |
+| v5 süresi | 2,29B token, ~118K tok/s, ~5,4 saat (sürüyor) |
 
 ## 5. Sonuçlar
 
@@ -205,6 +224,16 @@ gelir; SFT 150M sonrasında 1-2 epoch + checkpoint seçimiyle uygulanacak.
 
 ![Veri hattı şeması](figs/pipeline.svg)
 
+### 5.6 Hata analizi (üretim problarından)
+
+| Hata türü | Örnek | Gözlem |
+| --- | --- | --- |
+| Tekrar döngüsü | soru cümlesini aynen tekrarlama | greedy'de en yaygın; repetition penalty kısmen kırıyor |
+| Olgu hatası | başkent/sembol sorularında yanlış olgu | bilgi pretraining ölçeğine bağlı; SFT düzeltmiyor |
+| Kod çöküşü | `def fibonacci` sonrası boş/karakter tekrarı | kod payı ve tek-satır prompt koşulu |
+| Matematik | sonucu yerine örüntüyü sürdürme (`5+3 => 6+3…`) | aritmetik bu ölçekte güvenilir değil |
+| Dil-içi savrulma | sampling'de varlık salatası | düşük sıcaklıkta daha az, T=0,8'de belirgin |
+
 ## 6. Tartışma
 
 Küçük ölçekte en büyük kazançlar optimizasyondan (NorMuon, −0,39 nat)
@@ -225,6 +254,26 @@ yaygındır; tekrar cezası geçici bir merhem, kök çözüm veri
 - Veri kalitesi sonraki kaldıraçtır: havuz-geneli near-duplicate
   (MinHash) temizliği ve 2. şahıs içeren diyalog metinleri.
 - SFT: checkpoint seçimli, completion-maskeli sürüm.
+
+## Ek: Yeniden üretilebilirlik
+
+```bash
+# Rust araçları (native/)
+cargo build --release            # filter, tokenizer, subset, pack, unpack, fertility
+./target/release/subset data/tokenized data/subsets/data50m4 150m 16 0
+./target/release/pack data/subsets/data50m4 data/subsets/data50m4.packed 4 6
+
+# Eğitim (v4 tarifi; v5 için --model-size 150m, adım 35000)
+python -m bozkurt.train \
+  --data data/subsets/data50m4 --output checkpoints/bozkurt-50m-v4.pt \
+  --model-size 50m --steps 76300 --batch-size 32 --sequence-length 2048 \
+  --learning-rate 3e-4 --warmup-steps 100 \
+  --hybrid-fp --optimizer normuon --muon-lr 0.002 --muon-ns cubic \
+  --compile --fused-ce
+
+# Referans benchmark ve gramer testi
+python scripts/ref_benchmark.py eval
+```
 
 ## Kaynakça (seçme)
 
