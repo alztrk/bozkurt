@@ -339,6 +339,53 @@ HLT@2048, Hybrid FP, Base+asym2, NorMuon — (3) kazanan tarifle 150M,
 (4) veri havuzu büyütülerek 300M+, (5) uzun bağlam kolu (seq4096+,
 YaRN, statik ring-cache) sonra.
 
+### 2026-12-15 güncellemesi: v3/v4, pilotlar, Rust veri hattı, referans benchmark
+
+**Korpus:** 7,41B → **9,09B token** (TR 869M → 2,545B). TR büyümesi Fine-News TR'nin
+kalan parquet'lerinden geldi (iki toplu örnekleme + kaynak-üstü %67/%40 örtüşme
+dedup'ı ile). 150m fraksiyonlu alt küme `data50m4`: 6,472B unique (TR %31,6).
+
+**Rust veri araçları** (`native/`): tokenizer ve filter'ın yanına `subset`
+(490→363 sn; Python seri engeli ~40+ dk idi), `pack`/`unpack` (paralel zlib,
+Python ile birebir uyumlu), `fertility` (922 sn → 100,7 sn, sayılar birebir),
+`classify_append` (29,2 sn → 8,3 sn, çıktı aynı). Python paralel subset denemesi
+MemoryError ile öldü; kalıcı yol Rust.
+
+**v3 (Hybrid FP + NorMuon, 1,96B token):** kendi validation'ı 2,350. Local holdout
+kategori ortalaması 2,187 (v2: 2,336). İngilizce iyileşti, Türkçe hafif geriledi
+(yeni havuz karışımı + tarif değişimi aynı koşuda; ayrıştırma pilotlarla).
+
+**Ayrıştırma pilotları (2000 adım, 131M token, final validation):**
+base 3,516 · **NorMuon 3,127 (−0,389)** · MTP 3,593 (+0,077 ve +%65 yavaş →
+reddedildi) · ternary++ asym2 5,780 / sym15 5,699 (bu bütçede felaket).
+Sonrası teşhis: **anneal ortada biten düz asym2 3,608** (FP'ye +0,09),
+ternary++ anneal'lı 3,945; sıfır-band oranı %16-20. Ders: ternary'de kaldıraç
+anneal takvimi; ternary++ paketi bu bütçede düz asym2'den kötü.
+
+**Cubic-NS NorMuon (arXiv:2606.00371):** pilot 3,1231 vs quintic 3,1270 (parite),
+NS rutini %20 hızlı. WD=1,0 pilotu tek epoch'ta +0,024 (tekrar cezası testi
+çok-epoch'lu koşuda yapılacak). v4/v5 cubic kullanıyor.
+
+**Referans benchmark** (aynı holdout metinlerinde bits/byte + üretim):
+TR'de v2/v3 (1,26-1,35) en iyi referansın (Pythia-410M 1,62-1,69) önünde;
+EN genel/kodda SmolLM2-360M önde (1,037 / 0,763 vs bizim 1,466 / 1,164).
+**TR gramer (107 minimal çift):** v3 90/107, v2 89/107; referanslar ≤14/22 (eski
+22'lik sette). Sistematik zayıflık: **2. şahıs uyumu** (haber verisi 3. şahıs
+ağırlıklı); ünlü uyumu çiftleri tamamına yakını geçiliyor.
+
+**v4 akıcılık koşusu (5,0B token, ~100 tok/parametre):** validation 2,242;
+holdout ortalaması **2,085** (v3'e göre −0,103; TR general −0,387 en büyük kazanç).
+Gramer 91/107. Üretim: "Türkiye'nin başkenti Ankara…" artık doğru ve akıcı;
+soru tekrarı / boş kod / yanlış matematik sürüyor.
+
+**SFT denemesi (v4 + Dolly EN/TR çeviri, 30K doküman):** format öğrendi
+(soruyu tekrarlamıyor, dil eşleşiyor) ama olgular düzelmedi; 6 epoch overfit
+ediyor (val 1,038 → 1,351). Ders: SFT formatı öğretir, bilgiyi pretraining'den
+alır; 150M sonrası 1-2 epoch + checkpoint seçimiyle tekrarlanacak.
+
+**v5 (150M) koşuyor:** Hybrid FP + NorMuon cubic, 35.000 adım = 2,29B token
+(bütçe-güvenli; tam Chinchilla 3B bakiyeyi aşardı). ~117K tok/s, ~5,4 saat.
+
 ## Hâlâ eksik olanlar
 
 - Ham derlemin kaynakları ve lisansları `research/corpus-plan.md`'de
