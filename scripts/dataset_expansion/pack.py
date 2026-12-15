@@ -52,7 +52,7 @@ CATEGORY_LIMITS = {
 # Kategori bazli iskelet (near-dup) siniri: formul/alistirma ailelerinde
 # parametre varyasyonu egitimin ozudur (skaler yuksek), anlatimda dusuk.
 CATEGORY_SKELETON_CAPS = {
-    "science": 5000, "code": 5000, "dialogue": 1000,
+    "science": 5000, "code": 5000, "dialogue": 10000,
     "concept": 300, "instruction": 1000, "math": 6, "logic": 6,
 }
 
@@ -129,6 +129,20 @@ class ShardWriter:
         return self.index
 
 
+MANIFEST_FIELDS = ["doc_hash", "split", "lang", "category", "staging_category", "subcategory",
+                   "family", "variant", "difficulty", "fmt", "source", "chars", "tokens", "shard", "record"]
+
+
+def _write_manifest(rows, manifest_path: Path) -> None:
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = manifest_path.with_suffix(".csv.tmp")
+    with open(tmp, "w", newline="", encoding="utf-8") as fh:
+        wr = csv.DictWriter(fh, fieldnames=MANIFEST_FIELDS)
+        wr.writeheader()
+        wr.writerows(rows)
+    tmp.replace(manifest_path)
+
+
 def load_vocab(vocab_path: Path):
     from bozkurt.dataset.vocab import Vocab, fnv1a64
     vocab = Vocab.load(vocab_path)
@@ -203,7 +217,9 @@ def generate_pack(out: Path, vocab_path: Path, count_per_lang: int, seed: int,
             attempts[lang] += 1
             limit_mult = 250 if only_categories else 40
             if attempts[lang] > count_per_lang * limit_mult + skip * 40 + 10000:
-                raise RuntimeError(f"{lang}: kabul edilebilir ornek uretilemedi (deneme limiti)")
+                print(f"UYARI {lang}: deneme limiti doldu; kismi kabulle devam "
+                      f"({accepted}/{count_per_lang}, kategoriler: {accepted_by_cat[lang]})")
+                break
             ex = generate_one(rng, lang)
             if only_categories and ex.category not in only_categories:
                 _rej("category_filtered"); continue
@@ -249,20 +265,18 @@ def generate_pack(out: Path, vocab_path: Path, count_per_lang: int, seed: int,
             total_docs[lang] += 1
             accepted_by_cat[lang][ex.category] = accepted_by_cat[lang].get(ex.category, 0) + 1
             accepted += 1
+            if len(new_rows) % 10000 == 0:
+                # periyodik flush: shard'lar once, manifest sonra (crash-guvenli)
+                for _w in writers.values():
+                    _w.flush()
+                _write_manifest(existing_rows + new_rows, manifest_path)
         print(f"{lang}: yeni {accepted} dokuman, {total_tokens[lang]:,} token")
 
     for w in writers.values():
         w.flush()
 
     all_rows = existing_rows + new_rows
-    tmp_manifest = manifest_path.with_suffix(".csv.tmp")
-    fields = ["doc_hash", "split", "lang", "category", "staging_category", "subcategory",
-              "family", "variant", "difficulty", "fmt", "source", "chars", "tokens", "shard", "record"]
-    with open(tmp_manifest, "w", newline="", encoding="utf-8") as fh:
-        wr = csv.DictWriter(fh, fieldnames=fields)
-        wr.writeheader()
-        wr.writerows(all_rows)
-    tmp_manifest.replace(manifest_path)
+    _write_manifest(all_rows, manifest_path)
 
     summary_by: dict[str, dict] = {}
     for row in all_rows:
