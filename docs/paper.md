@@ -580,6 +580,15 @@ büyük ölçüde geri alır. Referans karşılaştırmasında Türkçe
 avantajı, İngilizce geriliğin aynasıdır: toplam token bütçesi
 aynı kaldığında dil payı birini öne geçirir.
 
+Bütünsel değerlendirme: Bozkurt, küçük ölçekte "ne işe yarar,
+ne yaramaz" sorusunu tek GPU ve sınırlı bütçeyle cevaplayan bir
+deney düzenidir. En güvenilir kazanımlar optimizasyon (NorMuon),
+token bütçesi (overtraining) ve veri disiplininden (dedup,
+holdout, eşit bütçe) gelmiştir. Mimari yenilikler mütevazıdır;
+asıl değer, her kararın ölçülebilir olması ve hata kayıtlarının
+şeffaflığıdır. Bu çerçeve, 150M ve ötesi için de aynı disiplinin
+sürdürüleceğini garanti eder.
+
 ## 6. Tartışma
 
 Küçük ölçekte en büyük kazançlar optimizasyondan (NorMuon, −0,39 nat)
