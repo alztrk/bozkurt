@@ -463,7 +463,10 @@ sonrası TR havuzu **10,146B token** (genel 4.175M, kültür
 (TR 10,15B / EN 8,51B). EN tarafında ~1,5B açık için HPLT EN
 bin-10 akışı başlatıldı (ilk dilim 200K doküman hedefi).
 Türkçe matematik hâlâ yalnızca 2,9M token — hedefli kaynak
-arama sürüyor.
+arama sürüyor. EN bin-10 ilk dilimi işlendi: 84.640 doküman
+indirildi (bağlantı erken koptu), 83.479 kabul → **+415M token;
+EN 8,92B** (~4.970 tok/doküman). Kalan ~1,08B için ikinci dilim
+(240K hedef) indiriliyor.
 
 ## Yolculuk günlüğü: nelerle karşılaştık?
 
