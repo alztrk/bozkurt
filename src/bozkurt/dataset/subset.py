@@ -14,6 +14,8 @@ import argparse
 import hashlib
 import json
 import math
+import os
+import shutil
 import struct
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor
@@ -271,13 +273,15 @@ def build_subset(
         for stratum in pool_tokens
     }
 
-    # Bayat shard kalmasin: onceki kusaktaki .btok dosyalari (alt kume + holdout)
-    # yazmadan once temizlenir; aksi halde havuz kuculunce kuyruk dosyalari
-    # yeni alt kumeye/holdout'a karisir.
-    for stale_root in (output, output.parent / "holdout"):
-        if stale_root.exists():
-            for stale in stale_root.rglob("shard_*.btok"):
-                stale.unlink()
+    # Atomik yazim: staging dizinlerine yazilir; basarida mevcut cikti/holdout
+    # ile rename-swap edilir. Hata halinde mevcut saglam cikti korunur.
+    _pid = os.getpid()
+    staging_output = output.with_name(f".{output.name}.tmp-{_pid}")
+    staging_holdout = output.parent / f".holdout.tmp-{_pid}"
+    holdout_root = output.parent / "holdout"
+    for stale_dir in (staging_output, staging_holdout):
+        if stale_dir.exists():
+            shutil.rmtree(stale_dir)
 
     strata_stats: dict[str, dict] = {}
     holdout_tokens = 0
@@ -288,9 +292,9 @@ def build_subset(
                 salt = f"{seed}:{stratum[0]}/{stratum[1]}"
                 threshold = holdout_fraction + inclusion[stratum] * (1.0 - holdout_fraction)
                 sub_buf = _ParallelBuffer(
-                    output / stratum[0] / stratum[1], vocab_size, fingerprint, shard_max_tokens)
+                    staging_output / stratum[0] / stratum[1], vocab_size, fingerprint, shard_max_tokens)
                 hold_buf = _ParallelBuffer(
-                    output.parent / "holdout" / stratum[0] / stratum[1],
+                    staging_holdout / stratum[0] / stratum[1],
                     vocab_size, fingerprint, shard_max_tokens)
                 tasks = [(str(p), salt, holdout_fraction, threshold) for p in paths]
                 for sel_bytes, sel_lens, hold_bytes, hold_lens in pool.map(
@@ -320,8 +324,8 @@ def build_subset(
         for stratum, paths in strata_paths.items():
             salt = f"{seed}:{stratum[0]}/{stratum[1]}"
             threshold = holdout_fraction + inclusion[stratum] * (1.0 - holdout_fraction)
-            subset_writer = writer_for(writers, stratum, output)
-            holdout_writer = writer_for(holdout_writers, stratum, output.parent / "holdout")
+            subset_writer = writer_for(writers, stratum, staging_output)
+            holdout_writer = writer_for(holdout_writers, stratum, staging_holdout)
             included_docs = 0
             for path in paths:
                 shard = load_shard(path)
@@ -364,10 +368,31 @@ def build_subset(
         "vocab_fingerprint": fingerprint,
         "strata": strata_stats,
     }
-    output.mkdir(parents=True, exist_ok=True)
-    (output / "manifest.json").write_text(
+    staging_output.mkdir(parents=True, exist_ok=True)
+    (staging_output / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+
+    def _swap(staging: Path, target: Path) -> None:
+        staging.mkdir(parents=True, exist_ok=True)
+        backup = target.with_name(f".{target.name}.old-{_pid}")
+        if backup.exists():
+            shutil.rmtree(backup)
+        backed_up = False
+        if target.exists():
+            target.rename(backup)
+            backed_up = True
+        try:
+            staging.rename(target)
+        except BaseException:
+            if backed_up:
+                backup.rename(target)
+            raise
+        if backed_up:
+            shutil.rmtree(backup, ignore_errors=True)
+
+    _swap(staging_output, output)
+    _swap(staging_holdout, holdout_root)
     return manifest
 
 

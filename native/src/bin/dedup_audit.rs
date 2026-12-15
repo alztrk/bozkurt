@@ -19,9 +19,10 @@ fn main() -> ExitCode {
                 100.0 * (total - unique) as f64 / total.max(1) as f64
             )
         }),
-        "minhash" => near_dup_candidates(Path::new(&args[0]), limit).map(|(scanned, cand)| {
-            format!("minhash: taranan={scanned} aday-cift={cand}")
-        }),
+        "minhash" => near_dup_candidates(Path::new(&args[0]), limit)
+            .map(|(scanned, cand, confirmed)| {
+                format!("minhash: taranan={scanned} aday-cift={cand} dogrulanmis(>=0.8)={confirmed}")
+            }),
         other => {
             eprintln!("hata: bilinmeyen mod {other} (exact|minhash)");
             return ExitCode::from(2);

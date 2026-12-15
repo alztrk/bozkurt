@@ -375,6 +375,15 @@ alır; 150M sonrası 1-2 epoch + checkpoint seçimiyle tekrarlanacak.
 **v5 (150M) koşuyor:** Hybrid FP + NorMuon cubic, 35.000 adım = 2,29B token
 (bütçe-güvenli; tam Chinchilla 3B bakiyeyi aşardı). ~117K tok/s, ~5,4 saat.
 
+**İkinci denetim turu ve veri genişletme (2026-12-15):** EN havuzu
+OWT2 devamıyla 8,51B tokena çıktı (toplam 11,05B); TR matematiğe
+GSM8K-TR-Gold eklendi (2,9M token). TR havuzunda exact kopya oranı
+%0,21 ölçüldü; MinHash adaylarının yalnızca %1,2'si doğrulanmış
+yakın-kopya çıktı — adaylar tek başına temizlik için kullanılamaz.
+Tokenizer'da 8 baytı aşan 538 girdi eski encoder'da erişilemezdi;
+dinamik tavan düzeltmesi TR'de %0,95 token tasarrufu sağlıyor,
+eski shard/checkpoint'ler geriye uyumlu kaldı.
+
 ## Yolculuk günlüğü: nelerle karşılaştık?
 
 Bu bölüm "ne yaptık"tan çok "ne yaşadık"ı kayda geçirmek için var;
