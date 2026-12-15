@@ -1,41 +1,82 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 410" font-family="sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 640" font-family="sans-serif">
   <defs>
     <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
       <path d="M0,0 L8,3 L0,6 Z" fill="#334155"/>
     </marker>
   </defs>
-  <text x="520" y="34" text-anchor="middle" font-size="21" font-weight="bold" fill="#0f172a">Bozkurt — Hybrid FP Mimarisi</text>
-  <text x="520" y="58" text-anchor="middle" font-size="13" fill="#475569">50M örneği (d=512) · ölçek tablosu makalede · sözlük 16.384 · başlık boyutu 64</text>
+  <text x="550" y="34" text-anchor="middle" font-size="21" font-weight="bold" fill="#0f172a">Bozkurt — Hybrid FP: Tam Blok Şeması (50M örneği, d=512)</text>
+  <text x="550" y="57" text-anchor="middle" font-size="13" fill="#475569">Ön-normlu blok · RoPE · bağlı gömme · dropout yok</text>
 
-  <rect x="20" y="150" width="170" height="96" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
-  <text x="105" y="188" text-anchor="middle" font-size="16" font-weight="bold" fill="#0f172a">Token Gömme</text>
-  <text x="105" y="212" text-anchor="middle" font-size="13" fill="#334155">bağlı (tied)</text>
-  <text x="105" y="232" text-anchor="middle" font-size="12" fill="#64748b">16384 × 512</text>
+  <!-- left annotation -->
+  <rect x="15" y="150" width="285" height="300" rx="12" fill="#f8fafc" stroke="#94a3b8"/>
+  <text x="157" y="178" text-anchor="middle" font-size="15" font-weight="bold" fill="#0f172a">Ana tarifte kapalı</text>
+  <text x="35" y="208" font-size="13" fill="#334155">• latent KV (HLT)</text>
+  <text x="35" y="232" font-size="13" fill="#334155">• ternary ağırlıklar</text>
+  <text x="35" y="256" font-size="13" fill="#334155">• MTP başlıkları</text>
+  <text x="35" y="280" font-size="13" fill="#334155">• loop_count &gt; 1</text>
+  <text x="35" y="304" font-size="13" fill="#334155">• YaRN ölçekleme</text>
+  <text x="35" y="328" font-size="13" fill="#334155">• QK-norm · gated attention</text>
+  <text x="35" y="352" font-size="13" fill="#334155">• logit softcap · sandwich norm</text>
+  <text x="35" y="384" font-size="12" fill="#64748b">Bunlar pilotlarla ayrı ayrı ölçüldü;</text>
+  <text x="35" y="404" font-size="12" fill="#64748b">ana koşuda kapalı tutuldu.</text>
 
-  <rect x="250" y="110" width="370" height="176" rx="14" fill="#dcfce7" stroke="#059669" stroke-width="2"/>
-  <text x="435" y="138" text-anchor="middle" font-size="15" font-weight="bold" fill="#0f172a">Transformer Bloğu ×13</text>
-  <rect x="272" y="152" width="326" height="56" rx="9" fill="#ffffff" stroke="#94a3b8"/>
-  <text x="435" y="176" text-anchor="middle" font-size="14" fill="#0f172a">Yerel: GQA-4 + pencere 512</text>
-  <text x="435" y="196" text-anchor="middle" font-size="12" fill="#64748b">RMSNorm · RoPE · SwiGLU</text>
-  <rect x="272" y="218" width="326" height="52" rx="9" fill="#ffffff" stroke="#94a3b8"/>
-  <text x="435" y="241" text-anchor="middle" font-size="14" fill="#0f172a">Küresel (her 3'te 1): tam MHA-8</text>
-  <text x="435" y="260" text-anchor="middle" font-size="12" fill="#64748b">latent yok · tam dikkat</text>
+  <!-- main stack -->
+  <rect x="340" y="95" width="400" height="395" rx="16" fill="#f0fdf4" stroke="#059669" stroke-width="2" stroke-dasharray="7 4"/>
+  <text x="540" y="120" text-anchor="middle" font-size="14" font-weight="bold" fill="#047857">Transformer bloğu — katman başına tekrar (×13)</text>
 
-  <rect x="680" y="150" width="150" height="96" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
-  <text x="755" y="188" text-anchor="middle" font-size="16" font-weight="bold" fill="#0f172a">Son Norm</text>
-  <text x="755" y="212" text-anchor="middle" font-size="13" fill="#334155">RMSNorm</text>
-  <text x="755" y="232" text-anchor="middle" font-size="12" fill="#64748b">d_model</text>
+  <g font-size="13" text-anchor="middle">
+    <rect x="410" y="132" width="260" height="40" rx="8" fill="#ffffff" stroke="#64748b"/>
+    <text x="540" y="157" fill="#0f172a">Son RMSNorm (ε=1e-5)</text>
 
-  <rect x="870" y="150" width="150" height="96" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
-  <text x="945" y="188" text-anchor="middle" font-size="16" font-weight="bold" fill="#0f172a">LM Head</text>
-  <text x="945" y="212" text-anchor="middle" font-size="13" fill="#334155">gömme paylaşılır</text>
-  <text x="945" y="232" text-anchor="middle" font-size="12" fill="#64748b">tied</text>
+    <rect x="375" y="196" width="330" height="46" rx="8" fill="#ffffff" stroke="#64748b"/>
+    <text x="540" y="216" fill="#0f172a">RMSNorm → QKV projeksiyonu</text>
+    <text x="540" y="234" font-size="11" fill="#64748b">Q: d→512 · K/V yerel: d→256 · küresel: d→512</text>
 
-  <line x1="190" y1="198" x2="244" y2="198" stroke="#334155" stroke-width="2.5" marker-end="url(#arr)"/>
-  <line x1="620" y1="198" x2="674" y2="198" stroke="#334155" stroke-width="2.5" marker-end="url(#arr)"/>
-  <line x1="830" y1="198" x2="864" y2="198" stroke="#334155" stroke-width="2.5" marker-end="url(#arr)"/>
+    <rect x="375" y="252" width="330" height="46" rx="8" fill="#ffffff" stroke="#64748b"/>
+    <text x="540" y="272" fill="#0f172a">RoPE (θ=10.000) + Dikkat</text>
+    <text x="540" y="290" font-size="11" fill="#64748b">yerel: GQA-4, pencere 512 · küresel: tam MHA-8</text>
 
-  <path d="M 250 300 C 350 340, 520 340, 620 300" fill="none" stroke="#059669" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arr)"/>
-  <text x="435" y="345" text-anchor="middle" font-size="13" fill="#047857">×19 (150M) · ×22 (300M) · ×24 (500M) · ×25 (750M) · ×19 (1B)</text>
-  <text x="520" y="385" text-anchor="middle" font-size="13" fill="#475569">FFN boyutu 2,75 × d · bağlam boyuta göre 2048–8192 · KV önbellek: yerel katmanlarda pencere ile sınırlı</text>
+    <rect x="375" y="308" width="330" height="40" rx="8" fill="#ffffff" stroke="#64748b"/>
+    <text x="540" y="333" fill="#0f172a">Çıkış projeksiyonu (d→d) ⊕ artık</text>
+
+    <rect x="375" y="358" width="330" height="46" rx="8" fill="#ffffff" stroke="#64748b"/>
+    <text x="540" y="378" fill="#0f172a">RMSNorm → Fused Gate/Up (SwiGLU)</text>
+    <text x="540" y="396" font-size="11" fill="#64748b">d → 2·ffn (1408) · SiLU(gate) ⊙ up → down</text>
+
+    <rect x="375" y="414" width="330" height="40" rx="8" fill="#ffffff" stroke="#64748b"/>
+    <text x="540" y="439" fill="#0f172a">FFN çıkışı ⊕ artık</text>
+  </g>
+
+  <line x1="540" y1="172" x2="540" y2="190" stroke="#334155" stroke-width="2.5" marker-end="url(#arr)"/>
+  <line x1="540" y1="242" x2="540" y2="246" stroke="#334155" stroke-width="2.5"/>
+  <line x1="540" y1="298" x2="540" y2="302" stroke="#334155" stroke-width="2.5"/>
+  <line x1="540" y1="348" x2="540" y2="352" stroke="#334155" stroke-width="2.5"/>
+  <line x1="540" y1="404" x2="540" y2="408" stroke="#334155" stroke-width="2.5"/>
+
+  <!-- residual bypass -->
+  <path d="M 395 480 L 355 480 L 355 328 L 369 328" fill="none" stroke="#059669" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arr)"/>
+  <path d="M 395 480 L 355 480" fill="none" stroke="#059669" stroke-width="2"/>
+  <text x="345" y="410" font-size="11" fill="#047857" transform="rotate(-90 345 410)" text-anchor="middle"></text>
+
+  <rect x="410" y="510" width="260" height="46" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+  <text x="540" y="537" text-anchor="middle" font-size="14" font-weight="bold" fill="#0f172a">Token Gömme (16384 × d)</text>
+  <text x="540" y="554" text-anchor="middle" font-size="11" fill="#334155">LM head ile bağlı · konum gömmesi yok (RoPE)</text>
+  <line x1="540" y1="510" x2="540" y2="490" stroke="#334155" stroke-width="2.5" marker-end="url(#arr)"/>
+  <text x="540" y="582" text-anchor="middle" font-size="12" fill="#475569">×19 (150M) · ×22 (300M) · ×24 (500M) · ×25 (750M) · ×19 (1B) — her 3. katman küresel</text>
+
+  <!-- right annotation -->
+  <rect x="780" y="150" width="305" height="300" rx="12" fill="#fffbeb" stroke="#d97706"/>
+  <text x="932" y="178" text-anchor="middle" font-size="15" font-weight="bold" fill="#0f172a">Dikkat / KV Detayı</text>
+  <text x="800" y="206" font-size="12.5" fill="#334155">• Başlık boyutu sabit: 64</text>
+  <text x="800" y="230" font-size="12.5" fill="#334155">• Yerel KV başı = başlık/2 (GQA)</text>
+  <text x="800" y="254" font-size="12.5" fill="#334155">• Küresel KV başı = başlık (MHA)</text>
+  <text x="800" y="278" font-size="12.5" fill="#334155">• Yerel KV cache: pencere ≤512</text>
+  <text x="800" y="302" font-size="12.5" fill="#334155">• Küresel KV cache: tam geçmiş</text>
+  <text x="800" y="326" font-size="12.5" fill="#334155">• 50M @128K KV ≈ 1,08 GB</text>
+  <text x="800" y="362" font-size="12" fill="#64748b">Katman param: (H+2·nkv)·64·d + d²</text>
+  <text x="800" y="382" font-size="12" fill="#64748b">+ 3·d·ffn + 2d (normlar)</text>
+  <text x="800" y="402" font-size="12" fill="#64748b">Hybrid 50M toplam: 47.789.568</text>
+  <text x="800" y="422" font-size="12" fill="#64748b">Base 50M toplam: 50.148.864</text>
+
+  <text x="550" y="620" text-anchor="middle" font-size="12" fill="#64748b">Boyutlar: 50M d512/L13 · 150M d768/L19 · 300M d1024/L22 · 500M d1280/L24 · 750M d1536/L25 · 1B d2048/L19 — bağlam 2048–8192</text>
 </svg>
