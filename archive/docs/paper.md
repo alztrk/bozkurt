@@ -737,6 +737,34 @@ eğitimiyle uzun bağlam ve YaRN ekstrapolasyon ölçümü.
 Her adımda aynı disiplin geçerlidir: eşit bütçe, ayrı
 holdout, gramer ve üretim denetimi.
 
+### Ertelenen işler ve tetikleyicileri
+
+Kod denetiminde bulunup bilinçli ertelenen maddeler ve yeniden
+ele alma koşulları:
+
+- **Gerçek batched decode (sol padding + cache):** üretim şu an
+  satır satır çalışır. Çok kullanıcılı servis gereksinimi doğmadan
+  büyük bir çıkarım motoru işidir; tek kullanımlı araştırma
+  kullanımında kazancı yoktur.
+- **SGF eğitim/çıkarım tutarlılığı ve GPU senkronları:** SGF kapalı
+  ve park hâlindedir (yerel testlerde kazanç vermedi). Chunk ile
+  token-token birleştirme zamanlamalarının eşitlenmesi, özellik
+  yeniden canlandırılırsa yapılacak bir yeniden tasarımdır.
+- **Latent KV'de tam absorption:** incremental projekte-KV cache
+  O(T²) yeniden projeksiyonu kaldırır; ancak latent + projekte KV
+  birlikte saklanır. Gerçek MLA absorption bellek kazancını korur
+  ama RoPE'lu anahtar bölünmesi ve GQA gruplamasıyla dikkatli
+  uygulama ister; HLT hattı canlanırsa yapılacaktır.
+- **Gerçek düşük-bit çıkarım çekirdeği:** paketli export biçimi
+  hazırdır (ternary/sym13/sym15); özel matmul çekirdeği yalnızca
+  ternary checkpoint'ler servis edilecekse anlamlıdır.
+- **Üretimde çıktı kopyalama ve EOS senkronu (3.3):** uzunluk
+  semantiğini değiştirme riski karşısında kazanç küçüktür;
+  profil baskın çıkarsa ele alınır.
+- **NS'in FP32 maliyeti (5.2):** eğri doğru ve ölçüldü; bf16 ya da
+  toplu-matmul varyantları ancak optimizer adımı darboğaz
+  olursa (300M+) gündeme gelir.
+
 ## Ek: Yeniden üretilebilirlik
 
 ```bash
