@@ -14,7 +14,7 @@ veri hattının kritik araçları Rust ile geliştirilmiştir. Mimari olarak
 yerel katmanlarda GQA + kayan pencere, küresel katmanlarda tam dikkat
 kullanan hibrit bir tasarım (Hybrid FP) ve satır-bazlı ikinci moment
 normalizasyonlu Muon varyantı (NorMuon) eşit-token pilotlarıyla
-doğrulanmıştır. 17,35 milyar tokenlık iki dilli bir derlem (Türkçe 2,55B'den 8,84B'ye genişletildi)
+doğrulanmıştır. 18,04 milyar tokenlık iki dilli bir derlem (Türkçe 2,55B'den 9,53B'ye genişletildi)
 üzerinde 50M model, ~100 token/parametre aşırı eğitimiyle (overtraining)
 holdout kaybını ve Türkçe gramer yeterliliğini belirgin biçimde
 iyileştirmiştir. Türkçe gramerde sistematik minimal-çift testleriyle
@@ -273,7 +273,7 @@ eğitim hızı, büyük modellerde ise ekstrapolasyon olgunluğu
 
 ### 3.2 Veri
 
-Derlem: 17,35B token (TR 8,843B / EN 8,506B). Kategoriler: genel %40,
+Derlem: 18,04B token (TR 9,534B / EN 8,506B). Kategoriler: genel %40,
 kültür %20, tarih %15, kod %15, matematik %10 hedef paylarıyla.
 Kaynaklar ve lisanslar: Wikipedia TR/EN (CC BY-SA), Fine-News TR,
 OpenWebText2, The Stack (izin-veren içerik), GSM8K/MATH ve
@@ -297,7 +297,7 @@ Kategori bazında token sayıları (tokenize havuz):
 
 | Dil | Genel | Kültür | Tarih | Kod | Matematik | Toplam |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| TR | 3.699,6M | 1.176,4M | 3.963,6M | — | 2,9M | **8.842,6M** |
+| TR | 3.940,3M | 1.271,4M | 4.319,9M | — | 2,9M | **9.534,4M** |
 | EN | 3.597,1M | 1.941,1M | 1.661,9M | 614,6M | 691,6M | **8.506,3M** |
 
 Tokenizer: 16.384 BPE (v2, proje boyunca donduruldu). Fertility:
