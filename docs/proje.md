@@ -481,6 +481,20 @@ geride; anneal adım 8.750'de bitti). Yeni GPU bütçesi sağlanırsa
 ternary baştan veya Faz 0 ile devam edilebilir; Faz 0 şartı
 (oturum sonu ✓ / bütçe ✗) bütçe bekliyor.
 
+**V6 araştırma raporu (2026-12-15):** `docs/v6-research.md`
+yazıldı (onay bekliyor; mimari implementasyonu/V6 eğitimi yok,
+GPU harcanmadı). V5 kök nedeni: SFT validation metriği maskesizdi
+(tiny testte train 0,05/val 7,38) — plumbing sağlam, SFT bütçe/LR
+yetersizdi; 0/150 ve MC şans seviyesinde veri biçimi + bilgi
+eksikliği birlikte rol oynuyor (varsayım değil, ölçüm). Corpus
+denetimi: 59,4M kayıtta yinelenen anahtar 0; 160 uzun eval
+ifadesinde kontaminasyon 0 eşleşme; TR matematik yalnız 2,9M.
+Aday mimariler (eşit-param): kontrol, loop2, recurrent-depth
+(d1024×10 unique, loop3, 137,9M), deep-narrow (d512 L44, 141,9M),
+wide-shallow (d1280 L6, 134,9M), MTP2 (143,4M). Kalıcı checkpoint
+altyapısı kodlandı+testlendi (mirror+sha256+retention+auto-resume,
+varsayılan kapalı). Faz 0 GPU bütçesi bekliyor.
+
 ## Yolculuk günlüğü: nelerle karşılaştık?
 
 Bu bölüm "ne yaptık"tan çok "ne yaşadık"ı kayda geçirmek için var;

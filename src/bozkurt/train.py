@@ -8,6 +8,7 @@ import argparse
 import json
 import math
 import random
+import sys
 import time
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
@@ -66,6 +67,9 @@ class TrainSettings:
     muon_batched_ns: bool = False
     adamw_foreach: bool = False
     prefetch_batches: int = 0
+    checkpoint_mirror_dir: Path | None = None
+    checkpoint_mirror_keep: int = 3
+    auto_resume: bool = False
     resume: Path | None = None
     init_from: Path | None = None
     metrics_path: Path | None = None
@@ -216,6 +220,38 @@ def _save_checkpoint(path: Path, payload: dict) -> None:
     temporary.replace(path)
 
 
+def _sha256_file(path: Path) -> str:
+    import hashlib
+
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(8 * 1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _mirror_checkpoint(source: Path, mirror_dir: Path, step: int, keep: int,
+                       source_stem: str | None = None) -> Path:
+    """Checkpoint'i aynaya atomik kopyalar, checksum yan dosyasi yazar, retention uygular."""
+    import shutil
+
+    mirror_dir.mkdir(parents=True, exist_ok=True)
+    stem = source_stem or source.stem
+    target = mirror_dir / f"{stem}-step{step:06d}.pt"
+    temporary = target.with_suffix(".pt.tmp")
+    shutil.copyfile(source, temporary)
+    temporary.replace(target)
+    sidecar = target.with_suffix(".pt.sha256")
+    side_tmp = sidecar.with_suffix(".sha256.tmp")
+    side_tmp.write_text(f"{_sha256_file(target)}  {target.name}\n", encoding="utf-8")
+    side_tmp.replace(sidecar)
+    copies = sorted(mirror_dir.glob(f"{stem}-step*.pt"))
+    for stale in copies[:-keep] if keep > 0 else copies:
+        stale.unlink(missing_ok=True)
+        stale.with_suffix(".pt.sha256").unlink(missing_ok=True)
+    return target
+
+
 def _resolve_config(settings: TrainSettings) -> ModelConfig:
     config = (
         settings.model_config_override
@@ -235,6 +271,10 @@ def _resolve_config(settings: TrainSettings) -> ModelConfig:
 def train(settings: TrainSettings) -> Path:
     if settings.resume is not None and settings.init_from is not None:
         raise ValueError("--resume ve --init-from birlikte kullanilamaz")
+    if (settings.auto_resume and settings.resume is None
+            and settings.init_from is None and settings.output.exists()):
+        # Atomik yazim sayesinde mevcut dosya ya tam eski ya tam yeni checkpoint'tir.
+        settings = replace(settings, resume=settings.output)
     if settings.steps < 1 or settings.batch_size < 1:
         raise ValueError("steps/batch_size pozitif olmali")
     random.seed(settings.seed)
@@ -395,6 +435,60 @@ def train(settings: TrainSettings) -> Path:
 
     metrics_path = settings.metrics_path or settings.output.with_suffix(".metrics.jsonl")
     metrics = MetricsWriter(metrics_path)
+
+    mirror_executor = None
+    mirror_failures: list[str] = []
+    if settings.checkpoint_mirror_dir is not None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        mirror_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ckpt-mirror")
+
+    def _mirror_failed(step: int, exc: Exception) -> None:
+        mirror_failures.append(f"step {step}: {exc}")
+        print(f"HATA: checkpoint aynalama basarisiz (adim {step}): {exc}",
+              file=sys.stderr, flush=True)
+        try:
+            metrics.write({"event": "checkpoint_mirror_failed", "step": step,
+                           "error": str(exc)})
+        except Exception:  # noqa: BLE001
+            pass
+
+    mirror_counter = [0]
+    last_mirrored_step = [-1]
+
+    def maybe_mirror(step: int) -> None:
+        if mirror_executor is None or step == last_mirrored_step[0]:
+            return
+        last_mirrored_step[0] = step
+        mirror_counter[0] += 1
+        import os
+        import shutil
+
+        mirror_dir = settings.checkpoint_mirror_dir
+        snapshot = mirror_dir / f".snap-step{step:06d}-{mirror_counter[0]}.tmp"
+        try:
+            mirror_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                os.link(settings.output, snapshot)
+            except OSError:
+                shutil.copyfile(settings.output, snapshot)
+        except Exception as exc:  # noqa: BLE001
+            _mirror_failed(step, exc)
+            return
+
+        def _job() -> None:
+            try:
+                target = _mirror_checkpoint(
+                    snapshot, mirror_dir, step, settings.checkpoint_mirror_keep,
+                    source_stem=settings.output.stem)
+                metrics.write({"event": "checkpoint_mirror_ok", "step": step,
+                               "target": str(target)})
+            except Exception as exc:  # noqa: BLE001 - hata acikca bildirilir, egitim surer
+                _mirror_failed(step, exc)
+            finally:
+                snapshot.unlink(missing_ok=True)
+
+        mirror_executor.submit(_job)
     response_marker = None
     if settings.completion_only:
         if settings.mtp_weight > 0.0:
@@ -703,11 +797,18 @@ def train(settings: TrainSettings) -> Path:
             if float(loss_ok.item()) == 0.0 or float(grad_ok.item()) == 0.0:
                 raise RuntimeError(f"sonlu olmayan deger; checkpoint kaydedilmedi (adim {step})")
             _save_checkpoint(settings.output, checkpoint_payload(step))
+            maybe_mirror(step)
 
     if batch_queue is not None:
         prefetch_stop.set()
         producer_thread.join(timeout=5)
     _save_checkpoint(settings.output, checkpoint_payload(settings.steps))
+    maybe_mirror(settings.steps)
+    if mirror_executor is not None:
+        mirror_executor.shutdown(wait=True)
+        if mirror_failures:
+            raise RuntimeError(
+                "checkpoint aynalama basarisizliklari: " + "; ".join(mirror_failures))
     return settings.output
 
 
@@ -771,6 +872,12 @@ def main() -> None:
                         help="Fused RMSNorm kerneli kullan (perf)")
     parser.add_argument("--rope-cache", action="store_true",
                         help="RoPE cos/sin tablosunu katmanlar arasi paylas (perf)")
+    parser.add_argument("--checkpoint-mirror-dir", type=Path, default=None,
+                        help="Kalıcı aynalama dizini (asenkron kopya + sha256)")
+    parser.add_argument("--checkpoint-mirror-keep", type=int, default=3,
+                        help="Aynada tutulacak en fazla checkpoint sayisi")
+    parser.add_argument("--auto-resume", action="store_true",
+                        help="Cikti dosyasi varsa otomatik resume et")
     args = parser.parse_args()
     if args.quant_scheme != "ternary" and not args.ternary:
         parser.error("--quant-scheme parametresi --ternary gerektirir")
@@ -840,6 +947,9 @@ def main() -> None:
         muon_batched_ns=args.muon_batched_ns,
         adamw_foreach=args.adamw_foreach,
         prefetch_batches=args.prefetch_batches,
+        checkpoint_mirror_dir=args.checkpoint_mirror_dir,
+        checkpoint_mirror_keep=args.checkpoint_mirror_keep,
+        auto_resume=args.auto_resume,
         resume=args.resume, init_from=args.init_from,
     )
     output = train(settings)
