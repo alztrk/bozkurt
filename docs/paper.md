@@ -1,7 +1,8 @@
 # Bozkurt: Tek GPU ile Sıfırdan İki Dilli (Türkçe–İngilizce) Küçük Dil Modelleri
 
 **Alican Öztürk**
-Bağımsız araştırmacı (kurum bağımsız, 1–2 kişilik çalışma)
+**Mehmet Arda Süzer**
+Bağımsız araştırmacılar (kurum bağımsız, 1–2 kişilik çalışma)
 
 ## Özet
 

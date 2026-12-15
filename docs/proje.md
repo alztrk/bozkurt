@@ -1,6 +1,7 @@
 # Bozkurt Projesi
 
 **Alican Öztürk**
+**Mehmet Arda Süzer**
 
 Makale taslağı: [docs/paper.md](paper.md) — bu döküman laboratuvar kaydıdır.
 
