@@ -95,5 +95,93 @@ class PrefetchTests(unittest.TestCase):
                             msg=key)
 
 
+class ForeachAdamWTests(unittest.TestCase):
+    def _run(self, foreach: bool, steps: int = 10):
+        torch.manual_seed(3)
+        params = [torch.nn.Parameter(torch.randn(8, 8)) for _ in range(3)]
+        params.append(torch.nn.Parameter(torch.randn(8)))
+        opt = HybridMuonAdamW(
+            [{"params": params, "use_muon": False, "lr": 0.01,
+              "adamw_foreach": foreach}],
+            lr=0.01, weight_decay=0.01,
+        )
+        torch.manual_seed(4)
+        grads = [torch.randn_like(p) for p in params]
+        for _ in range(steps):
+            opt.zero_grad()
+            for p, g in zip(params, grads):
+                p.grad = g.clone()
+            opt.step()
+        return [p.detach().clone() for p in params]
+
+    def test_foreach_matches_sequential(self) -> None:
+        # Foreach kernel yuvarlamasi adim basina ~1e-6 fark biriktirir
+        # (10 adimda ~1e-4); bf16 autocast yuvarlamasinin cok altindadir.
+        for a, b in zip(self._run(False), self._run(True)):
+            self.assertTrue(torch.allclose(a, b, atol=2e-4),
+                            msg=f"maxdiff={(a-b).abs().max().item()}")
+
+
+class RopeCacheVariantsTests(unittest.TestCase):
+    def test_dtype_and_offset_keys(self) -> None:
+        rope = RotaryEmbedding(32, use_cache=True)
+        c32, s32 = rope.cos_sin(8, torch.device("cpu"), torch.float32)
+        cb, sb = rope.cos_sin(8, torch.device("cpu"), torch.bfloat16)
+        self.assertEqual(cb.dtype, torch.bfloat16)
+        self.assertTrue(torch.allclose(cb.float(), c32, atol=1e-2))
+        c_full, _ = rope.cos_sin(12, torch.device("cpu"), torch.float32)
+        c_off, _ = rope.cos_sin(4, torch.device("cpu"), torch.float32, position_offset=8)
+        # offset'li tablo tam tablonun ilgili dilimiyle ayni degerleri tasir
+        self.assertTrue(torch.equal(c_off[0, 0], c_full[0, 0, 8:12]))
+        self.assertTrue(torch.equal(c32[0, 0], c_full[0, 0, :8]))
+
+
+class CombinedFlagsTests(unittest.TestCase):
+    def test_all_perf_flags_together(self) -> None:
+        from dataclasses import replace
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = small_settings(tmp, optimizer_name="normuon", muon_ns="cubic")
+            train(base)
+            plain = torch.load(base.output, weights_only=True)["model"]
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = replace(small_settings(tmp).model_config_override,
+                          fused_rms_norm=True, rope_cache=True)
+            settings = small_settings(
+                tmp, optimizer_name="normuon", muon_ns="cubic",
+                model_config_override=cfg, muon_batched_ns=True,
+                adamw_foreach=True, prefetch_batches=2,
+            )
+            train(settings)
+            combined = torch.load(settings.output, weights_only=True)["model"]
+        for key in plain:
+            self.assertTrue(
+                torch.allclose(plain[key], combined[key], atol=1e-4),
+                msg=f"{key} maxdiff={(plain[key]-combined[key]).abs().max().item()}",
+            )
+
+    def test_prefetch_resume_matches_uninterrupted(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = small_settings(tmp, steps=4, prefetch_batches=2)
+            train(settings)
+            uninterrupted = torch.load(settings.output, weights_only=True)["model"]
+        with tempfile.TemporaryDirectory() as tmp:
+            first = small_settings(tmp, steps=2, prefetch_batches=2)
+            train(first)
+            resumed = small_settings(
+                tmp, steps=4, resume=first.output, prefetch_batches=2,
+                metrics_path=Path(tmp) / "resume.metrics.jsonl",
+            )
+            resumed.data_dir = first.data_dir
+            train(resumed)
+            payload = torch.load(resumed.output, weights_only=True)
+            self.assertEqual(payload["step"], 4)
+            for key in uninterrupted:
+                self.assertTrue(
+                    torch.allclose(uninterrupted[key], payload["model"][key], atol=1e-6),
+                    msg=f"{key} maxdiff={(uninterrupted[key]-payload['model'][key]).abs().max().item()}",
+                )
+
+
 if __name__ == "__main__":
     unittest.main()

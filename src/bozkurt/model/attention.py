@@ -21,6 +21,7 @@ from bozkurt.model.ternary import make_linear
 
 
 _FLEX_MASK_CACHE: dict[tuple[int, int, int, torch.device], object] = {}
+_FLEX_EAGER_WARNED = False
 
 
 def _window_mask_mod(window_size: int):
@@ -695,6 +696,18 @@ class SelfAttention(nn.Module):
         self, query: Tensor, key: Tensor, value: Tensor, enable_gqa: bool
     ) -> Tensor:
         """FlexAttention ile blok-pençereli dikkat (kernel bloksal atlama yapar)."""
+        global _FLEX_EAGER_WARNED
+        if query.is_cuda and not torch.compiler.is_compiling() and not _FLEX_EAGER_WARNED:
+            # Eager flex_attention unfused calisir ve tam skor matrisini
+            # materialize eder; egitim trunk'i derlenmeli (bkz. perf-plan).
+            _FLEX_EAGER_WARNED = True
+            import warnings
+
+            warnings.warn(
+                "FlexAttention derlenmeden cagriliyor (unfused yol, skor matrisi "
+                "materialize edilir); egitimde torch.compile kullanin",
+                stacklevel=2,
+            )
         from torch.nn.attention.flex_attention import create_block_mask, flex_attention
 
         seq_len = query.shape[2]

@@ -172,7 +172,86 @@ takip edilebilir.
 5. Üretim `train.py` değişikliği yalnızca Faz 1 kapısı onaylarıyla,
    madde madde ve geri alınabilir biçimde.
 
-## 6. Bütçe ve sıra
+## 6. Kaynak araştırması notları (kod seviyesi, 2026-12-15)
+
+- **FlexAttention:** kod yolu yalnız şu koşullarda flex'e iner
+  (`attention.py._attend`): pencere katmanı, padding maskesi yok,
+  offset 0, tam seq. Eğitim trunk'u bunların tümünü karşılar; risk
+  derleme dışı çağrıdır. Eager CUDA çağrısında artık tek seferlik
+  uyarı basılır (unfused + skor materializasyonu). Global katmanlar
+  SDPA causal yolunda. Faz 0'da kernel adından doğrulanacak.
+- **Fused Linear CE / LM head:** Liger yolu
+  `liger_fused_linear_cross_entropy(hidden, tied_weight, targets)`
+  (train.py): logit matrisi (2,1 GB bf16) ve fp32 kopyası hiç
+  oluşmaz; başlık GEMM'i (65536×768 @ 768×16384) adım FLOP'unun
+  ~%7'si (fwd+bwd). Chunked CE yedeği mevcut ama daha yavaş;
+  softcap ile kullanılamıyor (kodda guard'lı). Faz 0'da CE payı
+  segment zamanlamasında ayrıca ölçülecek.
+- **Fused AdamW:** `torch.optim.AdamW(fused=True)` mevcut ancak
+  HybridMuonAdamW ile durum formatı/resume uyumu için iç nesne
+  eşlemesi gerekir; foreach yolu aynı durum formatıyla (int adım
+  sayacı dahil) uygulandı ve sıralıyla adım başına ~1e-6, 10 adımda
+  ~1e-4 farkla eşdeğer bulundu. Gerçek fused yolun beklenen ek
+  kazancı <%1 olduğundan ertelendi (gerekçe bu).
+- **CUDA Graphs:** trunk eğitim yolunda veri-bağımlı kontrol akışı
+  yok (sabit katman döngüsü, graph break kaynağı `.item()` yok;
+  SGF dalları config dışı). `--compile-mode reduce-overhead`
+  zaten CLI'da seçilebilir. Sınırlar: Liger CE ve optimizer/kırpma
+  graf dışındadır; kazanç yalnız launch-overhead payı kadardır.
+  Faz 0 sonrası denenir.
+- **torch.compile:** v5 default modda koştu. max-autotune GEMM
+  şablonları seçebilir; compile süresi dakika mertebesi olabilir,
+  steady-state ölçümünden ayrı raporlanır (script bunu yapıyor).
+
+### Batched NS VRAM analizi (150M)
+
+Matris parametre toplamı ≈ 98,7M eleman (qkv 25,9M + out 11,2M +
+gate_up/down 61,6M). Sıralı NS'nin geçici belleği en büyük
+matrisle sınırlı (~10 MB). Toplu yolun ek maliyeti:
+- tüm grad'lerin fp32 kopya listesi: ≈ 395 MB,
+- şekil grubu başına stack kopyası + ortho: en büyük grup
+  (gate_up/down, 19×2112×768) ≈ 123+123 MB.
+Grup başına uygulama yapıldığından tepe ek VRAM ≈ **0,65 GB**
+(önceki "tümünü tut" tasarımı ≈1,2 GB olurdu). 32,9 GiB tabanın
+üstüne kabul edilebilir; Faz 0'da ölçülecek.
+
+### Prefetch bellek ve hata davranışı
+
+- Kuyruk sınırı: `maxsize=prefetch_batches`; batch başına pin'li
+  iki int64 tensor ≈ 1 MB (32×2049×8×2), maskeli modda +0,5 MB.
+  Derinlik 2 → ~2 MB. Üretici kuyruk doluyken bloklanır (CPU'da
+  örnekleme yalnızca kuyruk+1 batch ileridedir).
+- Hata: üretici istisnası kuyruk üzerinden ana thread'e taşınır ve
+  orada yükseltilir (sessiz kilitlenme giderildi).
+- Resume determinizmi: checkpoint, son tüketilen batch'in üretim
+  sonrası RNG durumunu yazar; resume'da uctan uca aynı sıra sürer.
+  Test: kesintili ve kesintisiz koşu bit-birebir aynı checkpoint.
+
+### RoPE cache doğruluğu
+
+Anahtar: (parametre tabanı, seq uzunluğu, offset, dtype, device).
+dtype/offset/seq değişimi ayrı girdilerdir (testli); device
+dizesi aygıt indeksini içerir. Paylaşılan tablolar salt-okunur.
+Önbellek 64 girdide temizlenir (~16 MB üst sınırı).
+
+## 7. Faz 0 deney sırası (30 dk bütçe için)
+
+Betik: `scripts/colab_perf_phase0.py` (VM'de; başka eğitim
+algılarsa kendini durdurur, sonuçlar artımlı JSON'a yazılır):
+
+1. Graph-break kontrolü (50M, 2 adım; ~1 dk).
+2. Baseline 150M + profil (150 adım) — Flex/CE/kernel tablosu.
+3. Optimizer ablasyonları (yeniden derleme yok, hızlı):
+   batched_ns, adamw_foreach, ikisi birden.
+4. Trunk'a dokunanlar: rope_cache, fused_rms, hepsi birleşik.
+5. max-autotune (zaman kalırsa; uzun derleme).
+6. 50M baseline + birleşik (ölçek).
+
+Her koşuda: throughput, adım gecikmesi, tepe VRAM (alloc/reserved),
+MFU, FLOP/token, CU/1B token, segment payları (data/fwd/bwd/opt),
+derleme+warmup süresi steady-state'ten ayrı.
+
+## 8. Bütçe ve sıra
 
 - Faz 0: ~0,5 sa GPU (ternary bitmişken, ayrı oturumda) + rapor.
 - Faz 1: her madde ~30 dk ölçüm; toplam ~4–6 sa GPU, madde madde

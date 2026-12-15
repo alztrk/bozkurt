@@ -92,7 +92,7 @@ class HybridMuonAdamW(torch.optim.Optimizer):
         defaults = dict(
             lr=lr, betas=betas, eps=eps, weight_decay=weight_decay,
             momentum=momentum, beta2_muon=beta2_muon, use_muon=False,
-            ns_mode=ns_mode, batched_ns=False,
+            ns_mode=ns_mode, batched_ns=False, adamw_foreach=False,
         )
         super().__init__(param_groups, defaults)
 
@@ -107,7 +107,60 @@ class HybridMuonAdamW(torch.optim.Optimizer):
                 else:
                     self._muon_step(group, lr, wd)
             else:
-                self._adamw_step(group, lr, wd)
+                if group.get("adamw_foreach", False) and hasattr(torch, "_foreach_sqrt"):
+                    self._adamw_step_foreach(group, lr, wd)
+                else:
+                    self._adamw_step(group, lr, wd)
+
+    def _adamw_step_foreach(self, group, lr: float, wd: float) -> None:
+        """Foreach AdamW: ayni durum formatiyla cok-tensorlu tek kernel serisi.
+
+        Adim sayilari tum parametrelerde ayniysa (yogun egitimde oyle) bias
+        duzeltmesi skaler kalir; farklilikta sirali yola dusulur.
+        """
+        b1, b2 = group["betas"]
+        eps = group["eps"]
+        params, grads, exp_avgs, exp_avg_sqs, counts = [], [], [], [], []
+        for p in group["params"]:
+            if p.grad is None:
+                continue
+            state = self.state[p]
+            if "step_count" not in state:
+                state["step_count"] = 0
+                state["exp_avg"] = torch.zeros_like(p)
+                state["exp_avg_sq"] = torch.zeros_like(p)
+            state["step_count"] += 1
+            counts.append(state["step_count"])
+            params.append(p)
+            grads.append(p.grad)
+            exp_avgs.append(state["exp_avg"])
+            exp_avg_sqs.append(state["exp_avg_sq"])
+        if not params:
+            return
+        if len(set(counts)) != 1:
+            # Karma adim sayilari: sirali yol (durumlar zaten guncellendi,
+            # sayaclari geri alip sirali adimi kosmak icin simdilik dogrudan
+            # sirali formulle devam et).
+            for p, grad, ea, eas, t in zip(params, grads, exp_avgs, exp_avg_sqs, counts):
+                if wd != 0.0:
+                    p.add_(p, alpha=-lr * wd)
+                ea.mul_(b1).add_(grad, alpha=1.0 - b1)
+                eas.mul_(b2).addcmul_(grad, grad, value=1.0 - b2)
+                denom = (eas.sqrt() / (b2**t) ** 0.5).add_(eps)
+                p.addcdiv_(ea, denom, value=-lr / (1.0 - b1**t))
+            return
+        t = counts[0]
+        if wd != 0.0:
+            torch._foreach_add_(params, params, alpha=-lr * wd)
+        torch._foreach_mul_(exp_avgs, b1)
+        torch._foreach_add_(exp_avgs, grads, alpha=1.0 - b1)
+        torch._foreach_addcmul_(exp_avg_sqs, grads, grads, value=1.0 - b2)
+        denoms = torch._foreach_sqrt(exp_avg_sqs)
+        torch._foreach_div_(denoms, (1.0 - b2**t) ** 0.5)
+        torch._foreach_add_(denoms, eps)
+        updates = torch._foreach_div(exp_avgs, denoms)
+        torch._foreach_mul_(updates, -lr / (1.0 - b1**t))
+        torch._foreach_add_(params, updates)
 
     def _muon_step_batched(self, group, lr: float, wd: float) -> None:
         """Toplu NSli Muon adimi: momentum foreach, NS sekil-gruplu bmm."""
@@ -129,29 +182,32 @@ class HybridMuonAdamW(torch.optim.Optimizer):
         torch._foreach_mul_(bufs, beta1)
         torch._foreach_add_(bufs, grads, alpha=1.0 - beta1)
         mode = "cubic" if group.get("ns_mode") == "cubic" else "quintic"
-        ortho_by_param = {}
         by_shape: dict[tuple, list[int]] = {}
         for i, p in enumerate(active):
             by_shape.setdefault(tuple(p.shape), []).append(i)
+        # Sekil grubu basina uygula: stack/kopya tamponu grup bitince serbest
+        # kalir (tepe ek VRAM = en buyuk grubun yigini, tum matrisler degil).
         for idxs in by_shape.values():
             if len(idxs) == 1:
                 buf = bufs[idxs[0]]
-                ortho_by_param[idxs[0]] = _ns_cubic(buf) if mode == "cubic" else _ns5(buf)
-                continue
-            stacked = torch.stack([bufs[i] for i in idxs])
-            ortho = _ns_batched(stacked, mode)
-            for j, i in enumerate(idxs):
-                ortho_by_param[i] = ortho[j]
-        for i, p in enumerate(active):
-            state = self.state[p]
-            ortho = ortho_by_param[i]
-            row_v = state["row_v"]
-            row_v.mul_(beta2).add_(ortho.square().mean(dim=1), alpha=1.0 - beta2)
-            scaled = ortho / (row_v.clamp(min=1e-10).sqrt() + 1e-8).unsqueeze(1)
-            eta_hat = 0.2 * lr * (p.numel() ** 0.5) / (scaled.norm() + 1e-30)
-            if wd != 0.0:
-                p.add_(p, alpha=-lr * wd)
-            p.add_(scaled.to(p.dtype) * (-eta_hat).to(p.dtype))
+                orthos = [_ns_cubic(buf) if mode == "cubic" else _ns5(buf)]
+                ortho = None
+            else:
+                stacked = torch.stack([bufs[i] for i in idxs])
+                ortho = _ns_batched(stacked, mode)
+                orthos = [ortho[j] for j in range(len(idxs))]
+                del stacked
+            for ortho_i, i in zip(orthos, idxs):
+                p = active[i]
+                state = self.state[p]
+                row_v = state["row_v"]
+                row_v.mul_(beta2).add_(ortho_i.square().mean(dim=1), alpha=1.0 - beta2)
+                scaled = ortho_i / (row_v.clamp(min=1e-10).sqrt() + 1e-8).unsqueeze(1)
+                eta_hat = 0.2 * lr * (p.numel() ** 0.5) / (scaled.norm() + 1e-30)
+                if wd != 0.0:
+                    p.add_(p, alpha=-lr * wd)
+                p.add_(scaled.to(p.dtype) * (-eta_hat).to(p.dtype))
+            del ortho, orthos
 
     def _muon_step(self, group, lr: float, wd: float) -> None:
         beta1 = group["momentum"]

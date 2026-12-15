@@ -432,6 +432,19 @@ pin+prefetch veri hattı, fused RMSNorm, RoPE tablo önbelleği,
 TF32'li NS, compile modları (max-autotune/reduce-overhead).
 Ternary ve HPLT corpus çalışmalarına dokunulmadı.
 
+**Perf hazırlığı (GPU'suz, 2026-12-15):** Faz 1 adayları flag'lerle
+kodlandı ve testlendi — toplu NS (foreach bug'ı bulundu/düzeltildi:
+sqrt(1-b2^t)), foreach AdamW (aynı state formatı, ~1e-6/adım fark),
+fused RMSNorm, RoPE cache, async prefetch (resume determinizmi:
+son tüketilen batch'in RNG durumu checkpoint'e yazılır; üretici
+hataları ana thread'e taşınır). Birleşik flag'ler + kesintili
+resume testleri geçti (60 ilgili test). Ternary adım 2.350'deyken
+2.000-adım checkpoint'i atomik yazılmıştı (optimizer/RNG/batcher
+durumu dahil); ek GPU bütçesi harcanmadı, eğitime sinyal
+gönderilmedi. Faz 0 betiği `scripts/colab_perf_phase0.py` hazır;
+deney sırası ve kaynak araştırması (Flex/CE/CUDA Graphs/compile)
+`docs/perf-plan.md` §6-7'de.
+
 ## Yolculuk günlüğü: nelerle karşılaştık?
 
 Bu bölüm "ne yaptık"tan çok "ne yaşadık"ı kayda geçirmek için var;

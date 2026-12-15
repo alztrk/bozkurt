@@ -64,6 +64,7 @@ class TrainSettings:
     mtp_weight: float = 0.0
     completion_only: bool = False
     muon_batched_ns: bool = False
+    adamw_foreach: bool = False
     prefetch_batches: int = 0
     resume: Path | None = None
     init_from: Path | None = None
@@ -272,9 +273,10 @@ def train(settings: TrainSettings) -> Path:
             [
                 {"params": matrix_params, "use_muon": True, "lr": settings.muon_lr,
                  "batched_ns": settings.muon_batched_ns},
-                {"params": wd_params, "use_muon": False, "lr": settings.learning_rate},
+                {"params": wd_params, "use_muon": False, "lr": settings.learning_rate,
+                 "adamw_foreach": settings.adamw_foreach},
                 {"params": nowd_params, "use_muon": False, "lr": settings.learning_rate,
-                 "weight_decay": 0.0},
+                 "weight_decay": 0.0, "adamw_foreach": settings.adamw_foreach},
             ],
             lr=settings.learning_rate,
             weight_decay=settings.weight_decay,
@@ -421,10 +423,14 @@ def train(settings: TrainSettings) -> Path:
 
     # Asenkron veri hatti (opsiyonel): tek uretici thread batcher'i sirayla
     # cagirir (sira birebir korunur); batch'ler pinned kopyalanir, ana thread
-    # non_blocking aktarim yapar. Resume'da uctan uca sira korunur ancak
-    # uretilmis ama tuketilmemis <=prefetch batch resume'da atlanabilir.
+    # non_blocking aktarim yapar. Resume determinizmi: her batch ile birlikte
+    # uretim sonrasi RNG durumu kuyruga konur; checkpoint son tuketilen
+    # batch'in durumunu yazar, boylece resume uctan uca ayni sirada surer
+    # (uretilmis ama tuketilmemis batch'ler resume'da yeniden uretilir).
     batch_queue = None
+    prefetch_consumed_state = None
     if settings.prefetch_batches > 0:
+        import copy as _copy
         import queue as _queue
         import threading as _threading
 
@@ -439,13 +445,20 @@ def train(settings: TrainSettings) -> Path:
 
         def _produce() -> None:
             while not prefetch_stop.is_set():
-                batch = tuple(_pin(t) for t in train_batcher.next_batch())
+                try:
+                    raw = train_batcher.next_batch()
+                    post_state = _copy.deepcopy(train_batcher._rng.bit_generator.state)
+                    item = (post_state, tuple(_pin(t) for t in raw))
+                except Exception as exc:  # uretici hatasi ana thread'e tasinir
+                    item = exc
                 while not prefetch_stop.is_set():
                     try:
-                        batch_queue.put(batch, timeout=0.2)
+                        batch_queue.put(item, timeout=0.2)
                         break
                     except _queue.Full:
                         continue
+                if isinstance(item, BaseException):
+                    return
 
         producer_thread = _threading.Thread(target=_produce, daemon=True, name="batch-prefetch")
         producer_thread.start()
@@ -506,7 +519,11 @@ def train(settings: TrainSettings) -> Path:
             "rng_python": random.getstate(),
             "rng_torch": torch.get_rng_state(),
             "rng_cuda": torch.cuda.get_rng_state_all() if device.type == "cuda" else None,
-            "batcher_rng_state": train_batcher._rng.bit_generator.state,
+            "batcher_rng_state": (
+                prefetch_consumed_state
+                if batch_queue is not None and prefetch_consumed_state is not None
+                else train_batcher._rng.bit_generator.state
+            ),
             "train_settings": {
                 "batch_size": settings.batch_size,
                 "gradient_accumulation": settings.gradient_accumulation,
@@ -543,7 +560,10 @@ def train(settings: TrainSettings) -> Path:
         micro_loss_sum = torch.zeros((), device=device)
         for _ in range(settings.gradient_accumulation):
             if batch_queue is not None:
-                batch = batch_queue.get()
+                queued = batch_queue.get()
+                if isinstance(queued, BaseException):
+                    raise queued
+                prefetch_consumed_state, batch = queued
             else:
                 batch = train_batcher.next_batch()
             completion_mask = None
@@ -725,6 +745,8 @@ def main() -> None:
     parser.add_argument("--init-from", type=Path)
     parser.add_argument("--muon-batched-ns", action="store_true",
                         help="NorMuon NS'yi sekil-gruplu bmm ile hesapla (perf)")
+    parser.add_argument("--adamw-foreach", action="store_true",
+                        help="AdamW gruplarini cok-tensorlu foreach yoluyla kos (perf)")
     parser.add_argument("--prefetch-batches", type=int, default=0,
                         help="Asenkron veri hatti derinligi (0=kapali)")
     parser.add_argument("--fused-rms-norm", action="store_true",
@@ -798,6 +820,7 @@ def main() -> None:
         mtp_weight=args.mtp_weight,
         completion_only=args.completion_only,
         muon_batched_ns=args.muon_batched_ns,
+        adamw_foreach=args.adamw_foreach,
         prefetch_batches=args.prefetch_batches,
         resume=args.resume, init_from=args.init_from,
     )
