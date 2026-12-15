@@ -1,85 +1,110 @@
-# Bozkurt — Sıfırdan Yeniden Başlangıç
+# Bozkurt
 
-**Alican Öztürk** (öğrenci)
+**Alican Öztürk · Mehmet Arda Süzer**
 
-Bu proje, yaklaşık 50 milyon parametreli decoder-only bir dil modelinin tek GPU ile
-sıfırdan geliştirilmesi çalışmalarıdır. İlk koşu (10K → 100K → 157K adım) tamamlandı ve
-sonuçları `docs/proje.md` dökümanında belgelenmiştir. İlk koşunun kodu,
-verisi ve checkpoint'leri 2026-12-13'te tamamen silindi (12,9 GB); geriye yalnızca
-döküman kayıtları kaldı.
+Tek GPU ile sıfırdan eğitilen, Türkçe–İngilizce iki dilli küçük dil
+modelleri ailesi (50M–1B parametre). Model, tokenizer, veri filtresi,
+alt küme seçimi ve paketleme dahil her bileşeniyle baştan yazıldı;
+veri hattının kritik araçları **Rust**, model ve eğitim **Python/PyTorch**.
 
-Transformer mimarisi sıfırdan yeniden yazıldı ve tamamlandı (v0.4: dense gövde,
-GQA/hibrit dikkat, KV cache, üretim ve MTP başlıkları; 94 test yeşil).
-Sıradaki adım veri hattıdır.
+Makale taslağı: [`docs/paper.md`](docs/paper.md) ·
+Proje günlüğü: [`docs/proje.md`](docs/proje.md)
 
-## Ağırlık nicemleme
+## Öne çıkan sonuçlar
 
-Eğitimde mevcut komuta `--ternary --quant-scheme sym15` ekleyerek
-15 seviyeli simetrik nicemlemeyi seçebilirsiniz. Her satırın kırpma sınırı
-RMS değerinin 2,5 katıdır. Karşılaştırma için `sym13` satırın ortalama
-mutlak değerinin üçte birini adım olarak kullanır. İki şema da sıfırı
-korur ve `--quant-ratio` değerinden bağımsızdır.
-
-Bu seçenekler ileri geçişte ağırlıkları nicemler. Eğitim FP32 ana
-ağırlıkları korur ve standart matris çarpımı kullanır. Checkpoint dosyası
-4 bit paketlenmez. `--ternary` tek başına üç seviyeli şemayı seçer.
-
-## Bilgi Bankası (aktif)
-
-| Yol | İçerik |
+| Ölçüm | Değer |
 | --- | --- |
-| `docs/proje.md` | Tek döküman: proje özeti, ilk koşudan dersler, yeni kurulum planı ve özet sayılar |
-| `research/` | Araştırma notları (matris temsili seçenekleri, dense–MoE araştırması) |
+| 50M eğitim hızı (A100, seq2048) | ~308K token/sn |
+| 150M eğitim hızı (A100, seq2048) | ~118K token/sn |
+| v4 (50M, 5B token) holdout kaybı | 2,085 (kategori ortalaması) |
+| Türkçe gramer (107 minimal çift) | %85,0 (91/107) |
+| TR bits/byte (referanslara karşı) | 1,26 — en iyi referans 1,62 |
 
-## İlk Koşu Kayıtları
+Tasarım seçimleri eşit-token pilotlarıyla doğrulanmıştır: Hibrit FP
+(yerel GQA-4 + pencere 512 / küresel tam MHA) ve NorMuon (cubic
+Newton–Schulz). Negatif sonuçlar (MTP, annealsız ternary, loop)
+de aynı protokolla belgelidir; ayrıntılar makalededir.
 
-Kod, veri ve checkpoint'ler silindi. Ölçümler `docs/proje.md` içindeki özetlerde duruyor.
+## Hızlı başlangıç
 
-## İlk Koşudan Özet Dersler
+Gereksinimler: Python 3.12+, Rust (cargo), (opsiyonel) CUDA'lı GPU.
 
-- Doğrulama kaybı 100K adımdan sonra plato yaptı; üretim kalitesi düzelmedi.
-- Yapısal veri filtresi anlamsal kaliteyi elemiyor; dil etiketi yoktu.
-- YaRN, 4K ekstrapolasyon şaşkınlığını ~140'tan ~32'ye indirdi (eğitilmiş uzun bağlam değildir).
-- Ölçüm disiplini: boşta GPU, tekrarlı benchmark, doğru MFU paydası, kirlenme denetimi.
+```bash
+git clone <repo-adresi>
+cd bozkurt
+python -m venv .venv
+.venv/bin/pip install -r requirements.txt   # Windows: .venv\Scripts\python.exe
+pip install -e .
 
-Ayrıntılar `docs/proje.md` içindedir.
+cd native && cargo build --release && cd ..
+```
 
-## Ortam
+Windows'ta PyPI varsayılanı CPU-only torch kurar; CUDA için
+`requirements.txt` başındaki `--index-url .../cu128` komutu gerekir.
+Colab/Linux'ta hazır torch yeterlidir.
 
-Sanal ortam proje kökündedir (`.venv/`, Python 3.12). Kullanım: komutlarda
-`.venv\Scripts\python.exe` doğrudan verilir; `Activate.ps1` gerekmez.
+Testler:
 
-    .\.venv\Scripts\python.exe scripts\check_env.py   # ortam + CUDA saglama kontrolu
+```bash
+python -m unittest discover -s tests
+cd native && cargo test
+```
 
-Bağımlılıklar `requirements.txt` içindedir. Windows'ta PyPI varsayılanı CPU-only
-torch kurar; CUDA için dosyanın başındaki `--index-url .../cu128` komutu gerekir
-(2026-12-13'te doğrulandı: torch 2.11.0+cu128, RTX 3060, GPU matmul çalışıyor).
+## Eğitim (50M pilot tarifi)
 
-## Yeni Dizin Düzeni (iki dilli)
+```bash
+python -m bozkurt.train \
+  --data data/subsets/data50m4 --output checkpoints/bozkurt-50m.pt \
+  --model-size 50m --steps 2000 --batch-size 32 --sequence-length 2048 \
+  --learning-rate 3e-4 --warmup-steps 100 \
+  --hybrid-fp --optimizer normuon --muon-lr 0.002 --muon-ns cubic \
+  --compile --fused-ce
+```
 
-Dil kararı: `docs/proje.md` içindeki "Dil kararı" bölümü — eğitim Python/PyTorch, veri araçları Rust.
+Tam tarif (5B token, 100 tok/parametre) ve 150M varyantı için
+`docs/paper.md` §3.4 ve `scripts/colab_run_v4.py` / `colab_run_v5.py`
+betiklerine bakınız.
 
-| Yol | Dil | İçerik |
-| --- | --- | --- |
-| `src/bozkurt/` | Python | Model, eğitim ve değerlendirme paketi |
-| `src/bozkurt/dataset/` | Python | Veri seti paketi (BTID shard okuma ve veri yükleme kodu burada olacak) |
-| `tests/` | Python | Birim testleri (`python -m unittest discover -s tests`) |
-| `scripts/` | Python | Ortam kontrolü gibi yardımcı betikler |
-| `native/` | Rust | `tokenizer` ve `filter` binary'leri (Cargo projesi) |
-| `checkpoints/` | — | Eğitim çıktıları (gitignore'lu) |
-| `docs/`, `research/` | — | Makale, deney günlüğü, ADR'ler, araştırma notları |
+## Veri hattı (Rust)
 
-İskelet doğrulandı (2026-12-13): paket editable kuruldu ve smoke testi yeşil,
-her iki Rust binary'si derlenip çalışıyor.
+| Araç | İş |
+| --- | --- |
+| `filter` | kalite + dil tespiti + kopya eleme |
+| `tokenizer` | BPE eğitimi ve doküman kodlama (BTID v2) |
+| `subset` | hash'li iç içe alt küme seçimi (%5 holdout) |
+| `pack` / `unpack` | zlib paketleme (Python ile uyumlu) |
+| `fertility` | token/kelime sayımı |
+| `classify_append` | anahtar-kelime kategori ekleme |
 
-## Yeniden Kurulum Sırası (plan)
+Derlem: 9,09B token (TR 2,55B / EN 6,54B). Kaynaklar ve lisanslar:
+[`docs/paper.md`](docs/paper.md) §3.2 tablosu.
 
-1. Proje iskeleti ve araç zinciri (Python ortamı, test düzeni) — kök dizinde
-2. Veri hattı: derlem toplama, dil etiketleme, filtreleme
-3. Belirteçleyici (tokenizer)
-4. Transformer mimarisi (en küçük çalışan sürümden başlayarak)
-5. Eğitim hattı ve kısa pilot koşu
-6. Değerlendirme ve üretim örnekleri
-7. Uzun koşu ve uzun bağlam aşaması
+## Değerlendirme
 
-Her adımda bir öncekinin testleri yeşil olmadan sonrakine geçilmez.
+```bash
+python scripts/eval_categories.py checkpoints/bozkurt-50m-v4-bf16.pt \
+    --data data/subsets/holdout --seq 2048 --batches 8 --batch-size 4
+python scripts/ref_benchmark.py eval      # bits/byte + TR gramer + üretim
+python scripts/plot_curves.py --validation-only \
+    --run "v4=checkpoints/bozkurt-50m-v4.metrics.jsonl" \
+    --out docs/figs/validation.png
+```
+
+## Lisans
+
+Kod: MIT (bkz. [`LICENSE`](LICENSE)).
+Veri kaynakları kendi lisanslarına tabidir (Wikipedia CC BY-SA,
+Dolly CC BY-SA, GSM8K/MIT vb. — tam tablo makalededir); eğitilmiş
+ağırlıkların dağılımı kaynak lisansları gözetilerek
+değerlendirilmelidir.
+
+## Alıntı
+
+```bibtex
+@misc{bozkurt2026,
+  author = {Öztürk, Alican and Süzer, Mehmet Arda},
+  title  = {Bozkurt: Tek GPU ile Sıfırdan İki Dilli Küçük Dil Modelleri},
+  year   = {2026},
+  note   = {Makale taslağı: docs/paper.md}
+}
+```
