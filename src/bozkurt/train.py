@@ -185,23 +185,28 @@ def train(settings: TrainSettings) -> Path:
         from bozkurt.optimizer import HybridMuonAdamW
 
         embed_id = id(model.token_embedding.weight)
-        matrix_params, other_params = [], []
+        matrix_params, wd_params, nowd_params = [], [], []
         for _name, param in model.named_parameters():
             if param.ndim >= 2 and id(param) != embed_id and not _name.endswith("log_alpha"):
                 matrix_params.append(param)
+            elif param.ndim >= 2 or _name.endswith("log_alpha"):
+                wd_params.append(param)
             else:
-                other_params.append(param)
+                # 1B norm/skaler parametreler: weight decay uygulanmaz.
+                nowd_params.append(param)
         optimizer = HybridMuonAdamW(
             [
                 {"params": matrix_params, "use_muon": True, "lr": settings.muon_lr},
-                {"params": other_params, "use_muon": False, "lr": settings.learning_rate},
+                {"params": wd_params, "use_muon": False, "lr": settings.learning_rate},
+                {"params": nowd_params, "use_muon": False, "lr": settings.learning_rate,
+                 "weight_decay": 0.0},
             ],
             lr=settings.learning_rate,
             weight_decay=settings.weight_decay,
             ns_mode=settings.muon_ns,
         )
         quant_scale = config.quant_lr_scale if config.ternary_weights else 1.0
-        lr_scales = [settings.muon_lr / settings.learning_rate * quant_scale, 1.0]
+        lr_scales = [settings.muon_lr / settings.learning_rate * quant_scale, 1.0, 1.0]
     elif config.ternary_weights:
         embed_id = id(model.token_embedding.weight)
         quant_params, other_params = [], []
