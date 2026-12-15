@@ -21,8 +21,8 @@ def unpack_directory(source: Path, output: Path) -> dict:
         relative = path.relative_to(source)
         data = zlib.decompress(path.read_bytes())
         # BTID basligini dogrula (magic/surum) - bozuk paketi erken yakala.
-        if len(data) < 20 or data[:4] != b"BTID":
-            raise ValueError(f"acilan veri BTID degil: {path}")
+        if len(data) < 20 or data[:4] != b"BTID" or data[4:6] != (2).to_bytes(2, "little"):
+            raise ValueError(f"acilan veri BTID v2 degil: {path}")
         target = output / relative.with_suffix("")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)

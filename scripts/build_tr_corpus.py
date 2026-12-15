@@ -132,6 +132,8 @@ def main() -> int:
     parser.add_argument("--work", type=Path, default=ROOT / "data" / "work" / "tr")
     parser.add_argument("--workers", type=int, default=0, help="0 = binary varsayilani (paralellik kadar)")
     parser.add_argument("--skip-merge", action="store_true", help="mevcut birlesik havuzu kullan")
+    parser.add_argument("--force", action="store_true",
+                        help="mevcut filtreli kategori dizinlerini silmeye izin ver")
     args = parser.parse_args()
 
     binary = find_binary("filter")
@@ -145,6 +147,11 @@ def main() -> int:
         shutil.rmtree(filtered_all)
     for category in ("general", "culture", "history", "math"):
         category_dir = args.filtered_root / category
+        if category_dir.exists() and list(category_dir.glob("*.txt")) and not args.force:
+            raise SystemExit(
+                f"{category_dir} dolu; silmek icin --force gerekli "
+                "(append edilmis shard'lar bu yolla silinirdi)"
+            )
         if category_dir.exists():
             import shutil
 

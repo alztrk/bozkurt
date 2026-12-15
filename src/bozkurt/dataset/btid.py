@@ -69,6 +69,8 @@ def load_shard(path: str | Path, expected_fingerprint: int | None = None) -> Tok
     if (file_size - HEADER_SIZE) % 2 != 0:
         raise ValueError(f"BTID token alani tek baytli (kesik): {path}")
     tokens = np.memmap(path, dtype="<u2", mode="r", offset=HEADER_SIZE)
+    if tokens.size and int(tokens.max()) >= vocab_size:
+        raise ValueError(f"shard token degeri sozluk disinda: {path}")
     return TokenShard(
         path=path, tokens=tokens, vocab_size=vocab_size, fingerprint=fingerprint
     )
@@ -90,7 +92,16 @@ T = TypeVar("T")
 def split_train_validation(
     shards: list[T], validation_every: int = 20
 ) -> tuple[list[T], list[T]]:
-    """Her `validation_every` shard'dan sonuncusu dogrulamaya ayrilir."""
-    train = [s for i, s in enumerate(shards) if (i + 1) % validation_every != 0]
-    validation = [s for i, s in enumerate(shards) if (i + 1) % validation_every == 0]
+    """Her katman (ust dizin) icinde her `validation_every` shard'dan sonuncusu
+    dogrulamaya ayrilir (katman-bazli orantisalligi korur)."""
+    groups: dict[Path, list[T]] = {}
+    for shard in shards:
+        path = getattr(shard, "path", None)
+        key = path.parent if path is not None else Path()
+        groups.setdefault(key, []).append(shard)
+    train: list[T] = []
+    validation: list[T] = []
+    for group in groups.values():
+        for i, shard in enumerate(group):
+            (validation if (i + 1) % validation_every == 0 else train).append(shard)
     return train, validation

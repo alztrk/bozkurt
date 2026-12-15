@@ -195,6 +195,8 @@ def build_subset(
         raise ValueError(f"bilinmeyen boyut: {size_name} (secenekler: {sorted(SIZE_FRACTIONS)})")
     master = Path(master_dir)
     output = Path(output_dir)
+    if output.resolve() == master.resolve():
+        raise ValueError("cikti dizini master havuz ile ayni olamaz (temizlik veriyi siler)")
     shard_paths = sorted(master.rglob("*.btok"))
     if not shard_paths:
         raise ValueError(f"ana havuzda .btok yok: {master}")
@@ -268,6 +270,14 @@ def build_subset(
         stratum: min(1.0, targets[stratum] / max(1, pool_tokens[stratum]))
         for stratum in pool_tokens
     }
+
+    # Bayat shard kalmasin: onceki kusaktaki .btok dosyalari (alt kume + holdout)
+    # yazmadan once temizlenir; aksi halde havuz kuculunce kuyruk dosyalari
+    # yeni alt kumeye/holdout'a karisir.
+    for stale_root in (output, output.parent / "holdout"):
+        if stale_root.exists():
+            for stale in stale_root.rglob("shard_*.btok"):
+                stale.unlink()
 
     strata_stats: dict[str, dict] = {}
     holdout_tokens = 0

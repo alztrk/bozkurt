@@ -14,7 +14,7 @@ veri hattının kritik araçları Rust ile geliştirilmiştir. Mimari olarak
 yerel katmanlarda GQA + kayan pencere, küresel katmanlarda tam dikkat
 kullanan hibrit bir tasarım (Hybrid FP) ve satır-bazlı ikinci moment
 normalizasyonlu Muon varyantı (NorMuon) eşit-token pilotlarıyla
-doğrulanmıştır. 9,09 milyar tokenlık iki dilli bir derlem (Türkçe 2,55B)
+doğrulanmıştır. 11,05 milyar tokenlık iki dilli bir derlem (Türkçe 2,55B)
 üzerinde 50M model, ~100 token/parametre aşırı eğitimiyle (overtraining)
 holdout kaybını ve Türkçe gramer yeterliliğini belirgin biçimde
 iyileştirmiştir. Türkçe gramerde sistematik minimal-çift testleriyle
@@ -273,7 +273,7 @@ eğitim hızı, büyük modellerde ise ekstrapolasyon olgunluğu
 
 ### 3.2 Veri
 
-Derlem: 9,09B token (TR 2,545B / EN 6,541B). Kategoriler: genel %40,
+Derlem: 11,05B token (TR 2,547B / EN 8,506B). Kategoriler: genel %40,
 kültür %20, tarih %15, kod %15, matematik %10 hedef paylarıyla.
 Kaynaklar ve lisanslar: Wikipedia TR/EN (CC BY-SA), Fine-News TR,
 OpenWebText2, The Stack (izin-veren içerik), GSM8K/MATH ve
@@ -297,8 +297,8 @@ Kategori bazında token sayıları (tokenize havuz):
 
 | Dil | Genel | Kültür | Tarih | Kod | Matematik | Toplam |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| TR | 1.075,7M | 303,3M | 1.164,6M | — | 1,5M | **2.545,2M** |
-| EN | 2.562,6M | 1.418,7M | 1.254,0M | 614,6M | 691,6M | **6.541,5M** |
+| TR | 1.075,7M | 303,3M | 1.164,6M | — | 2,9M | **2.546,5M** |
+| EN | 3.597,1M | 1.941,1M | 1.661,9M | 614,6M | 691,6M | **8.506,3M** |
 
 Tokenizer: 16.384 BPE (v2, proje boyunca donduruldu). Fertility:
 TR 2,563 token/kelime, EN 2,153.
@@ -753,6 +753,18 @@ normalize ediliyor. Chunked CE artık backward'da parça
 checkpoint'i kullanır; packed export debias katsayılarını saklar
 ve learn-scale eşdeğerliği sayısal doğrulamadan geçer.
 168 birim testi yeşildir.
+
+İkinci denetim turu (2026-12-15): Rust çekirdeği ve veri hattı
+satır satır yeniden denetlendi. Öne çıkan düzeltmeler: subset
+yazıcısında bayat-shard temizliği ve çıktı=master koruması,
+build betiklerinde silme için `--force` zorunluluğu, BTID token
+değer doğrulaması, encoder azami uzunluğunun sözlükten türetilmesi
+(BPE girdilerinin bayt uzunluğuna erişilebilirliği; eski
+shard/checkpoint'ler geçerli kalır), filtrenin deterministik
+iki-fazlı dedup'ı, akışlı (bellekte biriktirmeyen) sözlük eğitimi,
+exact/MinHash dedup denetim aracı ve classify-append'e hedef-havuz
+dedup koruması. TR havuzunda exact kopya oranı %0,21 ölçülmüştür;
+MinHash adayları şablon haber metinlerinde yoğunlaşır.
 
 ### Ertelenen işler ve tetikleyicileri
 

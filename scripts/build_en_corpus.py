@@ -74,6 +74,7 @@ class Writer:
 
 
 def main() -> int:
+    force = "--force" in sys.argv
     source_dir = FILTERED_EN / "general"
     if not source_dir.exists():
         raise SystemExit(f"kaynak yok: {source_dir}")
@@ -138,6 +139,16 @@ def main() -> int:
             writer.flush()
 
         # Eski dizinleri tek-havuz sonucuyla degistir.
+        # Koruma: mevcut kategori dizinleri --force olmadan silinmez
+        # (append edilmis veriyi sessizce kaybetmeyi onler).
+        if not force:
+            for category in ("general", "culture", "history"):
+                target = FILTERED_EN / category
+                if target.exists() and list(target.glob("*.txt")):
+                    raise SystemExit(
+                        f"{target} dolu; degistirme icin --force gerekli "
+                        "(append edilmis shard'lar bu yolla silinirdi)"
+                    )
         for category in ("general", "culture", "history"):
             target = FILTERED_EN / category
             if target.exists():
