@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 340" font-family="sans-serif" font-size="15">
+  <defs>
+    <marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#333"/>
+    </marker>
+  </defs>
+  <rect x="10" y="120" width="170" height="92" rx="10" fill="#eaf2ff" stroke="#335"/>
+  <text x="95" y="155" text-anchor="middle" font-weight="bold">Token gömme</text>
+  <text x="95" y="178" text-anchor="middle">sözlük 16.384</text>
+  <text x="95" y="198" text-anchor="middle">bağlı (tied)</text>
+
+  <rect x="230" y="70" width="330" height="192" rx="12" fill="#f3f8e8" stroke="#353"/>
+  <text x="395" y="98" text-anchor="middle" font-weight="bold">Transformer bloğu × L (13 / 19 / …)</text>
+  <rect x="252" y="118" width="286" height="58" rx="8" fill="#ffffff" stroke="#666"/>
+  <text x="395" y="142" text-anchor="middle">Yerel: GQA-4 + pencere 512</text>
+  <text x="395" y="163" text-anchor="middle" fill="#555">RMSNorm · RoPE · SwiGLU</text>
+  <rect x="252" y="190" width="286" height="52" rx="8" fill="#ffffff" stroke="#666"/>
+  <text x="395" y="213" text-anchor="middle">Küresel (her 3'te 1): tam MHA-8</text>
+  <text x="395" y="233" text-anchor="middle" fill="#555">latent yok · tam dikkat</text>
+
+  <rect x="610" y="120" width="150" height="92" rx="10" fill="#eaf2ff" stroke="#335"/>
+  <text x="685" y="155" text-anchor="middle" font-weight="bold">Son RMSNorm</text>
+  <text x="685" y="178" text-anchor="middle">d_model</text>
+  <text x="685" y="198" text-anchor="middle">(50M: 512)</text>
+
+  <rect x="790" y="120" width="160" height="92" rx="10" fill="#eaf2ff" stroke="#335"/>
+  <text x="870" y="155" text-anchor="middle" font-weight="bold">LM head</text>
+  <text x="870" y="178" text-anchor="middle">gömme ile paylaşılır</text>
+  <text x="870" y="198" text-anchor="middle">sözlük 16.384</text>
+
+  <line x1="180" y1="166" x2="224" y2="166" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="560" y1="166" x2="604" y2="166" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="760" y1="166" x2="784" y2="166" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+
+  <text x="480" y="305" text-anchor="middle" fill="#444">Hybrid FP: yerel GQA+pencere / küresel tam dikkat · başlık boyutu 64 · FFN 2,75×d · bağlam bölüm tablosundaki gibi ölçeklenir</text>
+</svg>

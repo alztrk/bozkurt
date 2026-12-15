@@ -391,10 +391,12 @@ alır; 150M sonrası 1-2 epoch + checkpoint seçimiyle tekrarlanacak.
 ## Hâlâ eksik olanlar
 
 - Ham derlemin kaynakları ve lisansları `research/corpus-plan.md`'de
-  belgeli; makalede kaynak başına atıf ve lisans beyanı yazılmalı.
-- Kurum bilgisi boş.
-- Makale için şekillerden kayıp eğrisi üretildi (`docs/figs/v1-loss-curve.png`);
-  mimari şema ve veri hattı şekli hâlâ eksik.
+  belgeli; makalede kaynak başına atıf ve lisans tablosu eklendi
+  (`docs/paper.md` §3.2). HF sürümünde yeniden gözden geçirilecek.
+- Kurum yok: yazar bağımsız araştırmacı olarak belirtildi (1-2 kişi).
+- Makale şekilleri tamam: kayıp eğrisi, mimari şema
+  (`docs/figs/architecture.svg`), veri hattı şeması
+  (`docs/figs/pipeline.svg`).
 - Üretim kalitesini ölçecek insan değerlendirmesi ya da Türkçe alt-görev seti yok.
 
 Bu döküman ilk koşunun kaydıdır. İlerledikçe yeni bulgular buraya, aynı sade dille

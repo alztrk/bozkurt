@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 300" font-family="sans-serif" font-size="14">
+  <defs>
+    <marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#333"/>
+    </marker>
+  </defs>
+  <rect x="5" y="95" width="140" height="105" rx="10" fill="#fff4e0" stroke="#753"/>
+  <text x="75" y="125" text-anchor="middle" font-weight="bold">Kaynaklar</text>
+  <text x="75" y="148" text-anchor="middle">Wikipedia TR/EN</text>
+  <text x="75" y="168" text-anchor="middle">Fine-News TR</text>
+  <text x="75" y="188" text-anchor="middle">OWT2 · Stack · Math</text>
+
+  <rect x="175" y="95" width="140" height="105" rx="10" fill="#eaf2ff" stroke="#335"/>
+  <text x="245" y="125" text-anchor="middle" font-weight="bold">Rust filter</text>
+  <text x="245" y="148" text-anchor="middle">kalite + dil tespiti</text>
+  <text x="245" y="168" text-anchor="middle">kopya eleme</text>
+  <text x="245" y="188" text-anchor="middle">kategori etiketleme</text>
+
+  <rect x="345" y="95" width="140" height="105" rx="10" fill="#eaf2ff" stroke="#335"/>
+  <text x="415" y="125" text-anchor="middle" font-weight="bold">Rust tokenizer</text>
+  <text x="415" y="148" text-anchor="middle">BPE 16.384 (v2)</text>
+  <text x="415" y="168" text-anchor="middle">doküman kodlama</text>
+  <text x="415" y="188" text-anchor="middle">BTID v2 shard</text>
+
+  <rect x="515" y="95" width="140" height="105" rx="10" fill="#f3f8e8" stroke="#353"/>
+  <text x="585" y="125" text-anchor="middle" font-weight="bold">Havuz</text>
+  <text x="585" y="148" text-anchor="middle">9,09B token</text>
+  <text x="585" y="168" text-anchor="middle">TR 2,55B</text>
+  <text x="585" y="188" text-anchor="middle">EN 6,54B</text>
+
+  <rect x="685" y="95" width="140" height="105" rx="10" fill="#eaf2ff" stroke="#335"/>
+  <text x="755" y="125" text-anchor="middle" font-weight="bold">Rust subset</text>
+  <text x="755" y="148" text-anchor="middle">iç içe hash seçimi</text>
+  <text x="755" y="168" text-anchor="middle">%5 holdout ayrılır</text>
+  <text x="755" y="188" text-anchor="middle">pack (zlib)</text>
+
+  <rect x="855" y="95" width="120" height="105" rx="10" fill="#ffeef2" stroke="#533"/>
+  <text x="915" y="125" text-anchor="middle" font-weight="bold">A100 eğitim</text>
+  <text x="915" y="148" text-anchor="middle">compile + Liger</text>
+  <text x="915" y="168" text-anchor="middle">Hybrid FP</text>
+  <text x="915" y="188" text-anchor="middle">NorMuon cubic</text>
+
+  <line x1="145" y1="148" x2="169" y2="148" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="315" y1="148" x2="339" y2="148" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="485" y1="148" x2="509" y2="148" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="655" y1="148" x2="679" y2="148" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="825" y1="148" x2="849" y2="148" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+
+  <rect x="300" y="235" width="380" height="46" rx="9" fill="#f6f6f6" stroke="#555"/>
+  <text x="490" y="263" text-anchor="middle">Değerlendirme: holdout kategori kaybı · TR gramer (107 çift) · bits/byte · üretim probları</text>
+  <text x="490" y="55" text-anchor="middle" fill="#444">Veri hattının kritik adımları Rust; eğitim PyTorch. Alt kümeler deterministik hash ile iç içedir (küçük ⊂ büyük).</text>
+</svg>
