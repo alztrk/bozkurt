@@ -1296,6 +1296,42 @@ fn clean_btok_files(dir: &Path) {
     }
 }
 
+/// Staging dizinini hedefle atomik degistirir (rename swap); hata halinde
+/// eski cikti geri yuklenir, basarida yedek silinir.
+fn swap_atomic_dir(staging: &Path, target: &Path, pid: u32) -> Result<(), String> {
+    if !staging.exists() {
+        fs::create_dir_all(staging).map_err(|e| e.to_string())?;
+    }
+    let parent = target.parent().unwrap_or(Path::new("."));
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "out".to_string());
+    let backup = parent.join(format!(".{name}.old-{pid}"));
+    if backup.exists() {
+        fs::remove_dir_all(&backup).map_err(|e| e.to_string())?;
+    }
+    let mut backed_up = false;
+    if target.exists() {
+        fs::rename(target, &backup).map_err(|e| e.to_string())?;
+        backed_up = true;
+    }
+    match fs::rename(staging, target) {
+        Ok(()) => {
+            if backed_up {
+                let _ = fs::remove_dir_all(&backup);
+            }
+            Ok(())
+        }
+        Err(e) => {
+            if backed_up {
+                let _ = fs::rename(&backup, target);
+            }
+            Err(e.to_string())
+        }
+    }
+}
+
 pub fn run_subset(
     master: &Path,
     output: &Path,
@@ -1452,21 +1488,27 @@ pub fn run_subset(
         .map(|(s, p)| (s.clone(), (targets[s] / (*p as f64).max(1.0)).min(1.0)))
         .collect();
 
-    // Bayat shard kalmasin: onceki kusaktaki .btok dosyalari temizlenir.
-    clean_btok_files(output);
-    clean_btok_files(
-        &output
-            .parent()
-            .map(|p| p.join("holdout"))
-            .unwrap_or_else(|| PathBuf::from("holdout")),
-    );
-
-    // Seri yazma asamas: shard sirasiyla, dokuman sinirli bolmeli.
-    fs::create_dir_all(output).map_err(|e| e.to_string())?;
-    let holdout_root = output
+    // Atomik yazim: once kardas staging dizinlerine yazilir; basarili olunca
+    // mevcut ciktilarla degistirilir (rename swap). Hata halinde staging
+    // temizlenir, mevcut saglam cikti/holdout oldugu gibi kalir.
+    let pid = std::process::id();
+    let out_name = output
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "subset".to_string());
+    let parent = output
         .parent()
-        .map(|p| p.join("holdout"))
-        .unwrap_or_else(|| PathBuf::from("holdout"));
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."));
+    let staging_output = parent.join(format!(".{out_name}.tmp-{pid}"));
+    let holdout_root = parent.join("holdout");
+    let staging_holdout = parent.join(format!(".holdout.tmp-{pid}"));
+    for stale in [&staging_output, &staging_holdout] {
+        if stale.exists() {
+            fs::remove_dir_all(stale).map_err(|e| e.to_string())?;
+        }
+    }
+    let phase = (|staging_output: &Path, staging_holdout: &Path| -> Result<(u64, u64, u64, u64), String> {
     let mut writers: HashMap<(String, String), BufferWriter> = HashMap::new();
     let mut holdout_writers: HashMap<(String, String), BufferWriter> = HashMap::new();
     let mut included_docs: BTreeMap<(String, String), u64> = BTreeMap::new();
@@ -1479,7 +1521,7 @@ pub fn run_subset(
         let spans = doc_spans(&tokens, &info.path)?;
         let sub = writers.entry(stratum.clone()).or_insert_with(|| {
             BufferWriter::new(
-                output.join(&stratum.0).join(&stratum.1),
+                staging_output.join(&stratum.0).join(&stratum.1),
                 vocab_size,
                 fingerprint,
                 shard_max_tokens,
@@ -1487,7 +1529,7 @@ pub fn run_subset(
         });
         let hold = holdout_writers.entry(stratum.clone()).or_insert_with(|| {
             BufferWriter::new(
-                holdout_root.join(&stratum.0).join(&stratum.1),
+                staging_holdout.join(&stratum.0).join(&stratum.1),
                 vocab_size,
                 fingerprint,
                 shard_max_tokens,
@@ -1540,14 +1582,26 @@ pub fn run_subset(
         "{{\n  \"size\": \"{size_name}\",\n  \"seed\": {seed},\n  \"unique_fraction_of_pool\": {fraction},\n  \"pool_tokens\": {pool_total},\n  \"unique_tokens\": {unique_total},\n  \"holdout_tokens\": {holdout_tokens},\n  \"recommended_epochs\": {epochs},\n  \"seen_tokens\": {seen_tokens},\n  \"tokens_per_parameter_seen\": {},\n  \"vocab_size\": {vocab_size},\n  \"vocab_fingerprint\": {fingerprint},\n  \"strata\": {{\n{strata_json}\n  }}\n}}\n",
         seen_tokens as f64 / nominal as f64
     );
-    let manifest_path = output.join("manifest.json");
-    fs::write(&manifest_path, manifest).map_err(|e| e.to_string())?;
+    let staging_manifest = staging_output.join("manifest.json");
+    fs::write(&staging_manifest, manifest).map_err(|e| e.to_string())?;
+    Ok((unique_total, pool_total, holdout_tokens, epochs))
+    })(&staging_output, &staging_holdout);
+    let (unique_total, pool_total, holdout_tokens, epochs) = match phase {
+        Ok(values) => values,
+        Err(e) => {
+            let _ = fs::remove_dir_all(&staging_output);
+            let _ = fs::remove_dir_all(&staging_holdout);
+            return Err(e);
+        }
+    };
+    swap_atomic_dir(&staging_output, output, pid)?;
+    swap_atomic_dir(&staging_holdout, &holdout_root, pid)?;
     Ok(SubsetReport {
         unique_tokens: unique_total,
         pool_tokens: pool_total,
         holdout_tokens,
         epochs,
-        manifest_path,
+        manifest_path: output.join("manifest.json"),
     })
 }
 
@@ -1985,12 +2039,16 @@ fn word_hash(word: &str, buf: &mut Vec<u8>) -> u64 {
 /// MinHash (bottom-k) ile yakin-kopya aday ciftleri sayisi (LSH banding).
 /// Shingle = 5 kelime; sketch = en kucuk 32 shingle hash'i; bant = 4'luk
 /// dilimler (8 bant). Ileirde tam near-dedup icin aday uretici olarak kullanilir.
-pub fn near_dup_candidates(dir: &Path, limit_records: usize) -> Result<(usize, usize), String> {
+pub fn near_dup_candidates(
+    dir: &Path,
+    limit_records: usize,
+) -> Result<(usize, usize, usize), String> {
     let files = collect_txt_files(dir)?;
-    let mut seen_bands: HashMap<u64, u32> = HashMap::new();
     let mut buf: Vec<u8> = Vec::new();
     let mut scanned = 0usize;
-    let mut candidates = 0usize;
+    let mut sketches: Vec<Vec<u64>> = Vec::new();
+    let mut band_index: HashMap<u64, Vec<u32>> = HashMap::new();
+    let mut pairs: HashSet<(u32, u32)> = HashSet::new();
     'outer: for path in &files {
         let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
         for record in split_records(&text) {
@@ -2025,18 +2083,32 @@ pub fn near_dup_candidates(dir: &Path, limit_records: usize) -> Result<(usize, u
             if sketch.len() < 32 {
                 continue;
             }
+            let rec_id = sketches.len() as u32;
             for band in 0..8 {
                 let mut key: u64 = 0x9E3779B97F4A7C15 ^ (band as u64).wrapping_mul(0xBF58476D1CE4E5B9);
                 for &v in &sketch[band * 4..band * 4 + 4] {
                     key ^= v.wrapping_add(0x9E3779B97F4A7C15 + (key << 6) + (key >> 2));
                 }
-                if seen_bands.insert(key, scanned as u32).is_none() {
-                    candidates += 1;
+                let bucket = band_index.entry(key).or_default();
+                for &other in bucket.iter() {
+                    pairs.insert((other.min(rec_id), other.max(rec_id)));
                 }
+                bucket.push(rec_id);
             }
+            sketches.push(sketch);
         }
     }
-    Ok((scanned, candidates))
+    // Dogrulama: aday ciftlerin bottom-k Jaccard tahmini >= 0.8 ise yakin-kopya sayilir.
+    let mut confirmed = 0usize;
+    for (a, b) in &pairs {
+        let (sa, sb) = (&sketches[*a as usize], &sketches[*b as usize]);
+        let inter = sa.iter().filter(|v| sb.binary_search(v).is_ok()).count();
+        let union = sa.len() + sb.len() - inter;
+        if union > 0 && inter as f64 / union as f64 >= 0.8 {
+            confirmed += 1;
+        }
+    }
+    Ok((scanned, pairs.len(), confirmed))
 }
 
 /// Filtreli havuzu (kaynak manifesti opsiyonel) dil kategorilerine ekler;

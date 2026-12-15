@@ -616,6 +616,22 @@ pretraining ölçeğinden gelir; SFT bunu aşamaz.
 | Matematik | sonucu yerine örüntüyü sürdürme (`5+3 => 6+3…`) | aritmetik bu ölçekte güvenilir değil |
 | Dil-içi savrulma | sampling'de varlık salatası | düşük sıcaklıkta daha az, T=0,8'de belirgin |
 
+#### v5 ara checkpoint insan değerlendirmesi
+
+Ara checkpoint (adım 26.000, 1,704B token, 142,2M parametre) CPU'da
+15 kategori × 10 soru (kolay/orta/zor karışık) ile değerlendirildi;
+ham çıktılar `docs/v5-eval-raw.md` dosyasındadır. Katı puanlamayla
+(doğru ve tutarlı cevap = 1) greedy başarı tüm kategorilerde
+0/10'dur: model soruları çoğunlukla tekrarlıyor, EOS ile boş
+dönüyor veya konu dışı haber üslubuyla devam ediyor. Kısmi
+notlar: EN dil bilgisinde "quick" cevabı ima ediliyor, bağlam
+hatırlamada ad/yaş kısmen tekrarlanıyor. Sampling de olgusal
+doğruluk üretmiyor. Bu, base model beklentisiyle tutarlıdır:
+doğrudan soru biçimi, pretraining dağılımında seyrektir ve
+ara checkpoint'in LR'ı hâlâ yüksektir. Nihai hüküm tam
+koşu (35.000 adım) + SFT sonrasına bırakılmıştır. CPU çıkarım
+hızı ~35 tok/sn ölçülmüştür (eğitimle eşzamanlı, 4 thread).
+
 ### 5.7 Yorum
 
 Üç desen öne çıkıyor. Birincisi, optimizasyon kazancı mimari
