@@ -86,6 +86,47 @@ her 3. katman tam MHA'lı küresel katmandır.
 
 ![Mimari şema](figs/architecture.svg)
 
+#### Mimari döküm
+
+Her blok ön-normludur (sandwich norm kapalı):
+
+```
+x = x + Attn(RMSNorm(x))
+x = x + SwiGLU(RMSNorm(x))
+```
+
+- **Norm:** RMSNorm, ε=1e-5, yalnızca ölçek ağırlığı; katman başına 2,
+  sonda 1 adet.
+- **Dikkat:** Q projeksiyonu d → n_heads·64; K/V projeksiyonları katman
+  türüne göre değişir: yerel katmanlarda n_kv = n_heads/2 (grup=2'li GQA),
+  küresel katmanlarda n_kv = n_heads (tam MHA). Yerel katmanlar geriye
+  dönük **512 token** pencereyle sınırlıdır; `(katman+1) % 3 == 0`
+  olan katmanlar küresel (sınırsız) dikkat uygular. Eğitimde pencere
+  FlexAttention ile, çıkarımda dinamik/statik KV cache ile işlenir.
+- **Konum:** RoPE, taban 10.000, head_dim'in tamamına uygulanır
+  (rope_fraction=1,0); öğrenilmiş konum gömmesi yoktur. QK-norm,
+  gated attention ve logit softcap ana tarifte kapalıdır.
+- **FFN:** SwiGLU — birleşik gate/up projeksiyonu (d → 2·ffn),
+  `SiLU(gate) ⊙ up`, çıkış projeksiyonu (ffn → d);
+  ffn = 11d/4 (ör. d=512 → 1408).
+- **Çıkış:** son RMSNorm sonrası bağlı (tied) gömme matrisiyle LM head.
+- **Dropout yok:** düzenlileştirme yalnızca weight decay ve veri
+  çeşitliliğinden gelir.
+
+Parametre hesabı (katman başına, n_kv katman türüne göre):
+`dikkat = (n_heads + 2·n_kv)·64·d + d²`, `FFN = 3·d·ffn`, `norm = 2d`;
+toplam gömme (vocab·d) ve son norm (d) eklenir. Hybrid FP 50M'de
+47.789.568 parametredir (base 50.148.864).
+
+KV önbellek: yerel katmanlarda saklanan anahtar/değer yalnızca pencere
+(512 token) ile sınırlı olduğundan 128K bağlamda önbellek neredeyse
+tamamen küresel katmanlardan oluşur: 50M'de ~1,08 GB (base MHA'ya göre
+~%69 azalma; karşılığı base 3,49 GB).
+
+Ana tarifte **kapalı** deneysel kollar: latent KV (HLT preseti),
+ternary ağırlıklar, MTP başlıkları, loop_count>1 ve YaRN ölçekleme.
+Bunlar §5'teki pilotlarla ayrı ayrı ölçülmüştür.
+
 ### 3.2 Veri
 
 Derlem: 9,09B token (TR 2,545B / EN 6,541B). Kategoriler: genel %40,
