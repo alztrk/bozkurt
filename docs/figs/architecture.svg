@@ -1,36 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 340" font-family="sans-serif" font-size="15">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 410" font-family="sans-serif">
   <defs>
-    <marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
-      <path d="M0,0 L8,3 L0,6 Z" fill="#333"/>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#334155"/>
     </marker>
   </defs>
-  <rect x="10" y="120" width="170" height="92" rx="10" fill="#eaf2ff" stroke="#335"/>
-  <text x="95" y="155" text-anchor="middle" font-weight="bold">Token gömme</text>
-  <text x="95" y="178" text-anchor="middle">sözlük 16.384</text>
-  <text x="95" y="198" text-anchor="middle">bağlı (tied)</text>
+  <text x="520" y="34" text-anchor="middle" font-size="21" font-weight="bold" fill="#0f172a">Bozkurt — Hybrid FP Mimarisi</text>
+  <text x="520" y="58" text-anchor="middle" font-size="13" fill="#475569">50M örneği (d=512) · ölçek tablosu makalede · sözlük 16.384 · başlık boyutu 64</text>
 
-  <rect x="230" y="70" width="330" height="192" rx="12" fill="#f3f8e8" stroke="#353"/>
-  <text x="395" y="98" text-anchor="middle" font-weight="bold">Transformer bloğu × L (13 / 19 / …)</text>
-  <rect x="252" y="118" width="286" height="58" rx="8" fill="#ffffff" stroke="#666"/>
-  <text x="395" y="142" text-anchor="middle">Yerel: GQA-4 + pencere 512</text>
-  <text x="395" y="163" text-anchor="middle" fill="#555">RMSNorm · RoPE · SwiGLU</text>
-  <rect x="252" y="190" width="286" height="52" rx="8" fill="#ffffff" stroke="#666"/>
-  <text x="395" y="213" text-anchor="middle">Küresel (her 3'te 1): tam MHA-8</text>
-  <text x="395" y="233" text-anchor="middle" fill="#555">latent yok · tam dikkat</text>
+  <rect x="20" y="150" width="170" height="96" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+  <text x="105" y="188" text-anchor="middle" font-size="16" font-weight="bold" fill="#0f172a">Token Gömme</text>
+  <text x="105" y="212" text-anchor="middle" font-size="13" fill="#334155">bağlı (tied)</text>
+  <text x="105" y="232" text-anchor="middle" font-size="12" fill="#64748b">16384 × 512</text>
 
-  <rect x="610" y="120" width="150" height="92" rx="10" fill="#eaf2ff" stroke="#335"/>
-  <text x="685" y="155" text-anchor="middle" font-weight="bold">Son RMSNorm</text>
-  <text x="685" y="178" text-anchor="middle">d_model</text>
-  <text x="685" y="198" text-anchor="middle">(50M: 512)</text>
+  <rect x="250" y="110" width="370" height="176" rx="14" fill="#dcfce7" stroke="#059669" stroke-width="2"/>
+  <text x="435" y="138" text-anchor="middle" font-size="15" font-weight="bold" fill="#0f172a">Transformer Bloğu ×13</text>
+  <rect x="272" y="152" width="326" height="56" rx="9" fill="#ffffff" stroke="#94a3b8"/>
+  <text x="435" y="176" text-anchor="middle" font-size="14" fill="#0f172a">Yerel: GQA-4 + pencere 512</text>
+  <text x="435" y="196" text-anchor="middle" font-size="12" fill="#64748b">RMSNorm · RoPE · SwiGLU</text>
+  <rect x="272" y="218" width="326" height="52" rx="9" fill="#ffffff" stroke="#94a3b8"/>
+  <text x="435" y="241" text-anchor="middle" font-size="14" fill="#0f172a">Küresel (her 3'te 1): tam MHA-8</text>
+  <text x="435" y="260" text-anchor="middle" font-size="12" fill="#64748b">latent yok · tam dikkat</text>
 
-  <rect x="790" y="120" width="160" height="92" rx="10" fill="#eaf2ff" stroke="#335"/>
-  <text x="870" y="155" text-anchor="middle" font-weight="bold">LM head</text>
-  <text x="870" y="178" text-anchor="middle">gömme ile paylaşılır</text>
-  <text x="870" y="198" text-anchor="middle">sözlük 16.384</text>
+  <rect x="680" y="150" width="150" height="96" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+  <text x="755" y="188" text-anchor="middle" font-size="16" font-weight="bold" fill="#0f172a">Son Norm</text>
+  <text x="755" y="212" text-anchor="middle" font-size="13" fill="#334155">RMSNorm</text>
+  <text x="755" y="232" text-anchor="middle" font-size="12" fill="#64748b">d_model</text>
 
-  <line x1="180" y1="166" x2="224" y2="166" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
-  <line x1="560" y1="166" x2="604" y2="166" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
-  <line x1="760" y1="166" x2="784" y2="166" stroke="#333" stroke-width="2" marker-end="url(#arr)"/>
+  <rect x="870" y="150" width="150" height="96" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+  <text x="945" y="188" text-anchor="middle" font-size="16" font-weight="bold" fill="#0f172a">LM Head</text>
+  <text x="945" y="212" text-anchor="middle" font-size="13" fill="#334155">gömme paylaşılır</text>
+  <text x="945" y="232" text-anchor="middle" font-size="12" fill="#64748b">tied</text>
 
-  <text x="480" y="305" text-anchor="middle" fill="#444">Hybrid FP: yerel GQA+pencere / küresel tam dikkat · başlık boyutu 64 · FFN 2,75×d · bağlam bölüm tablosundaki gibi ölçeklenir</text>
+  <line x1="190" y1="198" x2="244" y2="198" stroke="#334155" stroke-width="2.5" marker-end="url(#arr)"/>
+  <line x1="620" y1="198" x2="674" y2="198" stroke="#334155" stroke-width="2.5" marker-end="url(#arr)"/>
+  <line x1="830" y1="198" x2="864" y2="198" stroke="#334155" stroke-width="2.5" marker-end="url(#arr)"/>
+
+  <path d="M 250 300 C 350 340, 520 340, 620 300" fill="none" stroke="#059669" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arr)"/>
+  <text x="435" y="345" text-anchor="middle" font-size="13" fill="#047857">×19 (150M) · ×22 (300M) · ×24 (500M) · ×25 (750M) · ×19 (1B)</text>
+  <text x="520" y="385" text-anchor="middle" font-size="13" fill="#475569">FFN boyutu 2,75 × d · bağlam boyuta göre 2048–8192 · KV önbellek: yerel katmanlarda pencere ile sınırlı</text>
 </svg>
