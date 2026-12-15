@@ -400,6 +400,28 @@ hedef-dedup'lu kategori ekleme ve tokenizasyonun ardından TR havuzu
 2,55B → **7,03B token** oldu (pilot +1,09B, kalan dilim +3,40B).
 HPLT 3.0 üst kalite dilimleri sonraki aşama (~2,97B açık).
 
+**v5 final sonuçları (2026-12-15):** 35.000 adım, 2,294B token,
+final validation 2,2966 (ppl 9,94). Holdout kategori ortalaması
+2,143 (v4'ün gerisinde: bütçe 5,0B yerine 2,29B). Gramer 99/107
+(%92,5; hataların 6'sı 2. şahıs). İnsan değerlendirmesi finalde
+de katı 0/150 (ara checkpoint ile aynı; boş 15/150). MC final
+17/60 (ara 13/60); joint puanlama varyantı 15/60 ve 14/60 —
+token-sınırı hipotezi reddedildi, skorlar şans gürültü bandında;
+matematikte 0/10 ve doğru-indeksi yanlılığı (34/60) tasarım
+kusuru olarak kayıtlı. v5 SFT (1x/2x, completion-only): eğitim
+kaybı düştü ama held-out SFT validation ~3,15'te düz, problar
+0/10 — format genelleştirilemedi. Ternary zinciri (asym2+anneal)
+VM'de sürüyor; oturum açık bırakıldı. Ham çıktılar:
+`docs/v5-final-eval-raw.md`, metrikler `data/notes/v5_eval.json`,
+`v5_mc_eval_final.json`, `v5_mc_eval_v2.json`, `sft5_eval.json`.
+
+**HPLT 3.0 TR genişletmesi:** CC0, kalite-sıralı (WDS) shard'lar;
+bin-10 1,63 GB, bin-9 51,3 GB (toplam TR 228,9 GB). Akışlı ingest
+betiği `scripts/ingest_hplt_tr.py`. Pilot (bin-10 ilk 20K
+doküman): filtre 20.000/20.000 kabul, +174,5M token,
+TR havuzu 7,03B → 7,21B. Kalan bin-10 dilimi indiriliyor;
+10B TR hedefi için ~2,8B token açığı bin-9 dilimleriyle kapanacak.
+
 ## Yolculuk günlüğü: nelerle karşılaştık?
 
 Bu bölüm "ne yaptık"tan çok "ne yaşadık"ı kayda geçirmek için var;
