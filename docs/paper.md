@@ -14,7 +14,7 @@ veri hattının kritik araçları Rust ile geliştirilmiştir. Mimari olarak
 yerel katmanlarda GQA + kayan pencere, küresel katmanlarda tam dikkat
 kullanan hibrit bir tasarım (Hybrid FP) ve satır-bazlı ikinci moment
 normalizasyonlu Muon varyantı (NorMuon) eşit-token pilotlarıyla
-doğrulanmıştır. 11,05 milyar tokenlık iki dilli bir derlem (Türkçe 2,55B)
+doğrulanmıştır. 12,14 milyar tokenlık iki dilli bir derlem (Türkçe 2,55B'den 3,64B'ye genişletildi)
 üzerinde 50M model, ~100 token/parametre aşırı eğitimiyle (overtraining)
 holdout kaybını ve Türkçe gramer yeterliliğini belirgin biçimde
 iyileştirmiştir. Türkçe gramerde sistematik minimal-çift testleriyle
@@ -273,7 +273,7 @@ eğitim hızı, büyük modellerde ise ekstrapolasyon olgunluğu
 
 ### 3.2 Veri
 
-Derlem: 11,05B token (TR 2,547B / EN 8,506B). Kategoriler: genel %40,
+Derlem: 12,14B token (TR 3,638B / EN 8,506B). Kategoriler: genel %40,
 kültür %20, tarih %15, kod %15, matematik %10 hedef paylarıyla.
 Kaynaklar ve lisanslar: Wikipedia TR/EN (CC BY-SA), Fine-News TR,
 OpenWebText2, The Stack (izin-veren içerik), GSM8K/MATH ve
@@ -297,7 +297,7 @@ Kategori bazında token sayıları (tokenize havuz):
 
 | Dil | Genel | Kültür | Tarih | Kod | Matematik | Toplam |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| TR | 1.075,7M | 303,3M | 1.164,6M | — | 2,9M | **2.546,5M** |
+| TR | 1.527,7M | 445,6M | 1.661,6M | — | 2,9M | **3.637,8M** |
 | EN | 3.597,1M | 1.941,1M | 1.661,9M | 614,6M | 691,6M | **8.506,3M** |
 
 Tokenizer: 16.384 BPE (v2, proje boyunca donduruldu). Fertility:
@@ -830,7 +830,9 @@ ele alma koşulları:
   olursa (300M+) gündeme gelir.
 
 Veri genişletme planı (onay bekliyor): Hedef, EN'i azaltmadan
-TR'yi ~10B tokene çıkarmaktır (mevcut açık ~7,45B). Aday kaynaklar:
+TR'yi ~10B tokene çıkarmaktır (mevcut açık ~7,45B). İlk pilot
+uygulandı: Temiz OSCAR 2301'in ilk 1,5M kaydı akışla indirilip
+filtrelendi ve hedef-havuz dedup'ıyla eklendi (**+1,09B TR token**); kalan ~4,9M kayıt arka planda indiriliyor. Aday kaynaklar:
 HPLT 3.0 Türkçe (CC0, kalite-sıralı 228GB; üst kalite dilimleri
 alınacak), Temiz OSCAR 2301 (2,19B kelime, temizlenmiş), CulturaX
 / Temiz mC4 TR (21B kelime, 168GB; lisans zinciri mC4/OSCAR/CC0),
