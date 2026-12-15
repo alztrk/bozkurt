@@ -14,7 +14,7 @@ veri hattının kritik araçları Rust ile geliştirilmiştir. Mimari olarak
 yerel katmanlarda GQA + kayan pencere, küresel katmanlarda tam dikkat
 kullanan hibrit bir tasarım (Hybrid FP) ve satır-bazlı ikinci moment
 normalizasyonlu Muon varyantı (NorMuon) eşit-token pilotlarıyla
-doğrulanmıştır. 19,07 milyar tokenlık iki dilli bir derlem (Türkçe 2,55B'den 10,15B'ye genişletildi; 10B Türkçe hedefi aşıldı)
+doğrulanmıştır. 20,25 milyar tokenlık iki dilli bir derlem (Türkçe 2,55B'den 10,15B'ye, İngilizce 8,51B'den 10,10B'ye genişletildi; 10B+10B hedefi aşıldı)
 üzerinde 50M model, ~100 token/parametre aşırı eğitimiyle (overtraining)
 holdout kaybını ve Türkçe gramer yeterliliğini belirgin biçimde
 iyileştirmiştir. Türkçe gramerde sistematik minimal-çift testleriyle
@@ -273,7 +273,7 @@ eğitim hızı, büyük modellerde ise ekstrapolasyon olgunluğu
 
 ### 3.2 Veri
 
-Derlem: 19,07B token (TR 10,146B / EN 8,921B). Kategoriler: genel %40,
+Derlem: 20,25B token (TR 10,146B / EN 10,101B). Kategoriler: genel %40,
 kültür %20, tarih %15, kod %15, matematik %10 hedef paylarıyla.
 Kaynaklar ve lisanslar: Wikipedia TR/EN (CC BY-SA), Fine-News TR,
 OpenWebText2, The Stack (izin-veren içerik), GSM8K/MATH ve
@@ -298,7 +298,7 @@ Kategori bazında token sayıları (tokenize havuz):
 | Dil | Genel | Kültür | Tarih | Kod | Matematik | Toplam |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | TR | 4.175,2M | 1.352,2M | 4.615,3M | — | 2,9M | **10.145,6M** |
-| EN | 3.608,1M | 2.065,1M | 1.941,6M | 614,6M | 691,6M | **8.921,0M** |
+| EN | 3.638,7M | 2.415,0M | 2.741,2M | 614,6M | 691,6M | **10.101,1M** |
 
 Tokenizer: 16.384 BPE (v2, proje boyunca donduruldu). Fertility:
 TR 2,563 token/kelime, EN 2,153.
@@ -875,7 +875,7 @@ ele alma koşulları:
 Veri genişletme planı (onay bekliyor): Hedef, EN'i azaltmadan
 TR'yi ~10B tokene çıkarmaktır (mevcut açık ~7,45B). İlk pilot
 uygulandı: Temiz OSCAR 2301'in ilk 1,5M kaydı akışla indirilip
-filtrelendi ve hedef-havuz dedup'ıyla eklendi (pilot **+1,09B**, kalan 4,9M kayıtla birlikte toplam **+4,49B TR token**; TR toplamı 7,03B). HPLT 3.0 (CC0, WDS sıralı) bin-10 diliminin tamamı (170,6K doküman) **+1,81B token** daha ekledi (filtre kabulü ~%99,9; hedef-havuz exact çakışması 0); bin-9 dilimleri (285K doküman) **+1,30B** ile **10B TR hedefini aştı (10,15B)**. İngilizce tarafında HPLT EN bin-10 ilk dilimi (83,5K kabul) **+415M token** ekledi (EN 8,92B); kalan ~1,08B için akış sürüyor. Aday kaynaklar:
+filtrelendi ve hedef-havuz dedup'ıyla eklendi (pilot **+1,09B**, kalan 4,9M kayıtla birlikte toplam **+4,49B TR token**; TR toplamı 7,03B). HPLT 3.0 (CC0, WDS sıralı) bin-10 diliminin tamamı (170,6K doküman) **+1,81B token** daha ekledi (filtre kabulü ~%99,9; hedef-havuz exact çakışması 0); bin-9 dilimleri (285K doküman) **+1,30B** ile **10B TR hedefini aştı (10,15B)**. İngilizce tarafında HPLT EN bin-10 iki dilimi (314K kabul) **+1,60B token** ekledi; **EN 10,10B ile 10B hedefini de aştı** (toplam 20,25B). Aday kaynaklar:
 HPLT 3.0 Türkçe (CC0, kalite-sıralı 228GB; üst kalite dilimleri
 alınacak), Temiz OSCAR 2301 (2,19B kelime, temizlenmiş), CulturaX
 / Temiz mC4 TR (21B kelime, 168GB; lisans zinciri mC4/OSCAR/CC0),
