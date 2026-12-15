@@ -468,6 +468,19 @@ indirildi (bağlantı erken koptu), 83.479 kabul → **+415M token;
 EN 8,92B** (~4.970 tok/doküman). Kalan ~1,08B için ikinci dilim
 (240K hedef) indiriliyor.
 
+**10B+10B hedefi tamamlandı; ternary oturumu sona erdi
+(2026-12-15):** EN bin-10 ikinci dilimi (240K doküman, 230.507
+kabul) **+1,18B token** ekledi → EN **10,101B**, toplam corpus
+**20,25B** (TR 10,146B / EN 10,101B). Ternary tarafında bakiye
+0'a ulaştıktan sonra bile eğitim bir süre sürdü; süreç adım
+~11.850 civarında sona erdi ve oturum sonlandı — VM'deki son
+checkpoint (adım 10.000) oturumla birlikte kayboldu, koşu
+tamamlanamadı. Kayıtlı ara değerler: validation adım 10.000'de
+2,7558, 11.000'de 2,7419 (FP v5 ile aynı adımda ~0,17-0,19 nat
+geride; anneal adım 8.750'de bitti). Yeni GPU bütçesi sağlanırsa
+ternary baştan veya Faz 0 ile devam edilebilir; Faz 0 şartı
+(oturum sonu ✓ / bütçe ✗) bütçe bekliyor.
+
 ## Yolculuk günlüğü: nelerle karşılaştık?
 
 Bu bölüm "ne yaptık"tan çok "ne yaşadık"ı kayda geçirmek için var;
