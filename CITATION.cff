@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "Bozkurt'u kullanmak için lütfen bu dosyadaki bilgileri alıntılayın."
+title: "Bozkurt: Tek GPU ile Sıfırdan İki Dilli Küçük Dil Modelleri"
+abstract: >-
+  Dense decoder-only dil modeli ailesi (50M–1B) ve Rust veri hattı:
+  Türkçe–İngilizce 9,09B tokenlık derlem, hibrit FP mimarisi,
+  NorMuon (cubic Newton–Schulz) ve Türkçe gramer minimal-çift
+  benchmark'ı.
+authors:
+  - family-names: Öztürk
+    given-names: Alican
+  - family-names: Süzer
+    given-names: Mehmet Arda
+year: 2026
+type: software
+license: MIT
