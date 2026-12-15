@@ -7,6 +7,54 @@ from bozkurt.dataset.btid import TokenShard
 from bozkurt.dataset.vocab import BOS_ID
 
 
+def build_separator_sets(token_bytes: list[bytes]):
+    """Ayrac token kimlik kumelerini kurar (marker sinir cozumu).
+
+    newline_ids: baytlari yalnizca ':'/bosluk iceren ve en az bir '\\n' tasiyan
+    tokenlar (orn. ':\\n', ':\\n ', '\\n '). colon_ids: ':' ve bosluk tokenlari.
+    """
+    import re
+
+    newline_ids, colon_ids = set(), {32}
+    for tid, raw in enumerate(token_bytes):
+        if re.fullmatch(rb"[: ]*\n[: ]*", raw):
+            newline_ids.add(tid)
+        elif raw == b":":
+            colon_ids.add(tid)
+    return newline_ids, colon_ids
+
+
+def completion_starts(tokens, core, newline_ids, colon_ids):
+    """Cekirdek marker sonrasinda icerigin basladigi konumlari doner.
+
+    Cekirdek (orn. '\\n\\n### Response' tokenlari) bulunur; ardindan ayrac
+    tokenlari (':'/bosluk, ardindan tek bir '\\n' tasiyan token) atlanir.
+    Boylece ':\\n', ':\\n ' gibi birlesmis tokenlara da dayaniklidir.
+    """
+    arr = np.asarray(tokens)
+    core_arr = np.asarray(core, dtype=arr.dtype)
+    starts = []
+    n, m = arr.shape[0], core_arr.shape[0]
+    if m == 0 or n < m:
+        return starts
+    heads = np.flatnonzero(arr[: n - m + 1] == core_arr[0])
+    for pos in heads:
+        if not np.array_equal(arr[pos:pos + m], core_arr):
+            continue
+        j = pos + m
+        while j < n:
+            tok = int(arr[j])
+            if tok in newline_ids:
+                j += 1
+                break
+            if tok in colon_ids:
+                j += 1
+                continue
+            break
+        starts.append(j)
+    return starts
+
+
 class TokenBatcher:
     def __init__(
         self,
@@ -16,6 +64,8 @@ class TokenBatcher:
         mode: str = "stream",
         seed: int = 0,
         response_marker: list[int] | None = None,
+        separator_newline_ids: set[int] | None = None,
+        separator_colon_ids: set[int] | None = None,
     ) -> None:
         if not shards:
             raise ValueError("shard listesi bos olamaz")
@@ -40,6 +90,8 @@ class TokenBatcher:
         if response_marker is not None and mode != "stream":
             raise ValueError("response_marker yalniz stream modunda desteklenir")
         self._response_marker = list(response_marker) if response_marker else None
+        self._separator_newline_ids = separator_newline_ids
+        self._separator_colon_ids = separator_colon_ids
         self._completion_cache: dict[int, np.ndarray] = {}
         if mode == "document":
             self._build_document_pool()
@@ -75,10 +127,19 @@ class TokenBatcher:
         if cached is not None:
             return cached
         shard = self.shards[shard_index]
-        marker = np.asarray(self._response_marker, dtype=np.int64)
         completion = np.zeros(len(shard), dtype=bool)
+        robust = (self._separator_newline_ids is not None
+                  and self._separator_colon_ids is not None)
         for start, end in shard.document_spans():
             segment = np.asarray(shard.tokens[start:end])
+            if robust:
+                starts = completion_starts(
+                    segment, self._response_marker,
+                    self._separator_newline_ids, self._separator_colon_ids)
+                if starts:
+                    completion[start + starts[0]:end] = True
+                continue
+            marker = np.asarray(self._response_marker, dtype=np.int64)
             if segment.shape[0] < marker.shape[0]:
                 continue
             heads = np.flatnonzero(segment == marker[0])

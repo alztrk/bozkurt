@@ -495,6 +495,19 @@ wide-shallow (d1280 L6, 134,9M), MTP2 (143,4M). Kalıcı checkpoint
 altyapısı kodlandı+testlendi (mirror+sha256+retention+auto-resume,
 varsayılan kapalı). Faz 0 GPU bütçesi bekliyor.
 
+**V6 hazırlık aşaması (2026-12-15):** SFT validation masking
+düzeltildi (validation artık completion maskesiyle — tiny entegrasyon
+testinde maskeli validation kaybı düştü); checkpoint seçim metriği
+maskeli loss oldu. Marker sınırı: çekirdek arama + ayraç token
+kümeleriyle sağlamlaştırıldı (birleşik token durumları testli).
+Öğretmensiz programatik veri üretimi (`scripts/gen_synthetic_math.py`):
+doğrulanabilir aritmetik/word/sequence/logic/algoritma şablonları,
+exact dedup (üretim içi + havuz math), eval deseni koruması;
+TR matematik 2,9M → **26,7M**, EN matematik +6,7M token. Deney
+protokolü `docs/v6-experiment-protocol.md`'ye yazıldı (P0/P1 aşamalı
+eleme, 4 eşitlik ekseni, MTP faktöriyeli). Mirror geçici-dizin
+uyarısı eklendi. Mimari implementasyonu yok, GPU harcanmadı.
+
 ## Yolculuk günlüğü: nelerle karşılaştık?
 
 Bu bölüm "ne yaptık"tan çok "ne yaşadık"ı kayda geçirmek için var;
