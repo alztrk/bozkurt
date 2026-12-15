@@ -1,0 +1,223 @@
+# Bozkurt: Tek GPU ile Sıfırdan İki Dilli (Türkçe–İngilizce) Küçük Dil Modelleri
+
+**Alican Öztürk**
+[TODO: kurum / iletişim]
+
+## Özet
+
+Bu çalışmada, Türkçe ve İngilizce için sıfırdan eğitilen yoğun (dense),
+yalnızca nedensel (decoder-only) bir dil modeli ailesi (50M–1B parametre)
+sunuyoruz. Model, tokenizer, veri filtresi, alt küme seçimi ve paketleme
+adımlarının tamamı dahil olmak üzere her bileşeniyle baştan yazılmıştır;
+veri hattının kritik araçları Rust ile geliştirilmiştir. Mimari olarak
+yerel katmanlarda GQA + kayan pencere, küresel katmanlarda tam dikkat
+kullanan hibrit bir tasarım (Hybrid FP) ve satır-bazlı ikinci moment
+normalizasyonlu Muon varyantı (NorMuon) eşit-token pilotlarıyla
+doğrulanmıştır. 9,09 milyar tokenlık iki dilli bir derlem (Türkçe 2,55B)
+üzerinde 50M model, ~100 token/parametre aşırı eğitimiyle (overtraining)
+holdout kaybını ve Türkçe gramer yeterliliğini belirgin biçimde
+iyileştirmiştir. Türkçe gramerde sistematik minimal-çift testleriyle
+ölçüm, kaynak dengesizliği (haber verisinin 3. şahıs ağırlığı) kaynaklı
+2. şahıs uyumu zayıflığını ortaya çıkarmıştır.
+
+**Anahtar kelimeler:** dil modeli; Türkçe doğal dil işleme; Muon;
+hibrit dikkat; veri hattı; Rust
+
+## 1. Giriş
+
+Küçük dil modelleri, tek GPU ile eğitilebilir olmaları ve çıkarım
+maliyetlerinin düşüklüğü nedeniyle araştırmada özel bir yere sahiptir.
+Bununla birlikte Türkçe, büyük modellerin eğitim derlemlerinde görece
+az temsil edilir; mevcut iki dilli modellerin çoğu İngilizce-ağırlıklı
+ön-eğitim üzerine ince ayarlanır. Bozkurt projesi bu boşluğa, modeli ve
+veri hattını sıfırdan yazarak ve her tasarım kararını eşit bütçeli
+pilotlarla ölçerek yaklaşır.
+
+Katkılarımız:
+1. Sıfırdan, tamamen yeniden üretilebilir bir eğitim/veri hattı
+   (Rust tokenizer+filtre+alt küme+paketleme araçlarıyla).
+2. Hibrit FP mimarisi ve cubic Newton–Schulz'lu NorMuon'un eşit-token
+   pilotlarıyla doğrulanması.
+3. Türkçe'ye özgü gramer minimal-çift benchmark'ı (107 çift) ve
+   tokenizer-bağımsız bits/byte karşılaştırmasıyla referans modeller
+   (SmolLM2, Pythia, GPT-2) karşısında konumlandırma.
+4. Küçük modelde "kayıp düşüyor ama konuşma öğrenilmiyor" bulgusunun
+   kök neden analizi (veri kalitesi/tür dağılımı) ve aşırı eğitimle
+   kısmi düzeltme.
+
+## 2. İlgili çalışmalar
+
+- **Ölçek yasaları:** Chinchilla'nın compute-optimal token bütçesi
+  (~20 token/parametre); veri-kısıtlı rejimde tekrar cezası ve 4
+  epoch'a kadarki tekrarın taze veriyle neredeyse eşdeğer oluşu
+  (arXiv:2605.01640) tasarım kararlarımızı yönlendirdi.
+- **Muon ailesi:** NorMuon (arXiv:2510.05491) ve ucuz ortogonalleştirme
+  için relaxed cubic Newton–Schulz (arXiv:2606.00371).
+- **Hibrit dikkat:** kayan pencere + küresel katman kombinasyonları,
+  GQA ile KV önbellek azaltma.
+- **Nicemleme:** BitNet b1.58 ve asimetrik ternary şemalar; deadzone
+  takılma sorunu (Tequila, arXiv:2509.23809).
+- **Bounded KV cache:** IndexMem (arXiv:2605.25475), TRIM-KV
+  (arXiv:2512.03324), KVSlimmer (arXiv:2603.00907), KeepKV
+  (arXiv:2504.09936), CCA (arXiv:2510.04476), PickPack
+  (arXiv:2612.01902), SkyLadder (arXiv:2503.15450) — uzun bağlam
+  hattımız için tarandı; bu çalışmanın kapsamı dışındadır.
+
+## 3. Yöntem
+
+### 3.1 Mimari
+
+Decoder-only transformer: RMSNorm, RoPE (katman-bazlı taban), SwiGLU
+(fused gate/up), bağlı gömme (tied embeddings), sözlük 16.384.
+Hybrid FP presetinde yerel katmanlar GQA-4 + 512 pencereli dikkat,
+her 3. katman tam MHA'lı küresel katmandır.
+
+| Boyut | Gizli | Katman | Başlık | FFN | Bağlam | Parametre |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 50M | 512 | 13 | 8 | 1408 | 2048 | 50.148.864 |
+| 150M | 768 | 19 | 12 | 2112 | 2048 | 149.894.400 |
+| 300M | 1024 | 22 | 16 | 2816 | 4096 | 299.414.528 |
+| 500M | 1280 | 24 | 20 | 3520 | 4096 | 502.723.840 |
+| 750M | 1536 | 25 | 24 | 4224 | 8192 | 747.778.560 |
+| 1B | 2048 | 19 | 32 | 5632 | 8192 | 1.009.858.560 |
+
+[TODO: Şekil 1 — mimari şema]
+
+### 3.2 Veri
+
+Derlem: 9,09B token (TR 2,545B / EN 6,541B). Kategoriler: genel %40,
+kültür %20, tarih %15, kod %15, matematik %10 hedef paylarıyla.
+Kaynaklar ve lisanslar: Wikipedia TR/EN (CC BY-SA), Fine-News TR,
+OpenWebText2, The Stack (izin-veren içerik), GSM8K/MATH ve
+open-web-math türevleri (ODC-By). Alt kümeler doküman-duzeyi
+hash ile iç içe (nested) seçilir; ilk %5'lik dilim global holdout'tur.
+
+Tokenizer: 16.384 BPE (v2, proje boyunca donduruldu). Fertility:
+TR 2,563 token/kelime, EN 2,153.
+
+### 3.3 Rust veri hattı
+
+| Araç | İş | Hızlanma (Python'a göre) |
+| --- | --- | --- |
+| `filter` | kalite + dil + dedup filtreleme | paralel Rust |
+| `tokenizer` | BPE eğitimi + doküman kodlama | 79,8 sn → 7,6 sn (paralel) |
+| `subset` | hash'li iç içe alt küme seçimi | seri Python >40 dk → **363 sn** |
+| `pack`/`unpack` | zlib paketleme | paralel, Python ile birebir uyumlu |
+| `fertility` | token/kelime sayımı | 922 sn → 100,7 sn (**9,2×**) |
+| `classify_append` | anahtar-kelime kategori ekleme | 29,2 sn → 8,3 sn (**3,5×**) |
+
+### 3.4 Eğitim tarifi
+
+Kanıtlanmış tarif: bf16 autocast + `torch.compile` + Liger fused CE,
+seq 2048, batch 32, lr 3e-4 cosine (son değerin %10'una), warmup 100,
+NorMuon (muon-lr 0,002; cubic-NS5). A100 (40 GB) üzerinde 50M'de
+~308K token/sn, 150M'de ~118K token/sn ölçülmüştür
+(efektif ~118-127 TFLOPS).
+
+## 4. Deneysel kurulum
+
+- **Eşit bütçe pilotları:** tüm kollar aynı token bütçesi (131M),
+  aynı veri, aynı zamanlama ile koşulur; ince ayar/distilasyon
+  kestirmeleri kullanılmaz.
+- **Holdout değerlendirmesi:** eğitimde hiç görülmemiş %5'lik dilimde
+  dil×kategori bazında kayıp.
+- **Referans karşılaştırması:** aynı metinlerde tokenizer-bağımsız
+  **bits/byte**; SmolLM2-135M/360M, Pythia-160M/410M, GPT-2.
+- **TR gramer:** doğru/bozuk minimal çiftlerde ortalama token NLL
+  karşılaştırması (107 çift: şahıs/zaman çekimleri, ünlü uyumu,
+  hâl ekleri, iyelik, soru eki).
+- **Üretim probları:** kısa+uzun bağlam promptlarında greedy üretim
+  ve tekrar metriği (4-gram tekrar oranı).
+
+## 5. Sonuçlar
+
+### 5.1 Pilotlar (2000 adım, final validation)
+
+| Kol | Kayıp | Süre |
+| --- | --- | --- |
+| Base | 3,516 | 425 sn |
+| **NorMuon (quintic)** | **3,127** | 490 sn |
+| NorMuon (cubic) | 3,123 | — |
+| MTP (derinlik 1, w=0,3) | 3,593 | 698 sn |
+| Ternary++ asym2 | 5,780 | 536 sn |
+| Ternary++ sym15 | 5,699 | 511 sn |
+| Düz asym2 + anneal (tamamı) | 3,518 | 591 sn |
+
+WD=1,0 kolu tek epoch'ta 3,151 (varsayılan WD=0,01'e +0,024).
+
+### 5.2 Ana koşular (holdout kategori kaybı)
+
+| Grup | v3 (1,96B tok) | v4 (5,0B tok) |
+| --- | --- | --- |
+| en/code | 1,101 | 1,034 |
+| en/culture | 2,566 | 2,501 |
+| en/general | 1,211 | 1,175 |
+| en/history | 2,655 | 2,584 |
+| en/math | 2,649 | 2,583 |
+| tr/culture | 2,414 | 2,417 |
+| tr/general | 2,462 | 2,075 |
+| tr/history | 2,441 | 2,306 |
+| **Ortalama** | 2,187 | **2,085** |
+
+### 5.3 Referans benchmark (bits/byte, düşük iyi)
+
+| Model | tr/gen | tr/hist | en/gen | en/code |
+| --- | --- | --- | --- | --- |
+| Bozkurt v3 | **1,349** | **1,259** | 1,466 | 1,164 |
+| SmolLM2-360M | 1,840 | 1,801 | **1,037** | **0,763** |
+| Pythia-410M | 1,693 | 1,621 | 1,104 | 0,873 |
+| SmolLM2-135M | 2,157 | 2,152 | 1,155 | 0,865 |
+| GPT-2 | 3,052 | 3,057 | 1,235 | 1,422 |
+
+### 5.4 Türkçe gramer (107 çift)
+
+v2: 89/107, v3: 90/107, **v4: 91/107 (%85,0)**. Referanslar 22'lik
+ilke kümesinde ≤14/22. Sistematik zayıflık 2. şahıs uyumudur;
+ünlü uyumu çiftleri neredeyse eksiksiz geçilmektedir.
+
+### 5.5 SFT dersi
+
+50M base üzerine Dolly (EN + Marian ile TR çeviri, 30K doküman)
+SFT'si formatı öğretmiş (soru tekrarı kalktı, dil eşleşiyor) ancak
+olgu doğruluğunu düzeltmemiştir; 6 epoch overfit etmiştir
+(validation 1,038 → 1,351). Sonuç: bilgi pretraining ölçeğinden
+gelir; SFT 150M sonrasında 1-2 epoch + checkpoint seçimiyle uygulanacak.
+
+[TODO: Şekil 2 — v1/v3/v4 kayıp eğrileri; Şekil 3 — veri hattı şeması]
+
+## 6. Tartışma
+
+Küçük ölçekte en büyük kazançlar optimizasyondan (NorMuon, −0,39 nat)
+ve token bütçesinden (2,56× token → −0,10 nat holdout) gelmiştir.
+Mimari farklar (Hybrid FP) daha küçük ama tutarlıdır. Ternary
+nicemleme, anneal takvimi ortada bitirilip düz şemayla kullanıldığında
+FP'ye yaklaşmaktadır (+0,09); ternary++ paketi bu bütçede geride
+kalmıştır. Üretimde greedy döngüler 400M altı tüm modellerde
+yaygındır; tekrar cezası geçici bir merhem, kök çözüm veri
+çeşitliliği ve ölçekdir.
+
+## 7. Sınırlılıklar ve gelecek iş
+
+- 150M koşusu (2,29B token) sürmektedir; tam Chinchilla bütçesi
+  (3B token) mevcut bakiyeyi aşmaktadır.
+- Uzun bağlam (seq 4096+), bounded-KV ve aşamalı bağlam müfredatı
+  (SkyLadder) ayrı hat olarak planlanmıştır.
+- Veri kalitesi sonraki kaldıraçtır: havuz-geneli near-duplicate
+  (MinHash) temizliği ve 2. şahıs içeren diyalog metinleri.
+- SFT: checkpoint seçimli, completion-maskeli sürüm.
+
+## Kaynakça (seçme)
+
+- Hoffmann vd., Chinchilla (arXiv:2203.15556).
+- Jordan vd., Muon (2024). NorMuon (arXiv:2510.05491).
+- Huang, How Much Orthogonalization Does Muon Need?
+  (arXiv:2606.00371).
+- Muennighoff vd., Scaling Data-Constrained Language Models;
+  Prescriptive Scaling Laws (arXiv:2605.01640).
+- Wang vd., BitNet b1.58 (arXiv:2402.17764).
+- Tequila: Trapping-Free Ternary Quantization (arXiv:2509.23809).
+- SkyLadder (arXiv:2503.15450). PickPack (arXiv:2612.01902).
+- SmolLM2 / Pythia / GPT-2 model kartları (Hugging Face).
+- Veri kaynakları: Wikimedia (CC BY-SA), databricks/databricks-dolly-15k
+  (CC BY-SA 3.0), Fine-News, OpenWebText2, The Stack, GSM8K,
+  EleutherAI MATH, open-web-math (ODC-By).
