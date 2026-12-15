@@ -145,6 +145,17 @@ DFlash blok-diffusion taslağı) bu makalede ana tarifin dışında,
 gelecek iş olarak ele alınır; çünkü kazançları ancak kabul oranı
 ölçümüyle anlamlıdır.
 
+Spekülatif çıkarım tarafında tablo farklıdır: çok-token tahmini
+başlıkları (MTP) ve blok-diffusion taslakları (DFlash), hedef
+model dondurulduğunda ucuzca eğitilebilir; ancak kabul oranı
+hedef modelin kalitesine bağlıdır ve küçük modellerde kazanç
+sınırlıdır. Bu çalışmada MTP'nin entegre eğitimi ölçülmüş ve
+reddedilmiştir; taslak amaçlı sonradan eğitimi gelecek iş
+olarak (§7) işaretlenmiştir. Bounded-KV literatürü (öğrenilmiş
+eleme, asimetrik birleştirme, kalıcı latent bellek) uzun bağlam
+hattının adaylarıdır; hibrit pencere tasarımı bu hatta köprü
+kurar: yerel katmanların önbelleği zaten pencereyle sınırlıdır.
+
 ## 3. Yöntem
 
 ### 3.1 Mimari
@@ -558,6 +569,16 @@ Tersine, spekülatif çıkarım (MTP taslağı, DFlash) bu ölçekte
 henüz net kazanç sunmuyor: taslak kabul oranı küçük modelin
 kalitesiyle sınırlı. Bu yüzden yatırım sırası bilinçli olarak
 pretraining kalitesi → SFT → çıkarım optimizasyonu biçimindedir.
+
+Son bir gözlem: bu projenin en taşınabilir çıktısı model
+ağırlıklarından çok ölçüm disiplinidir. Eşit bütçeli pilot,
+denetlenebilir holdout ve çok katmanlı değerlendirme olmadan
+küçük ölçekte bile yanlış kararlar verilebilir — ilk koşuda
+olduğu gibi. Negatif sonuçların gizlenmemesi de bu disiplinin
+parçasıdır: MTP ve ternary++'nın reddi, loop ve SGF'nin
+elenmesi, tek bir cümlelik "denendi, olmadı"dan daha
+bilgilendiricidir; çünkü koşulları (bütçe, ölçek, takvim)
+ile birlikte belgelenir.
 
 ## 7. Sınırlılıklar ve gelecek iş
 
