@@ -56,6 +56,10 @@ def run_benchmark(
     quant_scheme: str = "ternary",
     quant_ratio: float = 0.3,
     use_liger: bool = True,
+    optimizer_name: str = "adamw",
+    muon_ns: str = "cubic",
+    muon_batched_ns: bool = False,
+    timing_segments: bool = False,
     profile: bool = False,
     device_name: str = "cuda" if torch.cuda.is_available() else "cpu",
     seed: int = 41,
@@ -93,9 +97,31 @@ def run_benchmark(
             else torch.compile(raw_model)
         )
 
-    optimizer = torch.optim.AdamW(
-        raw_model.parameters(), lr=3e-4, fused=(device.type == "cuda")
-    )
+    if optimizer_name == "normuon":
+        from bozkurt.optimizer import HybridMuonAdamW
+
+        embed_id = id(raw_model.token_embedding.weight)
+        matrix_params, wd_params, nowd_params = [], [], []
+        for _name, param in raw_model.named_parameters():
+            if param.ndim >= 2 and id(param) != embed_id and not _name.endswith("log_alpha"):
+                matrix_params.append(param)
+            elif param.ndim >= 2 or _name.endswith("log_alpha"):
+                wd_params.append(param)
+            else:
+                nowd_params.append(param)
+        optimizer = HybridMuonAdamW(
+            [
+                {"params": matrix_params, "use_muon": True, "lr": 0.002,
+                 "batched_ns": muon_batched_ns},
+                {"params": wd_params, "use_muon": False, "lr": 3e-4},
+                {"params": nowd_params, "use_muon": False, "lr": 3e-4, "weight_decay": 0.0},
+            ],
+            lr=3e-4, weight_decay=0.01, ns_mode=muon_ns,
+        )
+    else:
+        optimizer = torch.optim.AdamW(
+            raw_model.parameters(), lr=3e-4, fused=(device.type == "cuda")
+        )
     seq_len = config.max_seq_len
 
     batcher = None
@@ -113,10 +139,22 @@ def run_benchmark(
         return ids[:, :-1], ids[:, 1:]
 
     loss_accum = torch.zeros((), device=device)
+    seg_events: dict[str, list] = {"data": [], "fwd": [], "bwd": [], "opt": []}
+    use_timing = timing_segments and device.type == "cuda"
+
+    def _ev():
+        return torch.cuda.Event(enable_timing=True)
 
     def step_once() -> None:
         nonlocal loss_accum
+        mark = {}
+        if use_timing:
+            mark["data_s"] = _ev().record()
         inputs, targets = next_batch()
+        if use_timing:
+            mark["data_e"] = _ev().record()
+            seg_events["data"].append((mark["data_s"], mark["data_e"]))
+            mark["fwd_s"] = _ev().record()
         optimizer.zero_grad(set_to_none=True)
         ctx = (
             torch.autocast(device.type, dtype=torch.bfloat16)
@@ -143,9 +181,20 @@ def run_benchmark(
             else:
                 logits = forward_model(inputs)
                 loss = chunked_cross_entropy(logits, targets)
+        if use_timing:
+            mark["fwd_e"] = _ev().record()
+            seg_events["fwd"].append((mark["fwd_s"], mark["fwd_e"]))
+            mark["bwd_s"] = _ev().record()
         loss.backward()
+        if use_timing:
+            mark["bwd_e"] = _ev().record()
+            seg_events["bwd"].append((mark["bwd_s"], mark["bwd_e"]))
+            mark["opt_s"] = _ev().record()
         torch.nn.utils.clip_grad_norm_(raw_model.parameters(), 1.0)
         optimizer.step()
+        if use_timing:
+            mark["opt_e"] = _ev().record()
+            seg_events["opt"].append((mark["opt_s"], mark["opt_e"]))
         loss_accum = loss_accum + loss.detach()
 
     raw_model.train()
@@ -188,6 +237,19 @@ def run_benchmark(
     if device.type == "cuda":
         result["peak_allocated_gib"] = torch.cuda.max_memory_allocated() / 1024**3
         result["peak_reserved_gib"] = torch.cuda.max_memory_reserved() / 1024**3
+    if use_timing:
+        torch.cuda.synchronize()
+        measured = max(steps, 1)
+        segments = {}
+        for name, pairs in seg_events.items():
+            total_ms = sum(s.elapsed_time(e) for s, e in pairs)
+            segments[name] = {
+                "ms_per_step": total_ms / measured,
+                "share": total_ms / max(1e-9, elapsed * 1000),
+            }
+        result["segments"] = segments
+        result["optimizer"] = optimizer_name
+        result["muon_batched_ns"] = muon_batched_ns
     return result
 
 
@@ -204,6 +266,10 @@ def main() -> None:
     parser.add_argument("--quant-scheme", default="ternary")
     parser.add_argument("--quant-ratio", type=float, default=0.3)
     parser.add_argument("--no-liger", action="store_true")
+    parser.add_argument("--optimizer", choices=("adamw", "normuon"), default="adamw")
+    parser.add_argument("--muon-ns", choices=("cubic", "quintic"), default="cubic")
+    parser.add_argument("--muon-batched-ns", action="store_true")
+    parser.add_argument("--timing-segments", action="store_true")
     parser.add_argument("--profile", action="store_true")
     parser.add_argument("--compile", action="store_true", default=True)
     parser.add_argument("--no-compile", dest="compile", action="store_false")
@@ -216,6 +282,8 @@ def main() -> None:
         data_dir=args.data, compile_model=args.compile,
         arch=args.arch, ternary=args.ternary, quant_scheme=args.quant_scheme,
         quant_ratio=args.quant_ratio, use_liger=not args.no_liger,
+        optimizer_name=args.optimizer, muon_ns=args.muon_ns,
+        muon_batched_ns=args.muon_batched_ns, timing_segments=args.timing_segments,
         profile=args.profile, device_name=args.device, seed=args.seed,
     )
     print(result)

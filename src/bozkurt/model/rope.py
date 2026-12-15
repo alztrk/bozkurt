@@ -24,6 +24,7 @@ class RotaryEmbedding(nn.Module):
         original_max_seq_len: int | None = None,
         beta_fast: float = 32.0,
         beta_slow: float = 1.0,
+        use_cache: bool = False,
     ) -> None:
         super().__init__()
         if head_dim <= 0:
@@ -66,6 +67,12 @@ class RotaryEmbedding(nn.Module):
             )
             self.attention_scale = 0.1 * math.log(scaling_factor) + 1.0
         self.register_buffer("inverse_frequency", inverse_frequency, persistent=False)
+        self.use_cache = use_cache
+        # Ayni parametreli katmanlar tabloyu paylasir (anahtar CPU skalerlerinden).
+        self._cache_key_base = (
+            head_dim, float(base), float(scaling_factor), original_max_seq_len,
+            float(beta_fast), float(beta_slow),
+        )
 
     def cos_sin(
         self,
@@ -79,6 +86,13 @@ class RotaryEmbedding(nn.Module):
             raise ValueError("sequence_length pozitif olmali")
         if position_offset < 0:
             raise ValueError("position_offset negatif olamaz")
+        cache_key = None
+        if self.use_cache:
+            cache_key = (self._cache_key_base, sequence_length, position_offset,
+                         str(dtype), str(device))
+            hit = _COS_SIN_CACHE.get(cache_key)
+            if hit is not None:
+                return hit
         positions = torch.arange(
             position_offset,
             position_offset + sequence_length,
@@ -89,13 +103,23 @@ class RotaryEmbedding(nn.Module):
         angles = torch.cat((frequencies, frequencies), dim=-1)[None, None, :, :]
         cosine = angles.cos() * self.attention_scale
         sine = angles.sin() * self.attention_scale
-        return cosine.to(dtype=dtype), sine.to(dtype=dtype)
+        result = (cosine.to(dtype=dtype), sine.to(dtype=dtype))
+        if cache_key is not None:
+            if len(_COS_SIN_CACHE) >= 64:
+                _COS_SIN_CACHE.clear()
+            _COS_SIN_CACHE[cache_key] = result
+        return result
 
     def forward(self, x: Tensor, cosine: Tensor, sine: Tensor) -> Tensor:
         """x: [..., T, head_dim]; cosine/sine cos_sin ciktisi. Boyutlar yayilir (broadcast)."""
         if x.shape[-1] != self.head_dim:
             raise ValueError(f"son boyut {self.head_dim} olmali, gelen: {x.shape[-1]}")
         return apply_rotary_embedding(x, cosine, sine)
+
+
+# Paylasilan cos/sin tablolari (yalnizca use_cache=True orneklerde; tablolar
+# salt-okunur kullanilir, yerinde degistirilmez).
+_COS_SIN_CACHE: dict = {}
 
 
 def _rotate_half(x: Tensor) -> Tensor:

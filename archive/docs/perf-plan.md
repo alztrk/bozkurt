@@ -1,9 +1,40 @@
-# Bozkurt Eğitim Performans Optimizasyonu Planı (onay bekliyor)
+# Bozkurt Eğitim Performans Optimizasyonu Planı (onaylandı)
 
-Durum: kaynak kod denetimi tamamlandı. GPU profiling ve implementasyon
-**bu plan onaylanmadan yapılmayacak**. Devam eden ternary eğitimi ve
-corpus (HPLT) çalışmalarına bu aşamada dokunulmadı; GPU bütçesi
-tüketilmedi.
+Durum: plan 2026-12-15'te onaylandı. Uygulama, ternary eğitimi
+tamamlandıktan sonra başlayacak (Faz 0 bütçesi 30 dk GPU onaylı;
+sonrası için ayrı bütçe onayı istenecek). Corpus (HPLT)
+çalışmalarına müdahale edilmeyecek.
+
+Hazırlık (GPU'suz, tamamlandı): Faz 1 adayları varsayılanı kapalı
+bayraklarla kodlandı — `--muon-batched-ns` (şekil-gruplu bmm NS +
+foreach momentum), `--fused-rms-norm`, `--rope-cache`,
+`--prefetch-batches N` (pin'li double-buffer, birebir aynı batch
+sırası). `benchmark.py`'ye NorMuon yolu ve segment zamanlaması
+(data/fwd/bwd/opt) eklendi. CPU birim testleri
+(`tests/test_perf_flags.py`, 5 test) geçti: toplu NS sıralıyla
+birebir yakın (1e-5), prefetch'li koşu sıralıyla bit-birebir aynı
+checkpoint üretti. GPU ölçümü (Faz 0) ternary bitince koşulacak;
+ternary adım 1.850/35.000'deyken bakiye ~8 CU idi. Hedefler güncellendi:
+**150K tok/sn ilk hedef, 175K ileri hedef, 200K araştırma hedefi**
+(hiçbiri garanti değildir; ölçüm koşulları hedef için değiştirilmez).
+
+Ek gereksinimler (uygulamaya işlendi):
+- Unfused FlexAttention şüphesi **ilk sırada** doğrulanır.
+- Fused Linear CE ve LM-head maliyeti ayrıca ölçülür.
+- MFU'nun yanında, matematiksel eşdeğerliği koruyarak
+  **FLOP/token azaltan** dönüşümler de aranır (örn. gereksiz
+  kopyaların ve tekrar hesapların kaldırılması).
+- %2 eşiği katı değildir: düşük riskli/düşük maliyetli maddeler
+  ayrı ayrı **ve birlikte** benchmark edilir; birleşik etki esastır.
+- Derleme/warmup süreleri steady-state ölçümlerinden ayrı raporlanır.
+- Raporlananlar: ortalama throughput, step latency, tepe VRAM,
+  MFU, HFU, FLOP/token, CU/token.
+- Sayısal doğrulama yalnızca validation loss ile sınırlı değildir:
+  forward çıktı, gradient, optimizer update ve kısa eğitim
+  eğrisi karşılaştırılır.
+- Ölçeklenebilirlik 50M ve 150M'de ölçülür; daha büyük modeller
+  için analitik projeksiyon yapılır.
+- Checkpoint/resume uyumluluğu korunur; gereksiz bağımlılık eklenmez.
 
 ## 0. Başlangıç noktasının aritmetiği (ölçülmüş değerler)
 
@@ -17,17 +48,19 @@ tüketilmedi.
   → Etkili verim ≈ **122 TFLOPS**. A100-40 BF16 yoğun tepe değeri
   312 TFLOPS olduğundan **MFU ≈ %39** (6N tanımıyla ≈ %32).
 - Hedef çevirisi (aynı FLOP/token ile):
-  - 150K tok/sn → MFU ≈ %50
-  - 200K tok/sn → MFU ≈ %67 (bu ölçeğin üst sınırı; ancak baskın bir
-    stall bulunursa mümkün)
-  - 250K tok/sn → MFU ≈ %83; 300K → MFU ≈ %100 (fiziksel tavan)
-- **Dürüst çerçeve:** 250–300K, FLOP/token azalmadan ve A100'de
-  %83–100 MFU olmadan erişilemez; bu ölçekte gerçekçi tavan
-  literatürde %55–65 MFU bandıdır. Bu yüzden planın ilk kapısı
-  profiling'dir: 200K ancak büyük bir gizli stall (örn. unfused
-  FlexAttention kalıntısı, dev optimizer Python döngüsü) bulunursa
+  - 150K tok/sn (ilk hedef) → MFU ≈ %50
+  - 175K tok/sn (ileri hedef) → MFU ≈ %58
+  - 200K tok/sn (araştırma hedefi) → MFU ≈ %67 (bu ölçeğin üst
+    sınırı; ancak baskın bir stall bulunursa mümkün)
+- **Dürüst çerçeve:** 200K, FLOP/token azalmadan ve %67 MFU
+  olmadan erişilemez; bu ölçekte gerçekçi tavan literatürde
+  %55–65 MFU bandıdır. Bu yüzden planın ilk kapısı profiling'dir:
+  200K ancak büyük bir gizli stall (örn. unfused FlexAttention
+  kalıntısı, dev optimizer Python döngüsü) bulunursa
   inandırıcıdır. Aksi hâlde mütevazı ama ölçülebilir kazanç
   (%15–30 → 135–155K) hedeflenir ve hedef revize edilir.
+  Matematiksel eşdeğer FLOP azaltma (gereksiz kopya/tekrarn)
+  bulunursa MFU metriğinden bağımsız ayrıca raporlanır.
 
 ## 1. Kod denetimi bulguları (mevcut durum)
 
@@ -63,6 +96,12 @@ compile+Liger, **NorMuon** — benchmark.py'ye NorMuon yolu eklemek
 Faz 0'ın tek kod değişikliğidir; üretim `train.py`'ye dokunulmaz).
 
 Ölçümler (her biri ~200 steady-state adım, ~2 dk GPU):
+0. **Unfused FlexAttention kontrolü (ilk madde):** trunk'ta pencere
+   katmanlarının gerçekten fused Triton kerneline indiği kernel
+   adından doğrulanır; score materializasyonu (B×H×T×T) varsa
+   büyüklüğü ve payı ölçülür; SFT logundaki uyarının kaynağı bulunur.
+   Aynı kontrolde global katman SDPA backend'i (Flash/mem-efficient)
+   ve Liger CE/LM-head payı ayrıca ölçülür.
 1. `torch.profiler` (CUDA+CPU, shape'li) → fwd/bwd/optimizer/CE
    süre dağılımı; ilk 25 kernel tablosu.
 2. CUDA event'li adım içi zamanlama: data (batcher+copy) / fwd /

@@ -63,6 +63,8 @@ class TrainSettings:
     quant_snap: float = 0.0
     mtp_weight: float = 0.0
     completion_only: bool = False
+    muon_batched_ns: bool = False
+    prefetch_batches: int = 0
     resume: Path | None = None
     init_from: Path | None = None
     metrics_path: Path | None = None
@@ -268,7 +270,8 @@ def train(settings: TrainSettings) -> Path:
                 nowd_params.append(param)
         optimizer = HybridMuonAdamW(
             [
-                {"params": matrix_params, "use_muon": True, "lr": settings.muon_lr},
+                {"params": matrix_params, "use_muon": True, "lr": settings.muon_lr,
+                 "batched_ns": settings.muon_batched_ns},
                 {"params": wd_params, "use_muon": False, "lr": settings.learning_rate},
                 {"params": nowd_params, "use_muon": False, "lr": settings.learning_rate,
                  "weight_decay": 0.0},
@@ -416,6 +419,37 @@ def train(settings: TrainSettings) -> Path:
     if restored_batcher_state is not None:
         train_batcher._rng.bit_generator.state = restored_batcher_state
 
+    # Asenkron veri hatti (opsiyonel): tek uretici thread batcher'i sirayla
+    # cagirir (sira birebir korunur); batch'ler pinned kopyalanir, ana thread
+    # non_blocking aktarim yapar. Resume'da uctan uca sira korunur ancak
+    # uretilmis ama tuketilmemis <=prefetch batch resume'da atlanabilir.
+    batch_queue = None
+    if settings.prefetch_batches > 0:
+        import queue as _queue
+        import threading as _threading
+
+        batch_queue = _queue.Queue(maxsize=settings.prefetch_batches)
+
+        def _pin(tensor):
+            pinned = torch.empty(tensor.shape, dtype=tensor.dtype, pin_memory=True)
+            pinned.copy_(tensor)
+            return pinned
+
+        prefetch_stop = _threading.Event()
+
+        def _produce() -> None:
+            while not prefetch_stop.is_set():
+                batch = tuple(_pin(t) for t in train_batcher.next_batch())
+                while not prefetch_stop.is_set():
+                    try:
+                        batch_queue.put(batch, timeout=0.2)
+                        break
+                    except _queue.Full:
+                        continue
+
+        producer_thread = _threading.Thread(target=_produce, daemon=True, name="batch-prefetch")
+        producer_thread.start()
+
     metrics.write({
         "event": "run_start", "step": start_step, "model_size": settings.model_size,
         "config": asdict(config), "device": str(device),
@@ -508,14 +542,19 @@ def train(settings: TrainSettings) -> Path:
         optimizer.zero_grad(set_to_none=True)
         micro_loss_sum = torch.zeros((), device=device)
         for _ in range(settings.gradient_accumulation):
-            batch = train_batcher.next_batch()
+            if batch_queue is not None:
+                batch = batch_queue.get()
+            else:
+                batch = train_batcher.next_batch()
             completion_mask = None
+            non_blocking = batch_queue is not None
             if settings.completion_only:
                 inputs, targets, completion_mask = batch
-                completion_mask = completion_mask.to(device)
+                completion_mask = completion_mask.to(device, non_blocking=non_blocking)
             else:
                 inputs, targets = batch
-            inputs, targets = inputs.to(device), targets.to(device)
+            inputs = inputs.to(device, non_blocking=non_blocking)
+            targets = targets.to(device, non_blocking=non_blocking)
             with autocast_context():
                 hidden_states = None
                 if fused_ce_fn is not None:
@@ -627,6 +666,9 @@ def train(settings: TrainSettings) -> Path:
                 raise RuntimeError(f"sonlu olmayan deger; checkpoint kaydedilmedi (adim {step})")
             _save_checkpoint(settings.output, checkpoint_payload(step))
 
+    if batch_queue is not None:
+        prefetch_stop.set()
+        producer_thread.join(timeout=5)
     _save_checkpoint(settings.output, checkpoint_payload(settings.steps))
     return settings.output
 
@@ -681,6 +723,14 @@ def main() -> None:
     )
     parser.add_argument("--resume", type=Path)
     parser.add_argument("--init-from", type=Path)
+    parser.add_argument("--muon-batched-ns", action="store_true",
+                        help="NorMuon NS'yi sekil-gruplu bmm ile hesapla (perf)")
+    parser.add_argument("--prefetch-batches", type=int, default=0,
+                        help="Asenkron veri hatti derinligi (0=kapali)")
+    parser.add_argument("--fused-rms-norm", action="store_true",
+                        help="Fused RMSNorm kerneli kullan (perf)")
+    parser.add_argument("--rope-cache", action="store_true",
+                        help="RoPE cos/sin tablosunu katmanlar arasi paylas (perf)")
     args = parser.parse_args()
     if args.quant_scheme != "ternary" and not args.ternary:
         parser.error("--quant-scheme parametresi --ternary gerektirir")
@@ -717,6 +767,12 @@ def main() -> None:
             config_override or get_model_config(args.model_size),
             mtp_depth=args.mtp_depth,
         )
+    if args.fused_rms_norm or args.rope_cache:
+        config_override = replace(
+            config_override or get_model_config(args.model_size),
+            fused_rms_norm=args.fused_rms_norm,
+            rope_cache=args.rope_cache,
+        )
     settings = TrainSettings(
         data_dir=args.data, output=args.output, steps=args.steps,
         model_size=args.model_size, model_config_override=config_override,
@@ -741,6 +797,8 @@ def main() -> None:
         quant_snap=args.quant_snap,
         mtp_weight=args.mtp_weight,
         completion_only=args.completion_only,
+        muon_batched_ns=args.muon_batched_ns,
+        prefetch_batches=args.prefetch_batches,
         resume=args.resume, init_from=args.init_from,
     )
     output = train(settings)

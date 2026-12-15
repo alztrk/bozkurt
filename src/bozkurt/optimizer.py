@@ -51,6 +51,32 @@ def _ns_cubic(x: Tensor) -> Tensor:
     return x
 
 
+def _ns_batched(x: Tensor, mode: str) -> Tensor:
+    """3B'lu (grup, m, n) toplu NS: ayni sekilli matrisler tek bmm zincirinde.
+
+    Norm matris basina ayri hesaplanir (tekil durumda da aynisi).
+    """
+    x = x / (x.norm(dim=(-2, -1), keepdim=True) + 1e-30)
+    if mode == "cubic":
+        if x.shape[-2] <= x.shape[-1]:
+            for a, b in _CUBIC_NS_COEFFS:
+                x = a * x + b * ((x @ x.transpose(-1, -2)) @ x)
+        else:
+            for a, b in _CUBIC_NS_COEFFS:
+                x = a * x + b * (x @ (x.transpose(-1, -2) @ x))
+    else:
+        a, b, c = 3.4445, -4.7750, 2.0315
+        if x.shape[-2] <= x.shape[-1]:
+            for _ in range(5):
+                aa = x @ x.transpose(-1, -2)
+                x = a * x + (b * aa + c * (aa @ aa)) @ x
+        else:
+            for _ in range(5):
+                aa = x.transpose(-1, -2) @ x
+                x = a * x + x @ (b * aa + c * (aa @ aa))
+    return x
+
+
 class HybridMuonAdamW(torch.optim.Optimizer):
     def __init__(
         self,
@@ -66,7 +92,7 @@ class HybridMuonAdamW(torch.optim.Optimizer):
         defaults = dict(
             lr=lr, betas=betas, eps=eps, weight_decay=weight_decay,
             momentum=momentum, beta2_muon=beta2_muon, use_muon=False,
-            ns_mode=ns_mode,
+            ns_mode=ns_mode, batched_ns=False,
         )
         super().__init__(param_groups, defaults)
 
@@ -76,9 +102,56 @@ class HybridMuonAdamW(torch.optim.Optimizer):
             lr = group["lr"]
             wd = group["weight_decay"]
             if group["use_muon"]:
-                self._muon_step(group, lr, wd)
+                if group.get("batched_ns", False):
+                    self._muon_step_batched(group, lr, wd)
+                else:
+                    self._muon_step(group, lr, wd)
             else:
                 self._adamw_step(group, lr, wd)
+
+    def _muon_step_batched(self, group, lr: float, wd: float) -> None:
+        """Toplu NSli Muon adimi: momentum foreach, NS sekil-gruplu bmm."""
+        beta1 = group["momentum"]
+        beta2 = group["beta2_muon"]
+        active, bufs, grads = [], [], []
+        for p in group["params"]:
+            if p.grad is None:
+                continue
+            state = self.state[p]
+            if "momentum_buf" not in state:
+                state["momentum_buf"] = torch.zeros_like(p, dtype=torch.float32)
+                state["row_v"] = torch.zeros(p.shape[0], device=p.device, dtype=torch.float32)
+            active.append(p)
+            bufs.append(state["momentum_buf"])
+            grads.append(p.grad.float())
+        if not active:
+            return
+        torch._foreach_mul_(bufs, beta1)
+        torch._foreach_add_(bufs, grads, alpha=1.0 - beta1)
+        mode = "cubic" if group.get("ns_mode") == "cubic" else "quintic"
+        ortho_by_param = {}
+        by_shape: dict[tuple, list[int]] = {}
+        for i, p in enumerate(active):
+            by_shape.setdefault(tuple(p.shape), []).append(i)
+        for idxs in by_shape.values():
+            if len(idxs) == 1:
+                buf = bufs[idxs[0]]
+                ortho_by_param[idxs[0]] = _ns_cubic(buf) if mode == "cubic" else _ns5(buf)
+                continue
+            stacked = torch.stack([bufs[i] for i in idxs])
+            ortho = _ns_batched(stacked, mode)
+            for j, i in enumerate(idxs):
+                ortho_by_param[i] = ortho[j]
+        for i, p in enumerate(active):
+            state = self.state[p]
+            ortho = ortho_by_param[i]
+            row_v = state["row_v"]
+            row_v.mul_(beta2).add_(ortho.square().mean(dim=1), alpha=1.0 - beta2)
+            scaled = ortho / (row_v.clamp(min=1e-10).sqrt() + 1e-8).unsqueeze(1)
+            eta_hat = 0.2 * lr * (p.numel() ** 0.5) / (scaled.norm() + 1e-30)
+            if wd != 0.0:
+                p.add_(p, alpha=-lr * wd)
+            p.add_(scaled.to(p.dtype) * (-eta_hat).to(p.dtype))
 
     def _muon_step(self, group, lr: float, wd: float) -> None:
         beta1 = group["momentum"]
