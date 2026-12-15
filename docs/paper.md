@@ -1,7 +1,7 @@
 # Bozkurt: Tek GPU ile Sıfırdan İki Dilli (Türkçe–İngilizce) Küçük Dil Modelleri
 
 **Alican Öztürk**
-[TODO: kurum / iletişim]
+Bağımsız araştırmacı (kurum bağımsız, 1–2 kişilik çalışma)
 
 ## Özet
 
@@ -81,7 +81,9 @@ her 3. katman tam MHA'lı küresel katmandır.
 | 750M | 1536 | 25 | 24 | 4224 | 8192 | 747.778.560 |
 | 1B | 2048 | 19 | 32 | 5632 | 8192 | 1.009.858.560 |
 
-[TODO: Şekil 1 — mimari şema]
+Şekil 1 — Hybrid FP mimarisi (50M örneği, d=512):
+
+![Mimari şema](figs/architecture.svg)
 
 ### 3.2 Veri
 
@@ -91,6 +93,19 @@ Kaynaklar ve lisanslar: Wikipedia TR/EN (CC BY-SA), Fine-News TR,
 OpenWebText2, The Stack (izin-veren içerik), GSM8K/MATH ve
 open-web-math türevleri (ODC-By). Alt kümeler doküman-duzeyi
 hash ile iç içe (nested) seçilir; ilk %5'lik dilim global holdout'tur.
+
+| Kaynak | Dil | Lisans | Not |
+| --- | --- | --- | --- |
+| Wikipedia TR/EN | TR/EN | CC BY-SA | genel/kültür/tarih |
+| Fine-News TR (`ksolovev/fine-news`) | TR | etiketsiz | haber metinleri; proje kapsamında istisna |
+| OpenWebText2 (`segyges`) | EN | MIT | genel/kültür/tarih |
+| The Stack (Python, izin-veren) | EN | dosya-bazlı permissive | kod; kapılı küme, lisans filtreli |
+| GSM8K + Hendrycks MATH | EN | MIT | matematik |
+| Turkish GSM8K | TR | MIT | matematik |
+| open-web-math türevleri | EN | ODC-By | matematik |
+
+SFT verisi: `databricks/databricks-dolly-15k` (CC BY-SA 3.0) ve
+Marian çevrimi (Helsinki-NLP/opus-mt-tc-big-en-tr, CC BY 4.0).
 
 Tokenizer: 16.384 BPE (v2, proje boyunca donduruldu). Fertility:
 TR 2,563 token/kelime, EN 2,153.
@@ -184,7 +199,10 @@ olgu doğruluğunu düzeltmemiştir; 6 epoch overfit etmiştir
 gelir; SFT 150M sonrasında 1-2 epoch + checkpoint seçimiyle uygulanacak.
 
 Şekil 2 — v3/v4 validation eğrileri: [docs/figs/v3-v4-validation.png](figs/v3-v4-validation.png).
-[TODO: Şekil 3 — mimari ve veri hattı şeması]
+
+Şekil 3 — Veri hattı (kaynaklardan eğitime):
+
+![Veri hattı şeması](figs/pipeline.svg)
 
 ## 6. Tartışma
 
