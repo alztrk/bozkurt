@@ -243,6 +243,23 @@ tamamen küresel katmanlardan oluşur: 50M'de ~1,08 GB (base MHA'ya göre
 Deneysel kollar (latent KV, ternary, MTP) ana tarifte kapalıdır;
 pilot sonuçları §5'tedir.
 
+Bileşenler ve kaynakları:
+
+| Bileşen | Ne işe yarar | Burada kullanımı | Kaynak |
+| --- | --- | --- | --- |
+| RMSNorm | aktivasyonları ölçekle normalize eder (ortalama merkezlemeden) | ön-norm: blok başına 2 + final, ε=1e-5 | Zhang & Sennrich (arXiv:1910.07467) |
+| RoPE | konum bilgisini Q/K vektörlerine döndürme kodlar | θ=10.000, başlığın tamamına | Su vd. (arXiv:2104.09864) |
+| MHA / SDPA | içerik-benzerliğine göre token karıştırma | çekirdek dikkat; FlashAttention çekirdekleri | Vaswani vd. (arXiv:1706.03762); Dao vd. (arXiv:2205.14135) |
+| GQA | KV başlarını gruplar, önbellek ve hesabı azaltır | yerel katmanlarda baş/2 KV başı | Ainslie vd. (arXiv:2305.13245) |
+| Kayan pencere | dikkati son W tokenla sınırlar | yerel katmanlarda W=512 | Beltagy vd. (arXiv:2004.05150) |
+| SwiGLU FFN | kapılı ileri besleme (SiLU(gate)⊙up) | fused gate/up, ffn=11d/4 | Shazeer (arXiv:2002.05202) |
+| Tied embedding | giriş gömme = çıkış head; parametre paylaşımı | vocab×d matrisi tek kez | Press & Wolf (arXiv:1608.05859) |
+| AdamW | ayrışık weight decay'li Adam | gömme/norm/skaler parametre grubu | Loshchilov & Hutter (arXiv:1711.05101) |
+| NorMuon | momentumu ortogonalleştirip satır ikinci momentiyle ölçekler | 2B matris parametreleri; muon-lr 0,002 | Jordan vd. 2024 (blog); arXiv:2510.05491 |
+| Cubic Newton–Schulz | polar çarpana ucuz yaklaşık ortogonalizasyon | 5 adım, 10 baskın matmul | Huang (arXiv:2606.00371) |
+| bf16 autocast + compile | düşük kesinlik + otomatik derleme hızı | Liger fused CE ile birlikte ~308K tok/sn (50M) | Ansel vd., PyTorch 2 (arXiv:2404.06450); Liger-Kernel projesi |
+| BPE tokenizer | metni sözlük parçalarına böler | 16.384 girdi, v2 donduruldu | Sennrich vd. (arXiv:1508.07909) |
+
 Tasarım gerekçesi: başlık boyutu tüm ailede 64'te sabit tutuldu;
 büyüyen şey başlık sayısıdır. Bu, GQA oranının boyutla ölçeklenmesini
 (yerel baş/2) ve KV hesabının şeffaf kalmasını sağlar. FFN oranı
