@@ -126,6 +126,8 @@ def main() -> int:
 
     # 1) Baseline + Flex/kernel profili (once bu)
     run("baseline150", profile=True, steps=150)
+    # 1b) LM head/CE payi: Liger yerine chunked-from-hidden yolu
+    run("chunked_ce", use_liger=False, chunked_head=True, steps=150)
     # 2) Optimizer-only ablasyonlar (yeniden derleme yok)
     run("batched_ns", muon_batched_ns=True)
     run("adamw_foreach", adamw_foreach=True)

@@ -95,6 +95,26 @@ class PrefetchTests(unittest.TestCase):
                             msg=key)
 
 
+class CompletionMaskTargetTests(unittest.TestCase):
+    def test_masked_targets_match_ignore_index_semantics(self) -> None:
+        from bozkurt.train import apply_completion_mask_targets
+
+        torch.manual_seed(0)
+        targets = torch.randint(0, 50, (2, 6))
+        mask = torch.tensor([[1, 1, 0, 0, 1, 0], [0, 1, 1, 0, 0, 1]], dtype=torch.bool)
+        masked = apply_completion_mask_targets(targets, mask)
+        self.assertTrue(torch.all(masked[~mask] == -100))
+        self.assertTrue(torch.equal(masked[mask], targets[mask]))
+        # ignore_index'li CE, maskeli ortalamanin aynisidir
+        logits = torch.randn(12, 50)
+        via_ignore = torch.nn.functional.cross_entropy(
+            logits, masked.reshape(-1), ignore_index=-100, reduction="mean")
+        per_token = torch.nn.functional.cross_entropy(
+            logits, targets.reshape(-1), reduction="none")
+        via_mask = (per_token * mask.reshape(-1).float()).sum() / mask.float().sum()
+        self.assertTrue(torch.allclose(via_ignore, via_mask, atol=1e-6))
+
+
 class ForeachAdamWTests(unittest.TestCase):
     def _run(self, foreach: bool, steps: int = 10):
         torch.manual_seed(3)

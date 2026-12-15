@@ -180,6 +180,15 @@ def chunked_cross_entropy_from_hidden(
     return total / flat_targets.shape[0]
 
 
+def apply_completion_mask_targets(targets: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+    """Maskesiz tokenlari Liger CE ignore_index (-100) ile isaretler.
+
+    Liger reduction='mean' sayaci yalnizca -100 olmayan tokenlar uzerinden
+    aldigindan chunked maskeli CE ile ayni normalizasyonu verir.
+    """
+    return torch.where(mask.to(torch.bool), targets, torch.full_like(targets, -100))
+
+
 def _lr_at(step: int, settings: TrainSettings) -> float:
     if step < settings.warmup_steps:
         return settings.learning_rate * (step + 1) / max(1, settings.warmup_steps)
@@ -388,8 +397,8 @@ def train(settings: TrainSettings) -> Path:
     metrics = MetricsWriter(metrics_path)
     response_marker = None
     if settings.completion_only:
-        if fused_ce_fn is not None or settings.mtp_weight > 0.0:
-            raise ValueError("completion-only, fused CE ve MTP ile birlikte kullanilamaz")
+        if settings.mtp_weight > 0.0:
+            raise ValueError("completion-only MTP ile birlikte kullanilamaz")
         if settings.training_window_mode != "stream":
             raise ValueError("completion-only yalniz stream pencere modunda desteklenir")
         from bozkurt.dataset import Vocab
@@ -582,10 +591,19 @@ def train(settings: TrainSettings) -> Path:
                         hidden_states = compiled_trunk(inputs)
                     else:
                         hidden_states = raw_model.hidden_states(inputs)
+                    fused_targets = targets.reshape(-1)
+                    fused_kwargs = {}
+                    if completion_mask is not None:
+                        # ignore_index yalniz maskeli yolda gecer (eski Liger
+                        # surumlerinde standart yol birebir korunur).
+                        fused_targets = apply_completion_mask_targets(
+                            fused_targets, completion_mask.reshape(-1))
+                        fused_kwargs["ignore_index"] = -100
                     loss = fused_ce_fn(
                         hidden_states.reshape(-1, hidden_states.shape[-1]),
                         raw_model.token_embedding.weight,
-                        targets.reshape(-1),
+                        fused_targets,
+                        **fused_kwargs,
                     )
                 elif settings.completion_only:
                     hidden_states = raw_model.hidden_states(inputs)
