@@ -40,6 +40,23 @@ ana kaynağı parametre sayısı değil token bütçesidir.
 **Anahtar kelimeler:** dil modeli; Türkçe doğal dil işleme; Muon;
 hibrit dikkat; veri hattı; Rust
 
+### Abstract (EN)
+
+We present Bozkurt, a family of dense decoder-only language models
+(50M–1B parameters) trained from scratch for Turkish and English on
+a single GPU. Every component — model, tokenizer, corpus filter,
+subset selection and packaging — is implemented from scratch, with
+performance-critical data tools written in Rust. A hybrid attention
+design (local GQA with sliding window, periodic global MHA) and a
+cubic Newton–Schulz variant of NorMuon are validated with
+equal-token ablation pilots. On a 9.09B-token bilingual corpus
+(Turkish 2.55B), the 50M model overtrained to 5B tokens improves
+holdout loss and Turkish grammatical accuracy, while multi-token
+prediction and non-annealed ternary schemes are measured and
+rejected. A systematic Turkish minimal-pair benchmark (107 pairs)
+exposes a second-person agreement weakness rooted in the
+third-person skew of news text.
+
 ## 1. Giriş
 
 Küçük dil modelleri, tek GPU ile eğitilebilir olmaları ve çıkarım
