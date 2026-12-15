@@ -121,7 +121,15 @@ mevcut EN math havuzu) → metin shard → Rust tokenizer → BTID.
 Test koşusu: 352 ham satırdan 300 doküman kabul, **538,457 token**
 (train 509,605 + eval 28,852).
 
-Asıl koşunun sayıları §5'te (manifest/`ingest_meta.json`).
+Asıl koşu (150.000 doküman hedefi): 174.672 satır tarandı; 142.567 train +
+7.433 eval doküman kabul edildi, 24.672 reddedildi (too_short 6.574,
+repeated_lines 11.763, low_alpha 5.032, too_large 574, too_few_words 359,
+encoding 308, duplicate 32, digit_heavy 27, benchmark_marker 3).
+Token sayısı (bizim 16K tokenizer):
+**train 258.004.844 + eval 13.475.971 = 271.480.815 token**, 76 BTID shard.
+Not: Rust `encode-doc-dir` dokümanları paragraf düzeyinde böler (mevcut
+corpus'taki davranışla aynı); train/eval ayrımı kaynak doküman düzeyinde
+yapıldığı için bölünme sızıntı yaratmaz.
 Atıf: FineMath, HuggingFaceTB (ODC-By 1.0).
 
 ## 5. Sonuç sayıları (manifestlerden)
@@ -131,9 +139,11 @@ _(koşular tamamlandıkça doldurulur)_
 | Koleksiyon | TR token | EN token | Toplam |
 |---|---:|---:|---:|
 | Mevcut corpus | 10.146B | 10.101B | 20.247B |
-| + sentetik programatik (bu oturum) | | | |
-| + FineMath (bu oturum) | — | | |
-| **Yeni toplam (staging corpus'a eklenirse)** | | | |
+| + sentetik programatik (bu oturum) | koşu sürüyor | koşu sürüyor | |
+| + FineMath train (bu oturum, ODC-By) | — | 258.005M | 258.005M |
+| **Yeni toplam (staging corpus'a eklenirse)** | | 10.359B | **20.505B+** |
+
+FineMath ayrıca 13.476M token'lik doküman-hash holdout'u üretti (eğitime girmez).
 
 ## 6. Corpus'a ekleme prosedürü (ana ajan koordinasyonuyla)
 
