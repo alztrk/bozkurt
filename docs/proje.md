@@ -422,6 +422,16 @@ doküman): filtre 20.000/20.000 kabul, +174,5M token,
 TR havuzu 7,03B → 7,21B. Kalan bin-10 dilimi indiriliyor;
 10B TR hedefi için ~2,8B token açığı bin-9 dilimleriyle kapanacak.
 
+**Eğitim performans planı (2026-12-15):** 117,6K tok/sn →
+200K/250–300K hedefleri için kaynak kod denetimi yapıldı,
+profiling öncesi plan `docs/perf-plan.md`'ye yazıldı (onay
+bekliyor). Dürüst çerçeve: aynı FLOP/token ile 250K ≈ %83 MFU,
+300K ≈ %100 MFU demektir; gerçekçi tavan %55–65 MFU bandı.
+Kod bulgularından adaylar: NorMuon toplu NS, fused AdamW grupları,
+pin+prefetch veri hattı, fused RMSNorm, RoPE tablo önbelleği,
+TF32'li NS, compile modları (max-autotune/reduce-overhead).
+Ternary ve HPLT corpus çalışmalarına dokunulmadı.
+
 ## Yolculuk günlüğü: nelerle karşılaştık?
 
 Bu bölüm "ne yaptık"tan çok "ne yaşadık"ı kayda geçirmek için var;
