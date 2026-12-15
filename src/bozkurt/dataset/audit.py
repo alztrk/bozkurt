@@ -37,8 +37,9 @@ def audit_datasets(
         train_shards = shards[:-1] or shards
 
     rng = np.random.default_rng(seed)
-    train_hashes: set[bytes] = set()
-    train_shingles: set[tuple[int, ...]] = set()
+    # Hash'ler 64-bit int tutulur (tuple/digest overhead'i olmadan bellek dostu).
+    train_hashes: set[int] = set()
+    train_shingles: set[int] = set()
     stats = {
         "train_documents": 0,
         "validation_documents": 0,
@@ -47,13 +48,19 @@ def audit_datasets(
         "validation_documents_longer_than_context": 0,
     }
 
-    def sampled_shingles(tokens: np.ndarray) -> set[tuple[int, ...]]:
+    def sampled_shingles(tokens: np.ndarray) -> set[int]:
         if tokens.shape[0] < shingle_length:
             return set()
         count = min(samples_per_doc, tokens.shape[0] - shingle_length + 1)
         starts = rng.integers(0, tokens.shape[0] - shingle_length + 1, size=count)
         return {
-            tuple(tokens[s : s + shingle_length].tolist()) for s in starts.tolist()
+            int.from_bytes(
+                hashlib.blake2b(
+                    tokens[s : s + shingle_length].tobytes(), digest_size=8
+                ).digest(),
+                "little",
+            )
+            for s in starts.tolist()
         }
 
     for shard in train_shards:
@@ -62,7 +69,9 @@ def audit_datasets(
             tokens = _doc_tokens(shard, start, end)
             if tokens.shape[0] > context_length:
                 stats["train_documents_longer_than_context"] += 1
-            train_hashes.add(hashlib.sha1(tokens.tobytes()).digest())
+            train_hashes.add(
+                int.from_bytes(hashlib.sha1(tokens.tobytes()).digest()[:8], "little")
+            )
             train_shingles.update(sampled_shingles(tokens))
 
     candidates: list[dict] = []
@@ -72,7 +81,8 @@ def audit_datasets(
             tokens = _doc_tokens(shard, start, end)
             if tokens.shape[0] > context_length:
                 stats["validation_documents_longer_than_context"] += 1
-            if hashlib.sha1(tokens.tobytes()).digest() in train_hashes:
+            doc_hash = int.from_bytes(hashlib.sha1(tokens.tobytes()).digest()[:8], "little")
+            if doc_hash in train_hashes:
                 stats["exact_duplicate_validation_documents"] += 1
                 continue
             shingles = sampled_shingles(tokens)
