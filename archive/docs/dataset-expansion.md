@@ -150,17 +150,19 @@ _(koşular tamamlandıkça doldurulur)_
 | Mevcut corpus | 10.146B | 10.101B | 20.247B |
 | + sentetik programatik v1 train | 53.288M | 47.770M | 101.058M |
 | + sentetik takviye train | 2.128M | 1.973M | 4.101M |
-| + FineMath train (ODC-By) | — | 258.005M | 258.005M |
-| **Yeni toplam (staging corpus'a eklenirse)** | **10.201B** | **10.409B** | **20.610B** |
+| + FineMath train (bu oturum, ODC-By) | — | 258.005M | 258.005M |
+| + TR NuminaMath çevirisi train (Apache-2.0 üst kaynak) | 75.431M | — | 75.431M |
+| + OpenWebMath train (ODC-By) | — | 258.332M | 258.332M |
+| **Yeni toplam (staging corpus'a eklenirse)** | **10.276B** | **10.667B** | **20.944B** |
 
-Train dışı üretilenler: sentetik eval 3.858M token + FineMath eval 13.476M
-token (eğitime girmez). EN matematik yeni toplamı: 692M + 258M (FineMath)
-+ 11.9M (sentetik math) ≈ **962M**. TR matematik: 2.9M + 15.5M (sentetik
-math train) ≈ **18.4M** — hâlâ açığın en büyüğü (§7).
+Train dışı üretilenler: sentetik eval 3.858M + FineMath eval 13.476M +
+TR Numina eval 4.003M + OpenWebMath eval 13.899M token (eğitime girmez).
+EN matematik ≈ **1,22B**; TR matematik ≈ **93,8M** (2,9M mevcut + 15,5M
+sentetik + 75,4M TR Numina).
 
-**30B hedefine kalan:** ~9,4B token. Bu oturumun staging üretimi 363M
-train token'dır; hedefin tamamı değildir (bkz. §7'deki gerçekçi bileşim
-planı). Kalite barajı düşürülerek sayı tamamlanmadı.
+**30B hedefine kalan:** ~9,1B token. Staging train üretimi toplamı 697M
+token'dır; hedefin tamamı değildir (bkz. §7'deki gerçekçi bileşim planı).
+Kalite barajı düşürülerek sayı tamamlanmadı.
 
 ## 6. Corpus'a ekleme prosedürü (ana ajan koordinasyonuyla)
 
@@ -240,11 +242,16 @@ olarak kaldı (55 shard dosyasından 37'sinde en az bir link), birkaç çeviri
 seçimi zayıf ("ortasentri"). Merge öncesi link temizliği önerilir.
 TR matematik (staging eklenirse): 18.4M + 75.4M ≈ **93.8M token**.
 
-### 8.4 OpenWebMath (sürüyor)
+### 8.4 OpenWebMath (tamamlandı)
 
-`open-web-math/open-web-math` (ODC-By) streaming ingest, hedef 120K doküman,
-mevcut EN math'e karşı dedup, 15GB disk guard ile. Sonuçlar tamamlanınca §8.5'e
-işlenecek.
+`open-web-math/open-web-math` (ODC-By, Paster et al.) streaming ingest:
+146.109 satır tarandı, **train 114.130 doküman = 258.331.587 token**, eval
+5.870 doküman = 13.899.424 token. Red: too_short 11.315, repeated_lines
+7.700, duplicate (mevcut EN math'e karşı) 3.124, too_large 2.104,
+low_alpha 1.351, encoding 313, too_few_words 182, digit_heavy 18,
+benchmark_marker 2. Koleksiyon boyutu 1,32GB. EN matematik yeni toplamı
+(staging eklenirse): 692M + 258M FineMath + 258M OpenWebMath + 12M sentetik
+≈ **1,22B token**.
 
 ### 8.5 synth_v2 (sürüyor)
 
