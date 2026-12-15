@@ -96,6 +96,16 @@ yoksa bilgi tavanı pretraining ölçeğine mi bağlıdır?
 Bulgular bu sorulara tek tek cevap verecek şekilde §5'te
 düzenlenmiştir.
 
+Kapsam dışı bırakılanlar da bilinçlidir: karışık uzman (MoE)
+mimarisi baştan elendi — tek GPU'lu, az parametreli ve şeffaf
+bir aile hedeflendi. Sohbet davranışı ilk aşamada hedef değildir;
+önce ham metin tamamlama kalitesi ölçülür, yönerge uyumu ayrıca
+ve sonra ele alınır. Kod ve matematik, genel yetenekle birlikte
+izlenir ama ilk koşularda baskın hedef değildir. Bu kısıtlar
+makalenin iddiasını daraltır: Bozkurt, "tek GPU ile sıfırdan
+iki dilli küçük model eğitilebilir mi ve hangi bileşenler
+gerçekten işe yarar?" sorusuna ölçümlü cevaplar üretir.
+
 ## 2. İlgili çalışmalar
 
 - **Ölçek yasaları:** Chinchilla'nın compute-optimal token bütçesi
@@ -308,6 +318,16 @@ adından birebir sürdürülebilir. Uzun koşularda periyodik
 checkpoint kopyaları VM dışına alınır — oturum kaybı artık
 sonuç kaybı değildir.
 
+Veri akışı eğitimde akış (stream) moduyla belgeleri art arda
+dizerek sıralar; sequence sınırları doküman ortasında kesilebilir,
+bu yüzden BOS/EOS işaretleri modelin doküman sınırlarını
+öğrenmesinde tek sinyaldir. Her 1000 adımda bir, eğitimde
+görülmemiş holdout diliminden validation ölçülür; checkpoint
+aralığı bu ölçümle hizalıdır. Tohum ve veri parmak izi her
+checkpoint'e yazılır; farklı sözlükle resume reddedilir.
+Bu disiplin, uzun bulut koşularında kesinti sonrası birebir
+devamı ve sonuçların denetlenebilirliğini sağlar.
+
 ## 4. Deneysel kurulum
 
 - **Eşit bütçe pilotları:** tüm kollar aynı token bütçesi (131M),
@@ -399,6 +419,15 @@ kısa bütçede fayda değil yük olduğunu gösterir.
 | tr/general | 2,462 | 2,075 |
 | tr/history | 2,441 | 2,306 |
 | **Ortalama** | 2,187 | **2,085** |
+
+v3→v4 farkının anatomisi: token bütçesi 2,56 katına çıktı ve
+havuzdaki TR payı üç katına yaklaştı. En büyük düzelme TR
+genelde (−0,387) görülür; TR kültür plato yapar (−0,003),
+çünkü kültür metinleri havuzda görece az ve tekrarı yüksektir.
+İngilizce kategorilerin tümü −0,04…−0,07 iyileşir: 50M ölçeğinde
+İngilizce zaten doygunluğa yakındır, ek token getirisi azalmıştır.
+Bu tablo, sonraki ölçekte (150M) getirinin TR verisinden
+çok model kapasitesinden geleceğini düşündürür.
 
 ### 5.3 Referans benchmark (bits/byte, düşük iyi)
 
