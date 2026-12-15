@@ -395,6 +395,11 @@ devamı ve sonuçların denetlenebilirliğini sağlar.
 
 Hiperparametreler ve donanım:
 
+Hesap maliyeti, Colab'ın kredi birimiyle (CU — compute unit)
+ölçülür: bir A100 oturumu saatte yaklaşık 9,59 CU yazar. Metindeki
+"~47 CU" gibi ifadeler yaklaşık 4,9 saatlik bulut GPU süresi
+demektir; dolar karşılığı dönemsel aboneliğe göre değişir.
+
 | Kalem | Değer |
 | --- | --- |
 | Donanım | Colab A100 40 GB (tek GPU) |
@@ -720,6 +725,36 @@ python scripts/ref_benchmark.py eval
 Toplam bakiye yönetimi: her koşu öncesi kalan CU, adım hedefini
 belirler; hedef, bakiyeyi aşmayacak şekilde seçilir ve periyodik
 checkpoint yedekleri ilerlemeyi güvenceye alır.
+
+## Terimler ve Kısaltmalar
+
+| Terim | Anlamı |
+| --- | --- |
+| CU (compute unit) | Colab hesaplama kredisi; A100 oturumu ~9,59 CU/saat |
+| tok/sn | saniyede işlenen token sayısı (hız ölçüsü) |
+| TFLOPS / MFU | saniyedeki trilyon işlem; donanım kapasitesinin kullanım oranı |
+| Token / sözlük | metnin model girdisine çevrildiği en küçük parça; sözlük bu parçaların listesidir (16.384 girdi) |
+| Holdout | eğitimde hiç kullanılmayan, yalnızca ölçüm için ayrılan veri dilimi (%5) |
+| Perplexity (şaşkınlık) | exp(loss); modelin tahmin belirsizliğinin üstel karşılığı |
+| Nat | doğal logaritma cinsinden ortalama kayıp birimi |
+| Bits/byte | tokenizer'dan bağımsız kayıp: toplam NLL ÷ metin baytı; düşük iyi |
+| Shard | aynı biçimdeki dosyaların bölündüğü tek dosya parçası |
+| BTID | projenin ikili token dosyası biçimi (20 bayt başlık + uint16 tokenlar) |
+| Checkpoint | eğitim durumunun (ağırlık + optimizer + RNG) kaydedilmiş anlık görüntüsü |
+| Epoch | veri kümesinin baştan sona bir kez gösterilmesi |
+| Fertility | kelime başına düşen token sayısı; düşük iyi (daha verimli bölme) |
+| Minimal pair | tek ek/farkla bozulan cümle çifti; doğru olanın daha olası olması beklenir |
+| Greedy decoding | her adımda en olası tokeni seçen üretim (rastgelelik yok) |
+| Pretraining / SFT | genel metinle ön-eğitim / yönerge verisiyle ince ayar |
+| Overtraining | Chinchilla optimumunun üzerinde token görmek (küçük modelde çıkarım ekonomisi için) |
+| KV cache | çıkarımda geçmiş anahtar/değerlerin saklandığı bellek; dikkat maliyetini belirler |
+| GQA / MHA | grup sorgulu dikkat / çok başlıklı dikkat (KV başı sayısı farkı) |
+| RoPE | dönüşlü konum kodlaması; mesafe bilgisini açılara gömer |
+| BPE | bayt çifti birleştirme ile sözlük öğrenimi |
+| Dedup | yinelenen kayıtların elenmesi (exact ve yakın-kopya) |
+| Cosine schedule | öğrenme hızını kosinüs eğrisiyle düşüren zamanlama |
+| bf16 / autocast | 16-bit beyin kayan nokta; ileri geçişin otomatik düşük kesinlikle hesaplanması |
+| VM | bulut makinesi (Colab sanal makinesi) |
 
 ## Kaynakça (seçme)
 
