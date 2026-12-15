@@ -1,0 +1,105 @@
+"""Dataset expansion: programatik ureticiler + pack dogrulamalari."""
+
+import csv
+import random
+import struct
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "src"))
+
+from dataset_expansion.generators import (  # noqa: E402
+    GENERATORS,
+    generate_one,
+    holdout_key,
+    is_holdout,
+    skeleton,
+)
+from dataset_expansion.pack import norm_hash  # noqa: E402
+
+
+def test_all_generators_produce_verified_examples():
+    rng = random.Random(1234)
+    for gen in GENERATORS:
+        for lang in ("tr", "en"):
+            ex = gen(rng, lang)  # uretec kendi ic dogrulamasini gecemezse hata firlatir
+            assert ex.lang == lang
+            assert ex.text.strip()
+            assert ex.category in {"math", "logic", "science", "code", "concept", "instruction", "dialogue"}
+            assert ex.staging_category in {"math", "code", "general"}
+            assert 1 <= ex.difficulty <= 4
+            if ex.fmt == "sft":
+                assert "### Instruction:" in ex.text and "### Response:" in ex.text
+
+
+def test_holdout_is_template_level_and_deterministic():
+    seen_train_keys = set()
+    rng = random.Random(99)
+    n_eval = 0
+    for _ in range(4000):
+        ex = generate_one(rng, "tr")
+        key = holdout_key(ex)
+        if is_holdout(key):
+            n_eval += 1
+            assert key not in seen_train_keys
+        else:
+            seen_train_keys.add(key)
+    assert n_eval > 50  # eval bos degil
+
+
+def test_spatial_coordinates_match_moves():
+    import re
+    from dataset_expansion.generators import _logic_sets_spatial
+
+    rng = random.Random(7)
+    checked = 0
+    for _ in range(300):
+        ex = _logic_sets_spatial(rng, "en")
+        if ex.subcategory != "spatial":
+            continue
+        moves = re.findall(r"(\d+) steps (east|west|north|south)", ex.text)
+        if len(moves) != 4:
+            continue
+        dx = sum(int(n) * (1 if d == "east" else -1 if d == "west" else 0) for n, d in moves)
+        dy = sum(int(n) * (1 if d == "north" else -1 if d == "south" else 0) for n, d in moves)
+        m = re.search(r"\((-?\d+), (-?\d+)\)", ex.text)
+        assert m and (int(m.group(1)), int(m.group(2))) == (dx, dy), ex.text
+        checked += 1
+    assert checked > 50
+
+
+def test_skeleton_ignores_numbers():
+    assert skeleton("x = 42 ve 7") == skeleton("x = 5 ve 99")
+
+
+def test_pack_roundtrip(tmp_path):
+    vocab = ROOT / "data" / "tokenizer_16k_v2.vocab"
+    if not vocab.exists():
+        import pytest
+        pytest.skip("vocab yok (worktree'de data untracked)")
+    from dataset_expansion.pack import generate_pack
+
+    summary = generate_pack(tmp_path / "out", vocab, count_per_lang=60, seed=5, langs=("tr",))
+    assert summary["docs_new"]["tr"] == 60
+    assert summary["tokens_new"]["tr"] > 1000
+
+    from bozkurt.dataset.btid import HEADER_SIZE, load_shards
+
+    shards = load_shards(tmp_path / "out" / "tokenized")
+    total = sum(len(s) for s in shards)
+    for s in shards:
+        spans = s.document_spans()  # BOS/EOS dengesi
+        assert len(spans) >= 1
+        s.close()
+    rows = list(csv.DictReader(open(tmp_path / "out" / "manifest.csv", encoding="utf-8")))
+    assert len(rows) == 60
+    assert sum(int(r["tokens"]) for r in rows) == \
+        total + sum(int(r["tokens"]) for r in rows if r["split"] == "eval")
+    hashes = [r["doc_hash"] for r in rows]
+    assert len(set(hashes)) == len(hashes)  # exact dedup
+    # BTID basligi ham baytlarla da dogrulanir
+    p = next((tmp_path / "out" / "tokenized").rglob("*.btok"))
+    magic, version, _res, vocab_size, _fp = struct.Struct("<4sHHIQ").unpack(p.read_bytes()[:HEADER_SIZE])
+    assert magic == b"BTID" and version == 2 and vocab_size > 0

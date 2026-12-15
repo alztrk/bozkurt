@@ -1,0 +1,284 @@
+"""Sentetik uretimi BTID shard'larina + manifest'e paketler (atomik, resume'lu).
+
+Cikti duzeni (staging; mevcut corpus'a dogrudan yazmaz):
+  <out>/tokenized/<lang>/<staging_category>/shard_NNNNN.btok   (train/train)
+  <out>/eval/tokenized/<lang>/<staging_category>/shard_NNNNN.btok
+  <out>/manifest.csv          (tum dokumanlar; split kolonu ile)
+  <out>/summary.json
+
+Staging kategorisi mevcut (dil,kategori) katmanlariyla uyumludur
+(math/code/general) - subset.py'nin CATEGORY_SHARES'i bozulmaz. Ince
+kategori (logic/science/...) yalniz manifest'te tutulur; tokenlar birden
+fazla kategoriye sayilmaz.
+
+Kullanim:
+  python scripts/dataset_expansion/pack.py --out <dir> --count-per-lang 50000 \
+      --vocab <tokenizer_16k_v2.vocab> [--seed 20261215] [--resume]
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import random
+import re
+import struct
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "src"))
+
+from dataset_expansion.generators import generate_one, holdout_key, is_holdout, skeleton  # noqa: E402
+
+HEADER = struct.Struct("<4sHHIQ")
+HEADER_SIZE = HEADER.size
+MAX_SKELETON_PER_KEY = 6
+
+
+def norm_hash(text: str) -> str:
+    norm = re.sub(r"\s+", " ", text.lower()).strip()
+    return hashlib.sha256(norm.encode("utf-8")).hexdigest()
+
+
+def scan_existing_hashes(directory: Path | None) -> set[str]:
+    """Mevcut metin shard'larindaki kayitlarin normalize hash'leri (streaming)."""
+    hashes: set[str] = set()
+    if directory is None or not directory.is_dir():
+        return hashes
+    for path in sorted(directory.rglob("*.txt")):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for record in text.split("\n\n"):
+            if record.strip():
+                hashes.add(norm_hash(record))
+    return hashes
+
+
+class ShardWriter:
+    def __init__(self, directory: Path, vocab_size: int, fingerprint: int, max_tokens: int = 2_000_000):
+        self.directory = directory
+        self.vocab_size = vocab_size
+        self.fingerprint = fingerprint
+        self.max_tokens = max_tokens
+        self.index = 0
+        self.buffer: list[int] = []
+        self.doc_spans: list[tuple[int, int]] = []  # (doc_no_in_shard, token_len_with_bos_eos)
+        self.tokens = 0
+        self.docs = 0
+
+    def add(self, token_ids: list[int]) -> tuple[str, int]:
+        shard_name = f"shard_{self.index:05d}.btok"
+        self.buffer.extend(token_ids)
+        self.tokens += len(token_ids)
+        self.docs += 1
+        rec_no = len(self.doc_spans) + 1
+        self.doc_spans.append((rec_no, len(token_ids)))
+        return shard_name, rec_no
+
+    def maybe_flush(self) -> None:
+        if self.tokens >= self.max_tokens and self.buffer:
+            self._flush()
+
+    def _flush(self) -> None:
+        if not self.buffer:
+            return
+        self.directory.mkdir(parents=True, exist_ok=True)
+        final = self.directory / f"shard_{self.index:05d}.btok"
+        tmp = final.with_suffix(".btok.tmp")
+        # uint16 little-endian govde
+        import array
+        arr = array.array("H", self.buffer)
+        if sys.byteorder == "big":
+            arr.byteswap()
+        header = HEADER.pack(b"BTID", 2, 0, self.vocab_size, self.fingerprint)
+        with open(tmp, "wb") as fh:
+            fh.write(header)
+            fh.write(arr.tobytes())
+        tmp.replace(final)  # atomik ad degistirme
+        self.index += 1
+        self.buffer = []
+        self.doc_spans = []
+        self.tokens = 0
+
+    def flush(self) -> None:
+        self._flush()
+
+    @property
+    def next_index(self) -> int:
+        return self.index
+
+
+def load_vocab(vocab_path: Path):
+    from bozkurt.dataset.vocab import Vocab, fnv1a64
+    vocab = Vocab.load(vocab_path)
+    return vocab, fnv1a64(vocab_path.read_bytes())
+
+
+def generate_pack(out: Path, vocab_path: Path, count_per_lang: int, seed: int,
+                  langs=("tr", "en"), min_bytes: int = 180, min_words: int = 25,
+                  resume: bool = False, dedup_dirs: dict[str, Path] | None = None) -> dict:
+    vocab, fingerprint = load_vocab(vocab_path)
+    manifest_path = out / "manifest.csv"
+    existing_hashes: set[str] = set()
+    existing_rows: list[dict] = []
+    done_per_lang: dict[str, int] = {l: 0 for l in langs}
+    if resume and manifest_path.exists():
+        with open(manifest_path, newline="", encoding="utf-8") as fh:
+            for row in csv.DictReader(fh):
+                existing_rows.append(row)
+                existing_hashes.add(row["doc_hash"])
+                done_per_lang[row["lang"]] = done_per_lang.get(row["lang"], 0) + 1
+        print(f"resume: mevcut {len(existing_rows)} kayit yuklendi {done_per_lang}")
+    for lang in langs:
+        if dedup_dirs and lang in dedup_dirs:
+            extra = scan_existing_hashes(dedup_dirs[lang])
+            print(f"dedup karsilastirma {lang}: {len(extra)} mevcut hash")
+            existing_hashes |= extra
+
+    writers: dict[tuple[str, str, str], ShardWriter] = {}
+    skeleton_counts: dict[str, int] = {}
+    total_tokens = {l: 0 for l in langs}
+    total_docs = {l: 0 for l in langs}
+    attempts = {l: 0 for l in langs}
+
+    def writer_for(lang, staging, split):
+        key = (lang, staging, split)
+        if key not in writers:
+            base = out / ("eval" if split == "eval" else "tokenized") / lang / staging
+            # resume: mevcut BTID index'inden devam (dosya ezme yok)
+            start = 0
+            if base.is_dir():
+                idxs = []
+                for p in base.glob("shard_*.btok"):
+                    m = re.search(r"(\d+)", p.stem)
+                    if m:
+                        idxs.append(int(m.group(1)))
+                start = (max(idxs) + 1) if idxs else 0
+            w = ShardWriter(base, vocab.total_size, fingerprint)
+            w.index = start
+            writers[key] = w
+        return writers[key]
+
+    new_rows: list[dict] = []
+    seen: set[str] = set(existing_hashes)
+
+    for lang in langs:
+        rng = random.Random(seed + (0 if lang == "tr" else 1000003))
+        accepted = 0
+        generated_total = 0
+        # resume'da ayni deterministik sirayi yeniden kurup done kadarini atla
+        skip = done_per_lang.get(lang, 0)
+        skipped = 0
+        while accepted < count_per_lang:
+            attempts[lang] += 1
+            if attempts[lang] > count_per_lang * 40 + skip * 40 + 10000:
+                raise RuntimeError(f"{lang}: kabul edilebilir ornek uretilemedi (deneme limiti)")
+            ex = generate_one(rng, lang)
+            b = len(ex.text.encode("utf-8"))
+            if b < min_bytes or len(ex.text.split()) < min_words:
+                continue
+            h = norm_hash(ex.text)
+            if h in seen:
+                continue
+            sk = skeleton(ex.text)
+            if skeleton_counts.get(sk, 0) >= MAX_SKELETON_PER_KEY:
+                continue
+            generated_total += 1
+            if skipped < skip:
+                skipped += 1
+                seen.add(h)
+                skeleton_counts[sk] = skeleton_counts.get(sk, 0) + 1
+                continue
+            seen.add(h)
+            skeleton_counts[sk] = skeleton_counts.get(sk, 0) + 1
+            split = "eval" if is_holdout(holdout_key(ex)) else "train"
+            token_ids = vocab.encode_document(ex.text)
+            assert token_ids[0] == 256 and token_ids[-1] == 257
+            w = writer_for(lang, ex.staging_category, split)
+            shard_name, rec_no = w.add(token_ids)
+            w.maybe_flush()
+            new_rows.append({
+                "doc_hash": h, "split": split, "lang": lang,
+                "category": ex.category, "staging_category": ex.staging_category,
+                "subcategory": ex.subcategory, "family": ex.family, "variant": ex.variant,
+                "difficulty": ex.difficulty, "fmt": ex.fmt, "source": ex.source,
+                "chars": len(ex.text), "tokens": len(token_ids),
+                "shard": f"{ex.staging_category}/{shard_name}", "record": rec_no,
+            })
+            total_tokens[lang] += len(token_ids)
+            total_docs[lang] += 1
+            accepted += 1
+        print(f"{lang}: yeni {accepted} dokuman, {total_tokens[lang]:,} token")
+
+    for w in writers.values():
+        w.flush()
+
+    all_rows = existing_rows + new_rows
+    tmp_manifest = manifest_path.with_suffix(".csv.tmp")
+    fields = ["doc_hash", "split", "lang", "category", "staging_category", "subcategory",
+              "family", "variant", "difficulty", "fmt", "source", "chars", "tokens", "shard", "record"]
+    with open(tmp_manifest, "w", newline="", encoding="utf-8") as fh:
+        wr = csv.DictWriter(fh, fieldnames=fields)
+        wr.writeheader()
+        wr.writerows(all_rows)
+    tmp_manifest.replace(manifest_path)
+
+    summary_by: dict[str, dict] = {}
+    for row in all_rows:
+        key = f"{row['split']}/{row['lang']}/{row['category']}"
+        s = summary_by.setdefault(key, {"docs": 0, "tokens": 0})
+        s["docs"] += 1; s["tokens"] += int(row["tokens"])
+    summary = {
+        "source": "synthetic_programmatic_v1",
+        "seed": seed,
+        "count_per_lang_target_new": count_per_lang,
+        "attempts": attempts,
+        "tokens_new": total_tokens,
+        "docs_new": total_docs,
+        "tokens_total_manifest": sum(int(r["tokens"]) for r in all_rows),
+        "docs_total_manifest": len(all_rows),
+        "by_split_lang_category": summary_by,
+        "vocab_size": vocab.total_size,
+        "vocab_fingerprint": fingerprint,
+        "min_bytes": min_bytes, "min_words": min_words,
+        "skeleton_cap": MAX_SKELETON_PER_KEY,
+    }
+    (out / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    return summary
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Programatik sentetik veri -> BTID pack")
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--vocab", type=Path, default=ROOT / "data" / "tokenizer_16k_v2.vocab")
+    ap.add_argument("--count-per-lang", type=int, required=True)
+    ap.add_argument("--seed", type=int, default=20261215)
+    ap.add_argument("--langs", nargs="+", choices=("tr", "en"), default=("tr", "en"))
+    ap.add_argument("--min-bytes", type=int, default=180)
+    ap.add_argument("--min-words", type=int, default=25)
+    ap.add_argument("--resume", action="store_true")
+    ap.add_argument("--dedup-math-dir", type=Path, help="ornegin data/filtered/<dil>/math (dil bazinda: --dedup-math-dir-tr/en)")
+    ap.add_argument("--dedup-math-tr", type=Path, default=None)
+    ap.add_argument("--dedup-math-en", type=Path, default=None)
+    args = ap.parse_args()
+
+    dedup_dirs = {}
+    if args.dedup_math_tr:
+        dedup_dirs["tr"] = args.dedup_math_tr
+    if args.dedup_math_en:
+        dedup_dirs["en"] = args.dedup_math_en
+
+    if not args.vocab.exists():
+        raise SystemExit(f"vocab bulunamadi: {args.vocab}")
+    summary = generate_pack(args.out, args.vocab, args.count_per_lang, args.seed,
+                            tuple(args.langs), args.min_bytes, args.min_words,
+                            args.resume, dedup_dirs or None)
+    print(json.dumps(summary["tokens_new"], ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
