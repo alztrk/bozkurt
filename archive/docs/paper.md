@@ -436,6 +436,20 @@ bozulmasıyla eşleştirilir.
 
 ## 5. Sonuçlar
 
+#### Sonuçları okuma kılavuzu
+
+Sayıların ne anlama geldiği için üç çıpa veriyoruz. (i) **Kayıp:**
+16.384 girdilik sözlükte rastgele tahminin kaybı ln(16384) ≈ 9,70
+nat'tır (ppl 16.384). Bizim holdout ortalamamız 2,085 nat
+(ppl ≈ 8,0) demektir: model, doğru sonraki tokena ortalama
+~%12 olasılık verir — şansın (%0,006) yaklaşık 2.000 katı.
+Pilotlardaki 3,5 bandı ise ppl ≈ 34 demektir; farklar bu
+ölçekte bile anlamlıdır. (ii) **Bits/byte:** rastgele bayt
+tahmini 8 bits/byte verir; güçlü İngilizce modeller metinde
+~1,0 bandına iner. Bizim TR değerimiz 1,26, EN değerimiz
+1,47'dir (50M). (iii) **Gramer:** şans eşiği 107 çiftte
+53-54 doğrudur (%50); %85 (91/107) bu eşiğin açıkça üstündedir.
+
 ### 5.1 Pilotlar (2000 adım, final validation)
 
 | Kol | Kayıp | Süre |
@@ -513,6 +527,13 @@ doğal sonucudur. GPT-2'nin Türkçe'deki çöküşü (3,05) ve
 Türkçe'ye aktarım sınırını gösterir. Kodda SmolLM2 ailesinin
 üstünlüğü, pay ve bütçe kombinasyonunun ürünüdür; bizim
 kod payımız %8,3 ile hedeflenen %15'in altındadır.
+
+Bits/byte ölçeğini şöyle okuyun: 8,0 rastgele demektir; 2,0
+zayıf ama metni tanıyan bir model; 1,0–1,5 güçlü model bandıdır.
+SmolLM2-360M'ın EN'deki 1,037'si bu bandın alt ucudur, bizim
+TR 1,259'umuz aynı bandın içindedir. Farklar 0,1 bits/byte
+mertebesinde bile anlamlıdır, çünkü metnin toplam baytına
+çarpıldığında büyük olasılık farkına karşılık gelirler.
 
 ### 5.4 Türkçe gramer (107 çift)
 
