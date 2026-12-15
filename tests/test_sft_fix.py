@@ -108,5 +108,25 @@ class MaskedValidationIntegrationTests(unittest.TestCase):
             self.assertLess(vals[-1], vals[0] * 0.8)
 
 
+class LoopDetachTests(unittest.TestCase):
+    def test_detach_between_passes_keeps_gradients(self) -> None:
+        from bozkurt.config import ModelConfig
+        from bozkurt.model.transformer import CausalTransformer
+
+        cfg = ModelConfig(d_model=32, n_layers=2, n_heads=4, ffn_dim=64,
+                          vocab_size=512, max_seq_len=16, loop_count=2,
+                          loop_detach_between=True)
+        model = CausalTransformer(cfg)
+        model.train()
+        ids = torch.randint(0, 512, (2, 8))
+        loss = model(ids).float().mean()
+        loss.backward()
+        for param in model.parameters():
+            if param.grad is not None:
+                self.assertTrue(torch.isfinite(param.grad).all())
+        self.assertIsNotNone(model.token_embedding.weight.grad)
+        self.assertGreater(float(model.token_embedding.weight.grad.abs().sum()), 0.0)
+
+
 if __name__ == "__main__":
     unittest.main()

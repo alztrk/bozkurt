@@ -945,6 +945,8 @@ def main() -> None:
                         help="Fused RMSNorm kerneli kullan (perf)")
     parser.add_argument("--rope-cache", action="store_true",
                         help="RoPE cos/sin tablosunu katmanlar arasi paylas (perf)")
+    parser.add_argument("--loop-detach-between", action="store_true",
+                        help="Loop gecisleri arasi truncated backprop (recurrent deney)")
     parser.add_argument("--checkpoint-mirror-dir", type=Path, default=None,
                         help="Kalıcı aynalama dizini (asenkron kopya + sha256)")
     parser.add_argument("--checkpoint-mirror-keep", type=int, default=3,
@@ -987,11 +989,12 @@ def main() -> None:
             config_override or get_model_config(args.model_size),
             mtp_depth=args.mtp_depth,
         )
-    if args.fused_rms_norm or args.rope_cache:
+    if args.fused_rms_norm or args.rope_cache or args.loop_detach_between:
         config_override = replace(
             config_override or get_model_config(args.model_size),
             fused_rms_norm=args.fused_rms_norm,
             rope_cache=args.rope_cache,
+            loop_detach_between=args.loop_detach_between,
         )
     settings = TrainSettings(
         data_dir=args.data, output=args.output, steps=args.steps,
