@@ -522,6 +522,14 @@ yapıldığında küçük bileşenler bile güvenle seçilebiliyor.
 Negatif sonuçların (MTP, ternary++, loop) kayda geçmesi,
 aynı deneylerin tekrarını önler ve bütçeyi korur.
 
+Çıkarım perspektifi de tartışmaya değer: 50M–150M sınıfı modeller
+tek GPU'da ve hatta uç cihazlarda çalışabildiği için, bu ölçekte
+kazanılan her kalite birimi doğrudan hizmet kalitesine yansır.
+Tersine, spekülatif çıkarım (MTP taslağı, DFlash) bu ölçekte
+henüz net kazanç sunmuyor: taslak kabul oranı küçük modelin
+kalitesiyle sınırlı. Bu yüzden yatırım sırası bilinçli olarak
+pretraining kalitesi → SFT → çıkarım optimizasyonu biçimindedir.
+
 ## 7. Sınırlılıklar ve gelecek iş
 
 - 150M koşusu (2,29B token) sürmektedir; tam Chinchilla bütçesi
@@ -542,6 +550,22 @@ TR kod derlemi yoktur. (4) SFT verisi çeviri kaynaklıdır;
 Marian çeviri hataları etikete karışır. (5) İnsan değerlendirmesi
 ve standart görev kümeleri yoktur; üretim kalitesi prob
 incelemesine dayanır.
+
+Sayısal sınırlılıklar: pilotların tümü tek tohumla koşuldu;
+±0,02 nat altı farklar gürültü sayılmalıdır. Bits/byte hesabı
+48 dokümana, gramer hesabı 107 çifte dayanır; alt grup
+farklarında güven aralıkları geniştir. v3→v4 karşılaştırması
+tarif ve veriyi birlikte değiştirdiği için nedensel okuma
+yapılamaz; AB karşılaştırmaları yalnızca pilotlardadır.
+Veri sınırlılıkları: Fine-News lisansı etiketsizdir ve
+kullanımı proje kapsamında istisna olarak işaretlenmiştir;
+TR matematik ve TR kod payları hedefin altındadır; kategori
+etiketleri anahtar-kelime kuralıyla üretilir ve gürültülüdür.
+SFT verisi çeviri kaynaklıdır; çeviri hataları eğitime karışır.
+Son olarak sözlük (16.384) proje boyunca donduruldu: TR
+fertility'si EN'den %19 kötüdür (%2,563'e karşı %2,153);
+daha büyük ya da yeniden dengelenmiş bir sözlük bu farkı
+azaltabilirdi, ancak checkpoint uyumluluğu bunu engelledi.
 
 ## Ek: Yeniden üretilebilirlik
 
