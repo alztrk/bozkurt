@@ -179,12 +179,6 @@ pub struct FilterReport {
     pub language_rows: Vec<(String, usize, String, f64)>,
 }
 
-const DEDUP_PARTITIONS: usize = 256;
-
-fn partition_of_hash(hash: u64) -> usize {
-    (hash % DEDUP_PARTITIONS as u64) as usize
-}
-
 /// `shard_00042.txt` benzeri bir addaki sayiyi `start_index` kadar kaydirir.
 /// Sayi bulunamazsa hata: cakismayi onlemek icin adlandirma kurali zorunlu.
 pub fn offset_shard_name(name: &str, start_index: usize) -> Result<String, String> {
@@ -212,12 +206,62 @@ pub fn offset_shard_name(name: &str, start_index: usize) -> Result<String, Strin
     ))
 }
 
-fn process_shard(
+#[derive(Clone, Copy)]
+struct RecordVerdict {
+    hash: u64,
+    conf: f32,
+    lang: u8,
+    reason: u8, // 0 = aday; 1 invalid_utf8, 2 too_short, 3 too_few_words, 4 control_noise, 5 low_letter_ratio, 6 repeated_char, 7 too_large
+}
+
+fn reason_str(code: u8) -> &'static str {
+    match code {
+        1 => "invalid_utf8",
+        2 => "too_short",
+        3 => "too_few_words",
+        4 => "control_noise",
+        5 => "low_letter_ratio",
+        6 => "repeated_char",
+        7 => "too_large",
+        _ => "duplicate",
+    }
+}
+
+fn reason_code(reason: &str) -> u8 {
+    match reason {
+        "invalid_utf8" => 1,
+        "too_short" => 2,
+        "too_few_words" => 3,
+        "control_noise" => 4,
+        "low_letter_ratio" => 5,
+        "repeated_char" => 6,
+        _ => 7,
+    }
+}
+
+fn lang_code(lang: &str) -> u8 {
+    match lang {
+        "tr" => 1,
+        "en" => 2,
+        "und" => 3,
+        _ => 0,
+    }
+}
+
+fn lang_str(code: u8) -> &'static str {
+    match code {
+        1 => "tr",
+        2 => "en",
+        3 => "und",
+        _ => "other",
+    }
+}
+
+/// Faz 1: shard'i kalite+hash yonunden inceler (yazmaz, dedup karari vermez).
+fn analyze_shard(
     shard: &Path,
-    output: &Path,
-    seen: &[Mutex<HashSet<u64>>],
     start_index: usize,
-) -> Result<(usize, Vec<(String, usize, String)>, Vec<(String, usize, String, f64)>), String> {
+) -> Result<(String, Vec<RecordVerdict>), String> {
     let input_name = shard
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -225,41 +269,75 @@ fn process_shard(
     let shard_name = offset_shard_name(&input_name, start_index)?;
     let bytes = fs::read(shard).map_err(|e| e.to_string())?;
     let spans = split_raw_spans(&bytes);
+    let mut verdicts = Vec::with_capacity(spans.len());
+    let mut hash_buf: Vec<u8> = Vec::new();
+    for &(start, end) in &spans {
+        let text = match std::str::from_utf8(&bytes[start..end]) {
+            Ok(t) => t,
+            Err(_) => {
+                verdicts.push(RecordVerdict { hash: 0, conf: 0.0, lang: 0, reason: 1 });
+                continue;
+            }
+        };
+        if let Some(reason) = rejection_reason(text) {
+            verdicts.push(RecordVerdict {
+                hash: 0,
+                conf: 0.0,
+                lang: 0,
+                reason: reason_code(reason),
+            });
+            continue;
+        }
+        let hash = normalized_hash_into(text, &mut hash_buf);
+        let (lang, confidence) = detect_language(text);
+        verdicts.push(RecordVerdict {
+            hash,
+            conf: confidence as f32,
+            lang: lang_code(lang),
+            reason: 0,
+        });
+    }
+    Ok((shard_name, verdicts))
+}
+
+/// Faz 2: deterministik dedup karariyla (accept) shard'i yazar.
+fn write_filtered_shard(
+    shard: &Path,
+    output: &Path,
+    shard_name: &str,
+    verdicts: &[RecordVerdict],
+    accept: &[bool],
+) -> Result<(usize, Vec<(String, usize, String)>, Vec<(String, usize, String, f64)>), String> {
+    let bytes = fs::read(shard).map_err(|e| e.to_string())?;
+    let spans = split_raw_spans(&bytes);
     let mut out = BufWriter::with_capacity(
         256 * 1024,
-        fs::File::create(output.join(&shard_name))
+        fs::File::create(output.join(shard_name))
             .map_err(|e| format!("cikti shard olusturulamadi: {e}"))?,
     );
     let mut accepted = 0usize;
     let mut rows: Vec<(String, usize, String)> = Vec::new();
     let mut language_rows: Vec<(String, usize, String, f64)> = Vec::new();
-    let mut hash_buf: Vec<u8> = Vec::new();
     for (index, &(start, end)) in spans.iter().enumerate() {
         let record_number = index + 1;
-        let text = match std::str::from_utf8(&bytes[start..end]) {
-            Ok(t) => t,
-            Err(_) => {
-                rows.push((shard_name.clone(), record_number, "invalid_utf8".into()));
-                continue;
-            }
-        };
-        if let Some(reason) = rejection_reason(text) {
-            rows.push((shard_name.clone(), record_number, reason.to_string()));
+        let verdict = &verdicts[index];
+        if verdict.reason != 0 {
+            rows.push((shard_name.to_string(), record_number, reason_str(verdict.reason).into()));
             continue;
         }
-        let hash = normalized_hash_into(text, &mut hash_buf);
-        let partition = &seen[partition_of_hash(hash)];
-        let mut guard = partition.lock().unwrap_or_else(|e| e.into_inner());
-        if !guard.insert(hash) {
-            rows.push((shard_name.clone(), record_number, "duplicate".into()));
+        if !accept[index] {
+            rows.push((shard_name.to_string(), record_number, "duplicate".into()));
             continue;
         }
-        drop(guard);
+        let text = std::str::from_utf8(&bytes[start..end]).unwrap_or("");
         accepted += 1;
-        let (lang, confidence) = detect_language(&text);
-        // Manifest kayit numarasi cikti shard'indaki accepted sirayi gosterir
-        // (tokenizer filtrelenmis shard'i okurken hizalanmasi icin).
-        language_rows.push((shard_name.clone(), accepted, lang.to_string(), confidence));
+        // Manifest kayit numarasi cikti shard'indaki accepted sirayi gosterir.
+        language_rows.push((
+            shard_name.to_string(),
+            accepted,
+            lang_str(verdict.lang).to_string(),
+            verdict.conf as f64,
+        ));
         writeln!(out, "{text}\n").map_err(|e| e.to_string())?;
     }
     out.flush().map_err(|e| e.to_string())?;
@@ -268,8 +346,8 @@ fn process_shard(
 
 /// Castirici adim: input dir altindaki .txt shard'lari `workers` is parcacigiyla
 /// filtreler. Cikti dizini yeni ya da bos olmalidir; girdi dosyalarina dokunulmaz.
-/// Not: paralel kopya elemede hangi shard'in ilk kopyayi tutacagi is parcacigi
-/// zamanlamasina baglidir (toplam kabul/duplikasyon sayisi deterministiktir).
+/// Dedup deterministiktir: inceleme paralel, kabul karari shard sirasiyla
+/// tek parcacikta verilir (ilk kopya her zaman tutulur).
 pub fn run_filter(
     input: &Path,
     output: &Path,
@@ -310,18 +388,67 @@ pub fn run_filter(
     }
     shards.sort();
 
-    let seen: Vec<Mutex<HashSet<u64>>> = (0..DEDUP_PARTITIONS)
-        .map(|_| Mutex::new(HashSet::new()))
-        .collect();
-    let next_shard = AtomicUsize::new(0);
     let shard_refs: Vec<&Path> = shards.iter().map(PathBuf::as_path).collect();
 
+    // Faz 1 (paralel): kalite + hash incelemesi, yazma yok.
+    let next_shard = AtomicUsize::new(0);
+    let analyzed: Vec<Vec<RecordVerdict>> = std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for _ in 0..workers {
+            let next_ref = &next_shard;
+            let shards_ref = &shard_refs;
+            handles.push(scope.spawn(move || {
+                let mut local: Vec<(usize, Vec<RecordVerdict>)> = Vec::new();
+                loop {
+                    let index = next_ref.fetch_add(1, Ordering::SeqCst);
+                    if index >= shards_ref.len() {
+                        break;
+                    }
+                    let (_name, verdicts) = analyze_shard(shards_ref[index], start_index)?;
+                    local.push((index, verdicts));
+                }
+                Ok::<Vec<(usize, Vec<RecordVerdict>)>, String>(local)
+            }));
+        }
+        let mut slots: Vec<Option<Vec<RecordVerdict>>> =
+            (0..shard_refs.len()).map(|_| None).collect();
+        for handle in handles {
+            match handle.join() {
+                Ok(Ok(partial)) => {
+                    for (index, verdicts) in partial {
+                        slots[index] = Some(verdicts);
+                    }
+                }
+                Ok(Err(message)) => return Err(message),
+                Err(_) => return Err("is parcacigi panikledi".to_string()),
+            }
+        }
+        Ok::<Vec<Vec<RecordVerdict>>, String>(
+            slots.into_iter().map(|s| s.unwrap_or_default()).collect(),
+        )
+    })?;
+
+    // Deterministik dedup: shard sirasiyla ilk kopya tutulur.
+    let mut seen: HashSet<u64> = HashSet::new();
+    let accepts: Vec<Vec<bool>> = analyzed
+        .iter()
+        .map(|verdicts| {
+            verdicts
+                .iter()
+                .map(|v| v.reason == 0 && seen.insert(v.hash))
+                .collect()
+        })
+        .collect();
+
+    // Faz 2 (paralel): kararlara gore yazma.
+    let next_shard = AtomicUsize::new(0);
     let partials: Vec<FilterReport> = std::thread::scope(|scope| {
         let mut handles = Vec::new();
         for _ in 0..workers {
-            let seen_ref = &seen;
             let next_ref = &next_shard;
             let shards_ref = &shard_refs;
+            let analyzed_ref = &analyzed;
+            let accepts_ref = &accepts;
             let output_ref = output;
             handles.push(scope.spawn(move || {
                 let mut local = FilterReport::default();
@@ -330,11 +457,22 @@ pub fn run_filter(
                     if index >= shards_ref.len() {
                         break;
                     }
-                    let (accepted, rows, language_rows) =
-                        process_shard(shards_ref[index], output_ref, seen_ref, start_index)?;
+                    let shard = shards_ref[index];
+                    let input_name = shard
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    let shard_name = offset_shard_name(&input_name, start_index)?;
+                    let (accepted, rows, language_rows) = write_filtered_shard(
+                        shard,
+                        output_ref,
+                        &shard_name,
+                        &analyzed_ref[index],
+                        &accepts_ref[index],
+                    )?;
                     local.accepted += accepted;
                     local.language_rows.extend(language_rows);
-                    for (shard, number, reason) in rows {
+                    for (shard_name, number, reason) in rows {
                         *local
                             .rejected
                             .entry(match reason.as_str() {
@@ -348,7 +486,7 @@ pub fn run_filter(
                                 _ => "too_short",
                             })
                             .or_insert(0) += 1;
-                        local.rows.push((shard, number, reason));
+                        local.rows.push((shard_name, number, reason));
                     }
                 }
                 Ok::<FilterReport, String>(local)
@@ -447,6 +585,7 @@ pub fn fnv1a64(bytes: &[u8]) -> u64 {
 pub struct Vocab {
     pub entries: Vec<Vec<u8>>,
     index: HashMap<Vec<u8>, u16>,
+    max_len: usize,
 }
 
 impl Vocab {
@@ -455,7 +594,12 @@ impl Vocab {
         for (offset, entry) in entries.iter().enumerate() {
             index.insert(entry.clone(), FIRST_LEARNED_ID + offset as u16);
         }
-        Self { entries, index }
+        let max_len = entries.iter().map(|e| e.len()).max().unwrap_or(0);
+        Self {
+            entries,
+            index,
+            max_len,
+        }
     }
 
     pub fn total_size(&self) -> usize {
@@ -463,7 +607,7 @@ impl Vocab {
     }
 
     fn longest_match(&self, bytes: &[u8], pos: usize) -> Option<(u16, usize)> {
-        let max_len = 8.min(bytes.len() - pos);
+        let max_len = self.max_len.min(bytes.len() - pos);
         for len in (2..=max_len).rev() {
             if let Some(&id) = self.index.get(&bytes[pos..pos + len]) {
                 return Some((id, len));
@@ -509,9 +653,11 @@ impl Vocab {
                 UNK_ID => out.push(b'?'),
                 _ => {
                     let index = (token - FIRST_LEARNED_ID) as usize;
-                    if let Some(entry) = self.entries.get(index) {
-                        out.extend_from_slice(entry);
-                    }
+                    let entry = self
+                        .entries
+                        .get(index)
+                        .unwrap_or_else(|| panic!("gecersiz token kimligi: {token}"));
+                    out.extend_from_slice(entry);
                 }
             }
         }
@@ -593,7 +739,7 @@ fn trim_to_utf8(slice: &[u8]) -> &[u8] {
     }
 }
 
-fn count_substrings<'a>(texts: &'a [String], counts: &mut HashMap<&'a [u8], u64>) {
+fn count_substrings(texts: &[String], counts: &mut HashMap<Vec<u8>, u64>) {
     for text in texts {
         let bytes = text.as_bytes();
         let boundaries: Vec<usize> = text
@@ -606,17 +752,17 @@ fn count_substrings<'a>(texts: &'a [String], counts: &mut HashMap<&'a [u8], u64>
                 let Some(&end) = boundaries.get(char_index + char_len) else {
                     break;
                 };
-                *counts.entry(&bytes[start..end]).or_insert(0) += 1;
+                *counts.entry(bytes[start..end].to_vec()).or_insert(0) += 1;
             }
         }
     }
 }
 
 fn select_entries(
-    counts: &HashMap<&[u8], u64>,
+    counts: &HashMap<Vec<u8>, u64>,
     wanted: usize,
 ) -> Vec<Vec<u8>> {
-    let mut scored: Vec<(&&[u8], u64)> = counts.iter().map(|(k, &v)| (k, v)).collect();
+    let mut scored: Vec<(&Vec<u8>, u64)> = counts.iter().map(|(k, &v)| (k, v)).collect();
     scored.sort_by(|a, b| {
         let score_a = b.1 * (b.0.len() as u64 - 1);
         let score_b = a.1 * (a.0.len() as u64 - 1);
@@ -637,7 +783,8 @@ pub fn train_vocab(
     if !(260..=65535).contains(&vocab_size) {
         return Err("vocab_size 260..=65535 araliginda olmali (u16 token siniri)".to_string());
     }
-    let mut texts: Vec<String> = Vec::new();
+    // Akisli sayim: ornek metinlerin tamami bellekte tutulmaz.
+    let mut counts = HashMap::new();
     for shard in shards {
         let bytes = fs::read(shard).map_err(|e| e.to_string())?;
         if bytes.is_empty() {
@@ -646,21 +793,16 @@ pub fn train_vocab(
         let sample: &[u8] = if bytes.len() <= sample_bytes_per_shard {
             &bytes
         } else {
-            let file_name = shard
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let offset = (fnv1a64(file_name.as_bytes()) % bytes.len() as u64) as usize;
+            let offset =
+                (fnv1a64(shard.to_string_lossy().as_bytes()) % bytes.len() as u64) as usize;
             let end = (offset + sample_bytes_per_shard).min(bytes.len());
             &bytes[offset..end]
         };
         let trimmed = trim_to_utf8(sample);
         if let Ok(text) = std::str::from_utf8(trimmed) {
-            texts.push(text.to_string());
+            count_substrings(std::slice::from_ref(&text.to_string()), &mut counts);
         }
     }
-    let mut counts = HashMap::new();
-    count_substrings(&texts, &mut counts);
     Ok(select_entries(&counts, vocab_size - 260))
 }
 
@@ -691,8 +833,10 @@ pub fn train_vocab_balanced(
             }
         }
     }
-    let mut by_lang: HashMap<String, Vec<String>> = HashMap::new();
-    for shard in shards {
+    // Akisli iki gecis: kayitlar bellekte biriktirilmez.
+    // Gecis 1: dil bayt toplamlari; Gecis 2..5: butce dolana dek sayac.
+    let lang_of_ref = &lang_of;
+    let record_lang = |shard: &Path, index: usize| -> String {
         let shard_name = shard
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -710,20 +854,23 @@ pub fn train_vocab_balanced(
                 .unwrap_or_else(|_| relative_name.clone()),
             None => relative_name.clone(),
         };
+        lang_of_ref
+            .get(&(root_relative_name, index + 1))
+            .or_else(|| lang_of_ref.get(&(relative_name, index + 1)))
+            .or_else(|| lang_of_ref.get(&(shard_name, index + 1)))
+            .cloned()
+            .unwrap_or_else(|| "other".to_string())
+    };
+    let mut lang_bytes: HashMap<String, usize> = HashMap::new();
+    for shard in shards {
         let text = fs::read_to_string(shard).map_err(|e| e.to_string())?;
-        for (index, record) in split_records(&text).iter().enumerate() {
-            let lang = lang_of
-                .get(&(root_relative_name.clone(), index + 1))
-                .or_else(|| lang_of.get(&(relative_name.clone(), index + 1)))
-                .or_else(|| lang_of.get(&(shard_name.clone(), index + 1)))
-                .cloned()
-                .unwrap_or_else(|| "other".to_string());
-            by_lang.entry(lang).or_default().push(record.clone());
+        for (index, record) in split_records(&text).into_iter().enumerate() {
+            *lang_bytes.entry(record_lang(shard, index)).or_insert(0) += record.len();
         }
     }
     // TR ve EN ikisi de varsa diger etiketleri (other/und) orneklem disina al:
     // amac iki dilde esit butce; kod kayitlari byte fallback ile yine kodlanir.
-    let mut languages: Vec<String> = by_lang.keys().cloned().collect();
+    let mut languages: Vec<String> = lang_bytes.keys().cloned().collect();
     if languages.iter().any(|l| l == "tr") && languages.iter().any(|l| l == "en") {
         languages.retain(|l| l == "tr" || l == "en");
     }
@@ -732,23 +879,28 @@ pub fn train_vocab_balanced(
     }
     let total_budget = sample_bytes_per_shard * shards.len();
     let per_lang_budget = total_budget / languages.len();
-    let mut texts: Vec<String> = Vec::new();
-    for lang in &languages {
-        let records = &by_lang[lang];
-        let mut used = 0usize;
-        let mut index = 0usize;
-        while used < per_lang_budget && !records.is_empty() {
-            let record = &records[index % records.len()];
-            texts.push(record.clone());
-            used += record.len();
-            index += 1;
-            if index >= records.len() * 4 {
-                break;
+    let mut counts = HashMap::new();
+    let mut taken: HashMap<String, usize> = HashMap::new();
+    for _cycle in 0..4 {
+        if languages.iter().all(|l| taken.get(l).copied().unwrap_or(0) >= per_lang_budget) {
+            break;
+        }
+        for shard in shards {
+            let text = fs::read_to_string(shard).map_err(|e| e.to_string())?;
+            for (index, record) in split_records(&text).into_iter().enumerate() {
+                let lang = record_lang(shard, index);
+                if !languages.contains(&lang) {
+                    continue;
+                }
+                let used = taken.entry(lang.clone()).or_insert(0);
+                if *used >= per_lang_budget {
+                    continue;
+                }
+                count_substrings(std::slice::from_ref(&record), &mut counts);
+                *used += record.len();
             }
         }
     }
-    let mut counts = HashMap::new();
-    count_substrings(&texts, &mut counts);
     Ok(select_entries(&counts, vocab_size - 260))
 }
 
@@ -802,6 +954,9 @@ pub fn read_btok(path: &Path) -> Result<(usize, u64, Vec<u16>), String> {
         for (dst, chunk) in tokens.iter_mut().zip(bytes[20..].chunks_exact(2)) {
             *dst = u16::from_le_bytes(chunk.try_into().unwrap());
         }
+    }
+    if tokens.iter().any(|&t| (t as u32) >= vocab_size as u32) {
+        return Err(format!("shard token degeri sozluk disinda: {}", path.display()));
     }
     Ok((vocab_size, fingerprint, tokens))
 }
@@ -1122,6 +1277,25 @@ impl BufferWriter {
 /// Boyut bazli ic ice alt kume uretimi (bkz. Python subset.build_subset).
 /// Hash'ler tek paralel geciste hesaplanip saklanir; yazma seri ve sirali
 /// oldugu icin cikti Python surumuyle ayni dokuman secimini uretir.
+fn clean_btok_files(dir: &Path) {
+    if !dir.exists() {
+        return;
+    }
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        if let Ok(entries) = fs::read_dir(&current) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().is_some_and(|e| e == "btok") {
+                    let _ = fs::remove_file(path);
+                }
+            }
+        }
+    }
+}
+
 pub fn run_subset(
     master: &Path,
     output: &Path,
@@ -1130,6 +1304,11 @@ pub fn run_subset(
     workers: usize,
 ) -> Result<SubsetReport, String> {
     let workers = workers.max(1);
+    if let (Ok(m), Ok(o)) = (fs::canonicalize(master), fs::canonicalize(output)) {
+        if m == o {
+            return Err("cikti dizini master havuz ile ayni olamaz (temizlik veriyi siler)".to_string());
+        }
+    }
     let fraction = subset_fraction(size_name)?;
     let holdout_fraction = 0.05f64;
     let shard_max_tokens = 2_000_000usize;
@@ -1272,6 +1451,15 @@ pub fn run_subset(
         .iter()
         .map(|(s, p)| (s.clone(), (targets[s] / (*p as f64).max(1.0)).min(1.0)))
         .collect();
+
+    // Bayat shard kalmasin: onceki kusaktaki .btok dosyalari temizlenir.
+    clean_btok_files(output);
+    clean_btok_files(
+        &output
+            .parent()
+            .map(|p| p.join("holdout"))
+            .unwrap_or_else(|| PathBuf::from("holdout")),
+    );
 
     // Seri yazma asamas: shard sirasiyla, dokuman sinirli bolmeli.
     fs::create_dir_all(output).map_err(|e| e.to_string())?;
@@ -1507,8 +1695,10 @@ pub fn unpack_btok_dir(
                     ZlibDecoder::new(&compressed[..])
                         .read_to_end(&mut data)
                         .map_err(|e| format!("{}: {e}", path.display()))?;
-                    if data.len() < 20 || &data[0..4] != b"BTID" {
-                        return Err(format!("acilan veri BTID degil: {}", path.display()));
+                    if data.len() < 20 || &data[0..4] != b"BTID"
+                        || u16::from_le_bytes(data[4..6].try_into().unwrap()) != 2
+                    {
+                        return Err(format!("acilan veri BTID v2 degil: {}", path.display()));
                     }
                     let relative = path.strip_prefix(source_ref).unwrap_or(path);
                     let target = output_ref.join(relative).with_extension("");
@@ -1769,6 +1959,86 @@ fn next_shard_index(directory: &Path) -> usize {
     best.map(|b| b + 1).unwrap_or(0)
 }
 
+/// Exact (normalize) kopya denetimi: toplam/benzersiz kayit sayisi.
+/// Hash'ler sirali Vec'te tutulur (HashSet'e gore dusuk bellek).
+pub fn dedup_audit(dir: &Path) -> Result<(usize, usize), String> {
+    let files = collect_txt_files(dir)?;
+    let mut hashes: Vec<u64> = Vec::new();
+    let mut buf: Vec<u8> = Vec::new();
+    let mut total = 0usize;
+    for path in &files {
+        let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+        for record in split_records(&text) {
+            hashes.push(normalized_hash_into(&record, &mut buf));
+            total += 1;
+        }
+    }
+    hashes.sort_unstable();
+    hashes.dedup();
+    Ok((total, hashes.len()))
+}
+
+fn word_hash(word: &str, buf: &mut Vec<u8>) -> u64 {
+    normalized_hash_into(word, buf)
+}
+
+/// MinHash (bottom-k) ile yakin-kopya aday ciftleri sayisi (LSH banding).
+/// Shingle = 5 kelime; sketch = en kucuk 32 shingle hash'i; bant = 4'luk
+/// dilimler (8 bant). Ileirde tam near-dedup icin aday uretici olarak kullanilir.
+pub fn near_dup_candidates(dir: &Path, limit_records: usize) -> Result<(usize, usize), String> {
+    let files = collect_txt_files(dir)?;
+    let mut seen_bands: HashMap<u64, u32> = HashMap::new();
+    let mut buf: Vec<u8> = Vec::new();
+    let mut scanned = 0usize;
+    let mut candidates = 0usize;
+    'outer: for path in &files {
+        let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+        for record in split_records(&text) {
+            if scanned >= limit_records {
+                break 'outer;
+            }
+            scanned += 1;
+            let words: Vec<&str> = record.split_whitespace().collect();
+            if words.len() < 5 {
+                continue;
+            }
+            let wh: Vec<u64> = words.iter().map(|w| word_hash(w, &mut buf)).collect();
+            let mut sketch: Vec<u64> = Vec::new();
+            for win in wh.windows(5) {
+                let mut h: u64 = 0xcbf29ce484222325;
+                for &x in win {
+                    h ^= x;
+                    h = h.wrapping_mul(0x100000001b3);
+                }
+                match sketch.binary_search(&h) {
+                    Ok(_) => {}
+                    Err(pos) => {
+                        if sketch.len() < 32 {
+                            sketch.insert(pos, h);
+                        } else if pos < 32 {
+                            sketch.insert(pos, h);
+                            sketch.truncate(32);
+                        }
+                    }
+                }
+            }
+            if sketch.len() < 32 {
+                continue;
+            }
+            for band in 0..8 {
+                let mut key: u64 = 0x9E3779B97F4A7C15 ^ (band as u64).wrapping_mul(0xBF58476D1CE4E5B9);
+                for &v in &sketch[band * 4..band * 4 + 4] {
+                    key ^= v.wrapping_add(0x9E3779B97F4A7C15 + (key << 6) + (key >> 2));
+                }
+                if seen_bands.insert(key, scanned as u32).is_none() {
+                    candidates += 1;
+                }
+            }
+        }
+    }
+    Ok((scanned, candidates))
+}
+
 /// Filtreli havuzu (kaynak manifesti opsiyonel) dil kategorilerine ekler;
 /// mevcut shard numaralandirma korunur, manifest'e satirlar appenda yazilir.
 pub fn append_classified(
@@ -1805,7 +2075,28 @@ pub fn append_classified(
             CategoryWriter::new(target_root.join(category), category, start),
         );
     }
+    // Hedef havuzda zaten var olan exact kayitlar atlanir (C4 korumasi):
+    // siralali hash listesi uzerinde binary_search (dusuk bellek).
+    let mut existing_hashes: Vec<u64> = Vec::new();
+    {
+        let mut buf: Vec<u8> = Vec::new();
+        for category in ["general", "culture", "history"] {
+            let dir = target_root.join(category);
+            if dir.is_dir() {
+                for path in collect_txt_files(&dir)? {
+                    let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+                    for record in split_records(&text) {
+                        existing_hashes.push(normalized_hash_into(&record, &mut buf));
+                    }
+                }
+            }
+        }
+        existing_hashes.sort_unstable();
+        existing_hashes.dedup();
+    }
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut skipped_dup = 0usize;
+    let mut hash_buf: Vec<u8> = Vec::new();
     let mut shard_paths = collect_txt_files(source)?;
     shard_paths.retain(|p| {
         p.file_name()
@@ -1822,6 +2113,11 @@ pub fn append_classified(
                 .get(&(shard_name.clone(), number + 1))
                 .cloned()
                 .unwrap_or_else(|| ("und".to_string(), 0.0));
+            let record_hash = normalized_hash_into(&record, &mut hash_buf);
+            if existing_hashes.binary_search(&record_hash).is_ok() {
+                skipped_dup += 1;
+                continue;
+            }
             let category = classify_record(&record, lang);
             writers
                 .get_mut(category)
@@ -1835,6 +2131,9 @@ pub fn append_classified(
         let writer = writers.get_mut(category).unwrap();
         writer.flush()?;
         rows.extend(writer.rows.drain(..));
+    }
+    if skipped_dup > 0 {
+        counts.insert("_skipped_dup".to_string(), skipped_dup);
     }
     let existed = manifest_path.exists();
     let mut out = String::new();

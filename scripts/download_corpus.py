@@ -9,6 +9,7 @@ Ayrica bkz. research/corpus-plan.md (lisans dogrulamalari ve acik kararlar).
 """
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path

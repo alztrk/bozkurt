@@ -483,6 +483,7 @@ def train(settings: TrainSettings) -> Path:
                 "optimizer_name": settings.optimizer_name,
                 "muon_ns": settings.muon_ns,
                 "weight_decay": settings.weight_decay,
+                "batcher_weights_version": 2,  # pencere-sayisi agirliklari (bkz. batcher)
             },
         }
 

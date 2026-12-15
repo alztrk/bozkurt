@@ -34,6 +34,7 @@ class Vocab:
         self._index = {
             entry: FIRST_LEARNED_ID + offset for offset, entry in enumerate(entries)
         }
+        self._max_len = max((len(e) for e in entries), default=0)
 
     @property
     def total_size(self) -> int:
@@ -70,7 +71,7 @@ class Vocab:
         pos = 0
         while pos < len(data):
             found = None
-            for length in range(min(8, len(data) - pos), 1, -1):
+            for length in range(min(self._max_len, len(data) - pos), 1, -1):
                 token = self._index.get(data[pos : pos + length])
                 if token is not None:
                     found = (token, length)
