@@ -101,6 +101,13 @@ def run_benchmark(
             torch.compile(raw_model, mode=compile_mode) if compile_mode
             else torch.compile(raw_model)
         )
+        if chunked_head:
+            trunk = torch.compile(
+                lambda ids: raw_model.hidden_states(ids),
+                mode=compile_mode,
+            ) if compile_mode else torch.compile(
+                lambda ids: raw_model.hidden_states(ids)
+            )
 
     if optimizer_name == "normuon":
         from bozkurt.optimizer import HybridMuonAdamW
@@ -180,7 +187,7 @@ def run_benchmark(
                     targets.reshape(-1),
                 )
             elif chunked_head:
-                hidden = raw_model.hidden_states(inputs)
+                hidden = trunk(inputs) if trunk is not None else raw_model.hidden_states(inputs)
                 loss = chunked_cross_entropy_from_hidden(
                     hidden, raw_model.token_embedding.weight, targets,
                     softcap=config.final_logit_softcap,

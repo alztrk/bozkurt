@@ -445,6 +445,17 @@ gönderilmedi. Faz 0 betiği `scripts/colab_perf_phase0.py` hazır;
 deney sırası ve kaynak araştırması (Flex/CE/CUDA Graphs/compile)
 `docs/perf-plan.md` §6-7'de.
 
+**Faz 0 onayı + başlangıç koşulu (2026-12-15):** Profiling planı
+onaylandı ancak ternary sürerken ve bakiye yetersizken koşulmayacak:
+ternary adım ~2.800/35.000 (%8), bakiye ~6,4 CU (~40 dk) — koşu
+kendi checkpoint'inden (her 2.000 adım, atomik) devam edebilecek
+şekilde bırakıldı, ek GPU bütçesi harcanmadı. GPU'suz tamamlanan iş:
+Liger CE'ye completion-only uyumu (`ignore_index=-100` ile maskeli
+ortalama; eski yasak kaldırıldı, CPU eşdeğerlik testi yeşil),
+benchmark'a chunked_ce ablasyonu (gövde derli). Faz 0, ternary
+oturumu sona erip yeterli bütçe sağlanınca script ile koşulacak;
+50M ölçeği zaman kalmazsa sonraki faza kalacak.
+
 ## Yolculuk günlüğü: nelerle karşılaştık?
 
 Bu bölüm "ne yaptık"tan çok "ne yaşadık"ı kayda geçirmek için var;

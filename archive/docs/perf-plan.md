@@ -186,7 +186,21 @@ takip edilebilir.
   oluşmaz; başlık GEMM'i (65536×768 @ 768×16384) adım FLOP'unun
   ~%7'si (fwd+bwd). Chunked CE yedeği mevcut ama daha yavaş;
   softcap ile kullanılamıyor (kodda guard'lı). Faz 0'da CE payı
-  segment zamanlamasında ayrıca ölçülecek.
+  segment zamanlamasında ayrıca ölçülecek (chunked_ce ablasyonu
+  eklendi; gövde her iki yolda da derli).
+  - **Completion-only uyumu (2026-12-15):** Önceden
+    completion-only + fused CE kodda yasaktı. Liger'ın
+    `ignore_index=-100` desteğiyle maskesiz tokenlar -100
+    işaretlenerek aynı maskeli ortalama elde edilebildiği için
+    yasak kaldırıldı (`apply_completion_mask_targets`, CPU'da
+    ignore_index'li CE ile birebir eşdeğerlik testi geçti).
+    `ignore_index` yalnız maskeli yolda geçiliyor; standart
+    yolun çağrısı birebir korunuyor. GPU parite testi (loss +
+    grad) Faz 1'de GPU onayıyla koşulacak; VM'deki Liger
+    sürümünün imzası da Faz 0'da doğrulanacak.
+  - Not: validation, fused CE açıkken bile chunked yoldan
+    hesaplanır; eğitim/validation kayıpları bu yüzden bit-birebir
+    karşılaştırılamaz, yalnızca yakınlık beklenir.
 - **Fused AdamW:** `torch.optim.AdamW(fused=True)` mevcut ancak
   HybridMuonAdamW ile durum formatı/resume uyumu için iç nesne
   eşlemesi gerekir; foreach yolu aynı durum formatıyla (int adım
