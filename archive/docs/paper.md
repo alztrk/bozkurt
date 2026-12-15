@@ -272,6 +272,20 @@ kümede yer almaz. Kategori etiketleme anahtar-kelime kuralına
 dayanır (tarih > kültür > genel önceliğiyle); bu kaba bir
 sınıflandırmadır ancak görev-paylaşımını denetlenebilir tutar.
 
+Filtre kriterleri tekrarı engellemek için tasarlandı: kayıt
+boyutu (200B–1MB), kelime sayısı (≥30), harf oranı (≥%55),
+kontrol karakteri oranı (≤%1) ve tek karakter baskınlığı (≤%45)
+denetimleri kaliteli metni eler; normalize-hash kopya denetimi
+aynı kaydın ikinci görünümünü düşürür. Bu kurallar anlamsal
+kaliteyi ölçmez — konu dışı ama iyi biçimlenmiş metin geçebilir.
+Kategori etiketi için anahtar kelime kuralı bilinçli olarak
+kaba tutuldu: tarih > kültür > genel önceliği, denetlenebilir
+ve ucuzdur; etiketi iyileştirmenin yolu daha fazla kural değil,
+kaynak-bazlı ayrımdır (ör. haber başlıkları, ansiklopedi
+makaleleri). TR matematik ve TR kod payları hedef altında
+kaldığından, eksik kategorilerde paylaşım açığı diğer
+katmanlara dağıtılır; tablo bunu şeffafça gösterir.
+
 ### 3.3 Rust veri hattı
 
 | Araç | İş | Hızlanma (Python'a göre) |
@@ -416,6 +430,17 @@ felakettir, anneal takvimi ise farkı kapatır; yani sorun
 şemanın kendisinden çok nicemlemeye giriş tempodur. Düz
 asym2'nin ternary++'ı geçmesi, EMA/SubLN/debias paketinin
 kısa bütçede fayda değil yük olduğunu gösterir.
+
+Cubic-NS5'in paritesi tek başına küçük bir kazanç değildir:
+adım maliyetinin beşte birini götüren NS rutininin üçte bir
+kısmını siler; uzun koşularda biriken süre, aynı bütçeyle daha
+fazla token demektir. WD kolu tek epoch'ta hafif cezalandırır;
+ancak literatürdeki tekrar cezası azaltımı çok-epoch'lu
+rejimlerde aranmalıdır — bu yüzden 150M sonrası koşularda
+WD varyantı yeniden açılacaktır. Anneal deneyleri ayrıca
+nicemleme başlangıcının zamanlamasının şemanın kendisinden
+daha önemli olduğunu gösterir: FP'den kademeli geçiş, STE
+dinamiklerini kararlı tutar.
 
 ### 5.2 Ana koşular (holdout kategori kaybı)
 
