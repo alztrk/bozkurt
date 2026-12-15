@@ -119,7 +119,9 @@ def load_vocab(vocab_path: Path):
 
 def generate_pack(out: Path, vocab_path: Path, count_per_lang: int, seed: int,
                   langs=("tr", "en"), min_bytes: int = 180, min_words: int = 25,
-                  resume: bool = False, dedup_dirs: dict[str, Path] | None = None) -> dict:
+                  resume: bool = False, dedup_dirs: dict[str, Path] | None = None,
+                  only_categories: tuple[str, ...] | None = None,
+                  skeleton_cap: int = MAX_SKELETON_PER_KEY) -> dict:
     vocab, fingerprint = load_vocab(vocab_path)
     manifest_path = out / "manifest.csv"
     existing_hashes: set[str] = set()
@@ -174,9 +176,12 @@ def generate_pack(out: Path, vocab_path: Path, count_per_lang: int, seed: int,
         skipped = 0
         while accepted < count_per_lang:
             attempts[lang] += 1
-            if attempts[lang] > count_per_lang * 40 + skip * 40 + 10000:
+            limit_mult = 250 if only_categories else 40
+            if attempts[lang] > count_per_lang * limit_mult + skip * 40 + 10000:
                 raise RuntimeError(f"{lang}: kabul edilebilir ornek uretilemedi (deneme limiti)")
             ex = generate_one(rng, lang)
+            if only_categories and ex.category not in only_categories:
+                continue
             b = len(ex.text.encode("utf-8"))
             if b < min_bytes or len(ex.text.split()) < min_words:
                 continue
@@ -184,7 +189,7 @@ def generate_pack(out: Path, vocab_path: Path, count_per_lang: int, seed: int,
             if h in seen:
                 continue
             sk = skeleton(ex.text)
-            if skeleton_counts.get(sk, 0) >= MAX_SKELETON_PER_KEY:
+            if skeleton_counts.get(sk, 0) >= skeleton_cap:
                 continue
             generated_total += 1
             if skipped < skip:
@@ -244,7 +249,7 @@ def generate_pack(out: Path, vocab_path: Path, count_per_lang: int, seed: int,
         "vocab_size": vocab.total_size,
         "vocab_fingerprint": fingerprint,
         "min_bytes": min_bytes, "min_words": min_words,
-        "skeleton_cap": MAX_SKELETON_PER_KEY,
+        "skeleton_cap": skeleton_cap,
     }
     (out / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     return summary
@@ -263,6 +268,9 @@ def main() -> int:
     ap.add_argument("--dedup-math-dir", type=Path, help="ornegin data/filtered/<dil>/math (dil bazinda: --dedup-math-dir-tr/en)")
     ap.add_argument("--dedup-math-tr", type=Path, default=None)
     ap.add_argument("--dedup-math-en", type=Path, default=None)
+    ap.add_argument("--only-categories", nargs="+", default=None,
+                    help="yalniz bu ince kategoriler (or. science code concept dialogue)")
+    ap.add_argument("--skeleton-cap", type=int, default=MAX_SKELETON_PER_KEY)
     args = ap.parse_args()
 
     dedup_dirs = {}
@@ -275,7 +283,9 @@ def main() -> int:
         raise SystemExit(f"vocab bulunamadi: {args.vocab}")
     summary = generate_pack(args.out, args.vocab, args.count_per_lang, args.seed,
                             tuple(args.langs), args.min_bytes, args.min_words,
-                            args.resume, dedup_dirs or None)
+                            args.resume, dedup_dirs or None,
+                            tuple(args.only_categories) if args.only_categories else None,
+                            args.skeleton_cap)
     print(json.dumps(summary["tokens_new"], ensure_ascii=False))
     return 0
 

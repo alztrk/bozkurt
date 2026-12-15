@@ -110,7 +110,16 @@ dayanmayan, **deterministik ve doğrulanmış** üretim:
 |---|---:|---:|---|
 | synth_v1 smoke | 600 | 61,768 | pipeline doğrulaması |
 | synth_timing | 5,000 (tr) | — | hız ölçümü: ~6 sn (başlangıç dahil) |
-| synth_v1 (asıl) | — | — | dolduruluyor (bkz. §5) |
+| **synth_v1 (asıl)** | 800.000 (400K/dil) | **train 101.058M** (TR 53.288M + EN 47.770M), eval 0.113M | seed 20261215; mevcut math havuzlarıyla exact-dedup (EN math 2.853M hash); 800.000 benzersiz hash, şablon holdout çakışması 0 |
+| **synth_supp (takviye)** | 80.000 (40K/dil) | **train 4.101M**, eval 3.745M | yalnız science/code/concept/dialogue; `--min-bytes 120 --skeleton-cap 5000` (formül alıştırmalarında parametre varyasyonu bilinçli serbest) |
+
+**Dağılım uyarısı (synth_v1):** uzunluk barajı (≥180 bayt/≥25 kelime) ve iskelet
+başına 6 sınırı, kısa formül/kod sorularını sert biçimde eliyor: train
+dokümanlarının ~%67'si mantık (548K), bilim yalnızca 36 doküman kaldı.
+Takviye koşusu bunu kısmen düzeltti (science train 13.137, code 24.321,
+concept 4.680, dialogue 1.222 doküman) ancak ana koşudaki eğrilik
+manifest'ten seçerek ekleme (merge-time subsample) yapılmasını gerektirir;
+ileride üretimde kategori bazlı kabul kotaları kullanılmalıdır.
 
 ## 4. Doğal kaynak ingest'i: FineMath (ODC-By)
 
@@ -139,11 +148,19 @@ _(koşular tamamlandıkça doldurulur)_
 | Koleksiyon | TR token | EN token | Toplam |
 |---|---:|---:|---:|
 | Mevcut corpus | 10.146B | 10.101B | 20.247B |
-| + sentetik programatik (bu oturum) | koşu sürüyor | koşu sürüyor | |
-| + FineMath train (bu oturum, ODC-By) | — | 258.005M | 258.005M |
-| **Yeni toplam (staging corpus'a eklenirse)** | | 10.359B | **20.505B+** |
+| + sentetik programatik v1 train | 53.288M | 47.770M | 101.058M |
+| + sentetik takviye train | 2.128M | 1.973M | 4.101M |
+| + FineMath train (ODC-By) | — | 258.005M | 258.005M |
+| **Yeni toplam (staging corpus'a eklenirse)** | **10.201B** | **10.409B** | **20.610B** |
 
-FineMath ayrıca 13.476M token'lik doküman-hash holdout'u üretti (eğitime girmez).
+Train dışı üretilenler: sentetik eval 3.858M token + FineMath eval 13.476M
+token (eğitime girmez). EN matematik yeni toplamı: 692M + 258M (FineMath)
++ 11.9M (sentetik math) ≈ **962M**. TR matematik: 2.9M + 15.5M (sentetik
+math train) ≈ **18.4M** — hâlâ açığın en büyüğü (§7).
+
+**30B hedefine kalan:** ~9,4B token. Bu oturumun staging üretimi 363M
+train token'dır; hedefin tamamı değildir (bkz. §7'deki gerçekçi bileşim
+planı). Kalite barajı düşürülerek sayı tamamlanmadı.
 
 ## 6. Corpus'a ekleme prosedürü (ana ajan koordinasyonuyla)
 
