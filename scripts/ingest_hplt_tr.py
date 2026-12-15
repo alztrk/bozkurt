@@ -20,7 +20,7 @@ import zstandard  # noqa: E402
 
 from download_corpus import ShardWriter  # noqa: E402
 
-BASE = "https://data.hplt-project.org/three/sorted/tur_Latn"
+BASE_TEMPLATE = "https://data.hplt-project.org/three/sorted/{prefix}"
 
 
 def record_text(row: dict) -> str:
@@ -35,12 +35,14 @@ def record_text(row: dict) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description="HPLT 3.0 TR akisli ingest.")
     parser.add_argument("--shard", default="10_1.jsonl.zst")
+    parser.add_argument("--prefix", default="tur_Latn",
+                        help="dil kodu (tur_Latn | eng_Latn)")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--limit", type=int, default=1_500_000)
     parser.add_argument("--skip", type=int, default=0)
     args = parser.parse_args()
 
-    url = f"{BASE}/{args.shard}"
+    url = f"{BASE_TEMPLATE.format(prefix=args.prefix)}/{args.shard}"
     writer = ShardWriter(args.out)
     req = urllib.request.Request(url, headers={"User-Agent": "bozkurt-ingest"})
     written = seen = bad = 0
