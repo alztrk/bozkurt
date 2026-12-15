@@ -119,6 +119,27 @@ def download_gsm8k_tr(writer: ShardWriter, limit: int | None) -> None:
     writer.flush()
 
 
+def download_gsm8k_tr_gold(writer: ShardWriter, limit: int | None) -> None:
+    """Yigit-Karaman/GSM8K-TR-Gold train.jsonl (GSM8K'nin ayri TR cevirisi)."""
+    from huggingface_hub import hf_hub_download
+
+    path = hf_hub_download(
+        "Yigit-Karaman/GSM8K-TR-Gold", "train.jsonl", repo_type="dataset")
+    written = 0
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if limit is not None and written >= limit:
+            break
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        question = str(row.get("question") or "").strip()
+        answer = str(row.get("answer") or "").strip()
+        if question and answer:
+            writer.add(f"Soru: {question}\nCevap: {_clean_gsm8k_answer(answer)}")
+            written += 1
+    writer.flush()
+
+
 def download_turkish_sentences(writer: ShardWriter, limit: int | None) -> None:
     dataset = _load("NumanKaanKaratas/turkish-sentences")
     buffer: list[str] = []
@@ -453,7 +474,7 @@ def main() -> int:
     parser.add_argument("--limit", type=int, help="veri seti basina kayit siniri (smoke icin)")
     parser.add_argument("--skip", type=int, default=0,
                         help="OWT2: akisin basindan atlanacak belge sayisi (devam ettirme)")
-    parser.add_argument("--source", choices=("all", "wiki", "finenews"), default="all")
+    parser.add_argument("--source", choices=("all", "wiki", "finenews", "gold"), default="all")
     args = parser.parse_args()
 
     langs = ("tr", "en") if args.lang == "all" else (args.lang,)
@@ -474,6 +495,10 @@ def main() -> int:
                 download_wikipedia(writer, "tr", args.limit)
                 writer.flush()
                 print(f"  yazilan kayit: {writer.total_records}")
+            elif lang == "tr" and category == "math" and args.source == "gold":
+                gold_writer = ShardWriter(args.out_root / lang / "mathgold")
+                download_gsm8k_tr_gold(gold_writer, args.limit)
+                print(f"  yazilan kayit: {gold_writer.total_records}")
             elif key in REGISTRY:
                 func, label = REGISTRY[key]
                 print(f"[{lang}/{category}] {label} indiriliyor...")
