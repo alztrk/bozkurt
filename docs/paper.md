@@ -521,6 +521,10 @@ dinamiklerini kararlı tutar.
 
 ![v5 kayıp eğrisi](figs/v5-loss-curve.png)
 
+Şekil 2c — Üç koşunun validation eğrileri (eğriler `scripts/plot_curves.py` ile üretilir):
+
+![Birleşik validation eğrileri](figs/all-runs-validation.png)
+
 v3→v4 farkının anatomisi: token bütçesi 2,56 katına çıktı ve
 havuzdaki TR payı üç katına yaklaştı. En büyük düzelme TR
 genelde (−0,387) görülür; TR kültür plato yapar (−0,003),
