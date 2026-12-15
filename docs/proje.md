@@ -2,6 +2,8 @@
 
 **Alican Öztürk**
 
+Makale taslağı: [docs/paper.md](paper.md) — bu döküman laboratuvar kaydıdır.
+
 Bu döküman projenin tek kaynağıdır: proje nedir, ilk denemede neler oldu, neden
 baştan başlıyoruz ve yeni kurulum nasıl ilerleyecek, hepsi burada yazılı.
 
