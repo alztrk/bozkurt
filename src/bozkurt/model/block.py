@@ -12,15 +12,17 @@ from bozkurt.model.norm import RMSNorm
 class TransformerBlock(nn.Module):
     def __init__(self, config: ModelConfig, layer_index: int = 0) -> None:
         super().__init__()
-        self.attention_norm = RMSNorm(config.d_model, config.norm_eps)
+        self.attention_norm = RMSNorm(config.d_model, config.norm_eps, fused=config.fused_rms_norm)
         self.attention = SelfAttention(config, layer_index=layer_index)
-        self.feed_forward_norm = RMSNorm(config.d_model, config.norm_eps)
+        self.feed_forward_norm = RMSNorm(config.d_model, config.norm_eps, fused=config.fused_rms_norm)
         self.feed_forward = SwiGLU(config)
         self.attention_post_norm = (
-            RMSNorm(config.d_model, config.norm_eps) if config.sandwich_norm else None
+            RMSNorm(config.d_model, config.norm_eps, fused=config.fused_rms_norm)
+            if config.sandwich_norm else None
         )
         self.feed_forward_post_norm = (
-            RMSNorm(config.d_model, config.norm_eps) if config.sandwich_norm else None
+            RMSNorm(config.d_model, config.norm_eps, fused=config.fused_rms_norm)
+            if config.sandwich_norm else None
         )
         self.use_checkpointing = config.gradient_checkpointing
 

@@ -210,6 +210,7 @@ class SelfAttention(nn.Module):
                 original_max_seq_len=config.original_max_seq_len,
                 beta_fast=config.yarn_beta_fast,
                 beta_slow=config.yarn_beta_slow,
+                use_cache=config.rope_cache,
             )
             if self.rope_dim > 0
             else None
@@ -244,9 +245,9 @@ class SelfAttention(nn.Module):
             kv_dim = (config.n_heads + 2 * self.n_kv_heads) * config.head_dim
             self.qkv_proj = lin(config.d_model, kv_dim)
         self.out_proj = lin(config.d_model, config.d_model)
-        self.q_norm = RMSNorm(config.head_dim, config.norm_eps) if config.qk_norm else None
-        self.k_norm = RMSNorm(config.head_dim, config.norm_eps) if config.qk_norm else None
-        self.sub_norm = RMSNorm(config.d_model, config.norm_eps) if config.subln else None
+        self.q_norm = RMSNorm(config.head_dim, config.norm_eps, fused=config.fused_rms_norm) if config.qk_norm else None
+        self.k_norm = RMSNorm(config.head_dim, config.norm_eps, fused=config.fused_rms_norm) if config.qk_norm else None
+        self.sub_norm = RMSNorm(config.d_model, config.norm_eps, fused=config.fused_rms_norm) if config.subln else None
         self.gate_proj = (
             lin(config.d_model, config.n_heads)
             if config.gated_attention
