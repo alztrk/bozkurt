@@ -736,3 +736,48 @@ checkpoint yedekleri ilerlemeyi güvenceye alır.
 - Veri kaynakları: Wikimedia (CC BY-SA), databricks/databricks-dolly-15k
   (CC BY-SA 3.0), Fine-News, OpenWebText2, The Stack, GSM8K,
   EleutherAI MATH, open-web-math (ODC-By).
+
+**Temel mimari ve konum**
+- Vaswani vd., Attention Is All You Need (arXiv:1706.03762).
+- Su vd., RoFormer: Rotary Position Embedding (arXiv:2104.09864).
+- Zhang & Sennrich, Root Mean Square Layer Normalization
+  (arXiv:1910.07467).
+- Shazeer, GLU Variants Improve Transformer (arXiv:2002.05202).
+- Ainslie vd., GQA: Training Generalized Multi-Query Transformer
+  Models from Multi-Head Checkpoints (arXiv:2305.13245).
+- Beltagy vd., Longformer (arXiv:2004.05150).
+- Dao vd., FlashAttention (arXiv:2205.14135); Dao & Gu,
+  FlashAttention-2 (arXiv:2305.08280).
+
+**Ölçek ve küçük modeller**
+- Kaplan vd., Scaling Laws for Neural Language Models
+  (arXiv:2001.08361).
+- Touvron vd., LLaMA (arXiv:2302.13971).
+- Jiang vd., Mistral 7B (arXiv:2310.06825).
+- DeepSeek LLM (arXiv:2401.02954); MiniCPM (arXiv:2406.06104):
+  küçük modellerde aşırı eğitim pratiği.
+
+**Nicemleme ve sıkıştırma**
+- Ma vd., The Era of 1-Bit LLMs (BitNet, arXiv:2310.11417).
+- Lee vd., Network Quantization with Element-wise Gradient
+  Scaling (EWGS), CVPR 2021.
+
+**Spekülatif çıkarım (gelecek iş)**
+- Leviathan vd., Fast Inference from Transformers via Speculative
+  Decoding (arXiv:2211.17192).
+- Chen vd., Accelerating Large Language Model Decoding with
+  Speculative Sampling (arXiv:2304.01318).
+- Gloeckle vd., Better & Faster Large Language Models via
+  Multi-token Prediction (arXiv:2404.19708).
+- Li vd., EAGLE (arXiv:2406.16858).
+- Chen vd., DFlash (arXiv:2602.06036).
+
+**Veri ve tokenizer**
+- Sennrich vd., Neural Machine Translation of Rare Words with
+  Subword Units (BPE, arXiv:1508.07909).
+- Kudo & Richardson, SentencePiece (arXiv:1808.06292).
+- Cobbe vd., Training Verifiers to Solve Math Word Problems
+  (GSM8K, arXiv:2110.14168).
+- Hendrycks vd., MATH (arXiv:2103.038ec).
+- Schweter & Stahl, BERTurk (dbmdz/bert-base-turkish-cased):
+  Türkçe önceden eğitilmiş model örneği.
