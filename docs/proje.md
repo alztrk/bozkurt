@@ -394,6 +394,13 @@ Ara checkpoint insan değerlendirmesi 0/150 (katı) ve MC %21,7
 ile base-model tavanını doğruladı; ham çıktılar
 `docs/v5-eval-raw.md` içinde.
 
+**Veri genişletme uygulaması (ara rapor):** Temiz OSCAR 2301 pilot
+dilimi (1,5M kayıt) akışla indirildi, Rust filtre (1,275M kabul),
+hedef-dedup'lu kategori ekleme ve tokenizasyonun ardından TR havuzu
+2,55B → **3,64B token** oldu. Kalan ~4,9M kayıt arka planda
+indiriliyor; tamamlanınca aynı zincirle TR ~7B bandına çıkması
+bekleniyor. HPLT 3.0 üst kalite dilimleri sonraki aşama.
+
 ## Yolculuk günlüğü: nelerle karşılaştık?
 
 Bu bölüm "ne yaptık"tan çok "ne yaşadık"ı kayda geçirmek için var;
