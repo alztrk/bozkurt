@@ -388,6 +388,92 @@ alır; 150M sonrası 1-2 epoch + checkpoint seçimiyle tekrarlanacak.
 **v5 (150M) koşuyor:** Hybrid FP + NorMuon cubic, 35.000 adım = 2,29B token
 (bütçe-güvenli; tam Chinchilla 3B bakiyeyi aşardı). ~117K tok/s, ~5,4 saat.
 
+## Yolculuk günlüğü: nelerle karşılaştık?
+
+Bu bölüm "ne yaptık"tan çok "ne yaşadık"ı kayda geçirmek için var;
+ileride aynı hataları tekrar etmemek için yazıldı.
+
+### İlk koşu: kayıp düştü, konuşma öğrenilmedi
+
+İlk deneme (C filtre/tokenizer + 13 katmanlı PyTorch transformer,
+157K adım, ~1,29B token) düzenli iyileşen bir validation kaybıyla
+bitti ama üretim kalitesi düzelmedi: model "Türkiye'nin başkenti"
+sorusuna Bolu/Tokat diyordu. 100K adımdan sonra kayıp platoya
+oturmuştu. İlk koşunun kodu, verisi ve checkpoint'leri silindi;
+elimizde yalnızca bu döküman ve dersler kaldı. Bu deney projenin
+ana kuralını koydu: **kayıp tek başına kalite değildir**, üretim
+probları ve görev-temelli ölçüm şarttır.
+
+### Veri duvarı
+
+- İlk derlemin kalitesi yapısal filtreden geçse de anlamsal olarak
+  zayıftı (spekülatif kozmoloji yazıları, eski forum kayıtları).
+  Filtreye dil/kopya/uzunluk denetimleri ve kaynak bazlı kalite
+  disiplini sonradan eklendi.
+- TR verisi her aşamada darboğazdı: havuz ilk 869M token'dı.
+  Fine-News'un ikinci toplu örneklemesi %67 örtüşme çıkardı;
+  dedup olmadan eklemek, aynı haberleri tekrar eğitmektir.
+  (İkinci genişletmede örtüşme %40'a indi; TR 2,545B oldu.)
+- The Stack shard'larında Windows Defender iki kez birer
+  reverse-shell örneğini karantinaya aldı: veri taraması artık
+  rutin işlemin parçası ve klasörler için dışlama tanımlı.
+
+### Hız ve altyapı duvarları
+
+- FP8 yolu TorchAO+compile altında 2. adımda NaN verdi (A100'de
+  native FP8 tensor çekirdeği de yok) — konu kapandı.
+- Chunked LM-head deneyi compile'ı baypas edip yavaşladı, geri alındı.
+- Adım-başı `.item()` senkronları hızı fark edilir biçimde yiyordu;
+  sonluluk kontrolleri log/checkpoint anına taşındı.
+- Colab A100 tahsisi aralıklı 503 verdi; zip yükleme ve `liger`
+  kurulumu ilk v3 denemesinde patladı, başlatıcı betik bunu
+  kendiliğinden halledecek şekilde düzeltildi.
+- Pilot koşusunda exec bağlantısı koptu ama süreç VM'de koşmaya
+  devam edip tamamladı — çıktıları indirirken bunu doğrulamak şart.
+
+### Negatif sonuçlar (ve kurtaran fikirler)
+
+- **Loop:** eğitimsiz tam-tekrar holdout kaybını 2,575'ten 2,924'e
+  bozdu. Literatürdeki sönümlü alt-adım (RK) varyantı bozulmayı
+  ~0'a indirdi ama LM kazancı vermedi — hat kapatıldı.
+- **SGF-lite:** yerel testlerde kazanç çıkmadı (park edildi).
+- **MTP:** yardımcı başlık kaybı ana kaybı pilotda +0,077 nat
+  kötüleştirdi ve adımı %65 yavaşlattı — tarife girmedi.
+- **Ternary:** ternary++ şemaları 131M tokenda 5,7 bandında felaket
+  çıktı. Kurtaran fikir **anneal takvimi** oldu: düz asym2'de
+  nicemlemeyi ilk yarıda kademeli devreye almak farkı +0,09'a indirdi.
+- **SFT:** format öğretmen ama bilgi öğretmen değil; 6 epoch
+  overfit etti (validation 1,038 → 1,351) ve olgu cevapları
+  (Paris→Castellaneta, Ankara→Pekin) düzelmedi.
+
+### Bağımsız denetim kazaları
+
+- Holdout'un yanlışlıkla eğitim verisiyle çakışması, TR manifestinde
+  555 satır `record=0` hatası, resume'da batcher RNG'sinin
+  kaybolması ve bir pilot kolunun yarı token bütçesiyle koşması
+  dış denetimde bulundu ve düzeltildi. "Ölçüm güvenilirliği"
+  koşulardan önce gelir kuralı buradan doğdu.
+
+### Bütçe ve platform gerçekliği
+
+- Kaggle entegrasyonu tamamen iptal edildi (hesap açma/CLI/token
+  dahil her şey kaldırıldı).
+- Evren (72× H200) umudu fiyatlandırmayla söndü: 130 kredi ≈ 1 saat
+  8-GPU düğüm; 1B koşusu bakiyenin ~14 katı kredi istiyor.
+- Colab bakiyesi (≈72 CU) her kararı token bütçesinden önce
+  belirledi: 150M'de tam Chinchilla yerine bütçe-güvenli 2,29B
+  token seçildi ve periyodik checkpoint yedekleri devreye alındı.
+  (Oturumun açık kalıp kredi yakması korkusu da bu disiplinden
+  doğdu: iş bitince oturum kapatılır, yedekler alınır.)
+
+### Araçların dili sorunu
+
+Python ile yazılan subset builder 40+ dakikaya yaklaşırken paralel
+sürüm MemoryError ile öldü. Aynı iş Rust'ta tek geçiş + paralel
+hash ile 363 saniyede bitiyor ve birebir aynı seçimi üretiyor.
+Ders: ağır veri işi başından Rust'ta yazılır; Python yalnızca
+orkestrasyonda kalır.
+
 ## Hâlâ eksik olanlar
 
 - Ham derlemin kaynakları ve lisansları `research/corpus-plan.md`'de
