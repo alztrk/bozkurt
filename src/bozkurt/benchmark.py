@@ -59,6 +59,9 @@ def run_benchmark(
     optimizer_name: str = "adamw",
     muon_ns: str = "cubic",
     muon_batched_ns: bool = False,
+    adamw_foreach: bool = False,
+    fused_rms_norm: bool = False,
+    rope_cache: bool = False,
     timing_segments: bool = False,
     profile: bool = False,
     device_name: str = "cuda" if torch.cuda.is_available() else "cpu",
@@ -68,6 +71,8 @@ def run_benchmark(
     device = torch.device(device_name)
     config = _select_config(arch, model_size, sequence_length, compile_model,
                             ternary, quant_scheme, quant_ratio)
+    if fused_rms_norm or rope_cache:
+        config = replace(config, fused_rms_norm=fused_rms_norm, rope_cache=rope_cache)
     raw_model = CausalTransformer(config).to(device)
 
     liger_fn = None
@@ -113,8 +118,10 @@ def run_benchmark(
             [
                 {"params": matrix_params, "use_muon": True, "lr": 0.002,
                  "batched_ns": muon_batched_ns},
-                {"params": wd_params, "use_muon": False, "lr": 3e-4},
-                {"params": nowd_params, "use_muon": False, "lr": 3e-4, "weight_decay": 0.0},
+                {"params": wd_params, "use_muon": False, "lr": 3e-4,
+                 "adamw_foreach": adamw_foreach},
+                {"params": nowd_params, "use_muon": False, "lr": 3e-4, "weight_decay": 0.0,
+                 "adamw_foreach": adamw_foreach},
             ],
             lr=3e-4, weight_decay=0.01, ns_mode=muon_ns,
         )
@@ -269,6 +276,9 @@ def main() -> None:
     parser.add_argument("--optimizer", choices=("adamw", "normuon"), default="adamw")
     parser.add_argument("--muon-ns", choices=("cubic", "quintic"), default="cubic")
     parser.add_argument("--muon-batched-ns", action="store_true")
+    parser.add_argument("--adamw-foreach", action="store_true")
+    parser.add_argument("--fused-rms-norm", action="store_true")
+    parser.add_argument("--rope-cache", action="store_true")
     parser.add_argument("--timing-segments", action="store_true")
     parser.add_argument("--profile", action="store_true")
     parser.add_argument("--compile", action="store_true", default=True)
@@ -283,7 +293,9 @@ def main() -> None:
         arch=args.arch, ternary=args.ternary, quant_scheme=args.quant_scheme,
         quant_ratio=args.quant_ratio, use_liger=not args.no_liger,
         optimizer_name=args.optimizer, muon_ns=args.muon_ns,
-        muon_batched_ns=args.muon_batched_ns, timing_segments=args.timing_segments,
+        muon_batched_ns=args.muon_batched_ns, adamw_foreach=args.adamw_foreach,
+        fused_rms_norm=args.fused_rms_norm, rope_cache=args.rope_cache,
+        timing_segments=args.timing_segments,
         profile=args.profile, device_name=args.device, seed=args.seed,
     )
     print(result)
