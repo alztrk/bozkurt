@@ -20,6 +20,7 @@ from bozkurt.model.block import TransformerBlock
 from bozkurt.model.ffn import SwiGLU
 from bozkurt.model.mtp import MTPHead
 from bozkurt.model.norm import RMSNorm
+from bozkurt.model.ternary import QuantizedLinear
 
 Cache = KVCache
 
@@ -50,12 +51,18 @@ class CausalTransformer(nn.Module):
             nn.init.normal_(module.weight, mean=0.0, std=0.02)
 
     def _initialize_residual_projections(self) -> None:
-        residual_std = 0.02 / math.sqrt(2 * self.config.n_layers)
+        # Loop'lu modelde artik akis (loop_count x katman) kez guncellenir;
+        # residual olcegi etkin derinlige gore ayarlanir (loop=1'de ayni).
+        residual_std = 0.02 / math.sqrt(2 * self.config.effective_n_layers)
         for module in self.modules():
             if isinstance(module, SelfAttention):
                 nn.init.normal_(module.out_proj.weight, mean=0.0, std=residual_std)
+                if isinstance(module.out_proj, QuantizedLinear):
+                    module.out_proj.resync_after_reinit()
             elif isinstance(module, SwiGLU):
                 nn.init.normal_(module.down_proj.weight, mean=0.0, std=residual_std)
+                if isinstance(module.down_proj, QuantizedLinear):
+                    module.down_proj.resync_after_reinit()
 
     def parameter_count(self) -> int:
         return sum(parameter.numel() for parameter in self.parameters())

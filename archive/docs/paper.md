@@ -737,6 +737,23 @@ eğitimiyle uzun bağlam ve YaRN ekstrapolasyon ölçümü.
 Her adımda aynı disiplin geçerlidir: eşit bütçe, ayrı
 holdout, gramer ve üretim denetimi.
 
+Kod denetimi düzeltmeleri (2026-12-15): Bağımsız derin kod
+denetiminin doğrulanan bulguları giderildi — learn-scale/lattice
+kurulum sırası, sym13 learn-scale yuvarlama sırası (13 seviye
+korunuyor), adapt bit-maliyeti, anneal sırasında debias
+ölçeklemesi, EMA'nın optimizer adımına taşınması, init-from ve
+resume'da tokenizer/ayar doğrulaması, tembel validation kurulumu,
+eğitim penceresi-baglam ayrımı, log_alpha gruplaması, beam
+search'de canlı ışınların havuza dahil edilmesi, stream
+örnekleme ağırlıklarının pencere sayısıyla düzeltilmesi, sözlük
+ve token kimliği doğrulaması. Ek olarak NaN/Inf durumunda
+optimizer adımı atlanıyor (sonlu-olmayan adım state'i zehirlemez)
+ve completion-only SFT kaybı geçerli token sayısına göre
+normalize ediliyor. Chunked CE artık backward'da parça
+checkpoint'i kullanır; packed export debias katsayılarını saklar
+ve learn-scale eşdeğerliği sayısal doğrulamadan geçer.
+168 birim testi yeşildir.
+
 ### Ertelenen işler ve tetikleyicileri
 
 Kod denetiminde bulunup bilinçli ertelenen maddeler ve yeniden

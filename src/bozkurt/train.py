@@ -62,23 +62,81 @@ class TrainSettings:
     quant_anneal_steps: int = 0
     quant_snap: float = 0.0
     mtp_weight: float = 0.0
+    completion_only: bool = False
     resume: Path | None = None
     init_from: Path | None = None
     metrics_path: Path | None = None
 
 
-def chunked_cross_entropy(logits: torch.Tensor, targets: torch.Tensor, chunk_tokens: int = 4096) -> torch.Tensor:
-    """Logitlerin fp32 kopyasini tum matriste olusturmadan parcali CE."""
+def _ce_chunk(logits_chunk: torch.Tensor, targets_chunk: torch.Tensor) -> torch.Tensor:
+    return F.cross_entropy(logits_chunk.float(), targets_chunk, reduction="sum")
+
+
+def _ce_chunk_masked(
+    logits_chunk: torch.Tensor, targets_chunk: torch.Tensor, mask_chunk: torch.Tensor
+) -> torch.Tensor:
+    ce = F.cross_entropy(logits_chunk.float(), targets_chunk, reduction="none")
+    return (ce * mask_chunk.float()).sum()
+
+
+def chunked_cross_entropy(
+    logits: torch.Tensor,
+    targets: torch.Tensor,
+    chunk_tokens: int = 4096,
+    mask: torch.Tensor | None = None,
+) -> torch.Tensor:
+    """Logitlerin fp32 kopyasini tum matriste olusturmadan parcali CE.
+
+    Backward'da parcalar checkpoint ile yeniden hesaplanir; fp32 logit
+    kopyalari backward'a kadar tutulmaz (bellek). mask verilirse kayip
+    yalniz gecerli (maskeli) tokenlarin ortalamasidir.
+    """
     flat_logits = logits.reshape(-1, logits.shape[-1])
     flat_targets = targets.reshape(-1)
+    flat_mask = mask.reshape(-1) if mask is not None else None
     total = flat_logits.new_zeros(())
+    use_ckpt = torch.is_grad_enabled() and flat_logits.requires_grad
     for start in range(0, flat_targets.shape[0], chunk_tokens):
-        total = total + F.cross_entropy(
-            flat_logits[start : start + chunk_tokens].float(),
-            flat_targets[start : start + chunk_tokens],
-            reduction="sum",
-        )
+        end = start + chunk_tokens
+        if flat_mask is not None:
+            fn = _ce_chunk_masked
+            args = (flat_logits[start:end], flat_targets[start:end], flat_mask[start:end])
+        else:
+            fn = _ce_chunk
+            args = (flat_logits[start:end], flat_targets[start:end])
+        if use_ckpt:
+            total = total + torch.utils.checkpoint.checkpoint(fn, *args, use_reentrant=False)
+        else:
+            total = total + fn(*args)
+    if flat_mask is not None:
+        return total / flat_mask.sum().clamp_min(1)
     return total / flat_targets.shape[0]
+
+
+def _ce_hidden_chunk(
+    hidden_chunk: torch.Tensor,
+    embedding_weight: torch.Tensor,
+    targets_chunk: torch.Tensor,
+    softcap: float | None = None,
+) -> torch.Tensor:
+    logits = torch.nn.functional.linear(hidden_chunk, embedding_weight)
+    if softcap is not None:
+        logits = softcap * torch.tanh(logits / softcap)
+    return F.cross_entropy(logits.float(), targets_chunk, reduction="sum")
+
+
+def _ce_hidden_chunk_masked(
+    hidden_chunk: torch.Tensor,
+    embedding_weight: torch.Tensor,
+    targets_chunk: torch.Tensor,
+    mask_chunk: torch.Tensor,
+    softcap: float | None = None,
+) -> torch.Tensor:
+    logits = torch.nn.functional.linear(hidden_chunk, embedding_weight)
+    if softcap is not None:
+        logits = softcap * torch.tanh(logits / softcap)
+    ce = F.cross_entropy(logits.float(), targets_chunk, reduction="none")
+    return (ce * mask_chunk.float()).sum()
 
 
 def chunked_cross_entropy_from_hidden(
@@ -87,21 +145,35 @@ def chunked_cross_entropy_from_hidden(
     targets: torch.Tensor,
     softcap: float | None = None,
     chunk_tokens: int = 4096,
+    mask: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """LM-head'i parca parca hesaplayarak tam logit matrisini olusturmadan CE."""
+    """LM-head'i parca parca hesaplayarak tam logit matrisini olusturmadan CE.
+
+    Parca kayiplari backward'da checkpoint ile yeniden hesaplanir.
+    mask verilirse normalizasyon maskeli token sayisina gore yapilir.
+    """
     flat_hidden = hidden.reshape(-1, hidden.shape[-1])
     flat_targets = targets.reshape(-1)
+    flat_mask = mask.reshape(-1) if mask is not None else None
     total = flat_hidden.new_zeros(())
+    use_ckpt = torch.is_grad_enabled() and (
+        flat_hidden.requires_grad or embedding_weight.requires_grad
+    )
     for start in range(0, flat_targets.shape[0], chunk_tokens):
-        chunk = flat_hidden[start : start + chunk_tokens]
-        logits = torch.nn.functional.linear(chunk, embedding_weight)
-        if softcap is not None:
-            logits = softcap * torch.tanh(logits / softcap)
-        total = total + F.cross_entropy(
-            logits.float(),
-            flat_targets[start : start + chunk_tokens],
-            reduction="sum",
-        )
+        end = start + chunk_tokens
+        if flat_mask is not None:
+            fn = lambda h, w, t, m: _ce_hidden_chunk_masked(h, w, t, m, softcap)  # noqa: E731
+            args = (flat_hidden[start:end], embedding_weight,
+                    flat_targets[start:end], flat_mask[start:end])
+        else:
+            fn = lambda h, w, t: _ce_hidden_chunk(h, w, t, softcap)  # noqa: E731
+            args = (flat_hidden[start:end], embedding_weight, flat_targets[start:end])
+        if use_ckpt:
+            total = total + torch.utils.checkpoint.checkpoint(fn, *args, use_reentrant=False)
+        else:
+            total = total + fn(*args)
+    if flat_mask is not None:
+        return total / flat_mask.sum().clamp_min(1)
     return total / flat_targets.shape[0]
 
 
@@ -309,14 +381,34 @@ def train(settings: TrainSettings) -> Path:
 
     metrics_path = settings.metrics_path or settings.output.with_suffix(".metrics.jsonl")
     metrics = MetricsWriter(metrics_path)
+    response_marker = None
+    if settings.completion_only:
+        if fused_ce_fn is not None or settings.mtp_weight > 0.0:
+            raise ValueError("completion-only, fused CE ve MTP ile birlikte kullanilamaz")
+        if settings.training_window_mode != "stream":
+            raise ValueError("completion-only yalniz stream pencere modunda desteklenir")
+        from bozkurt.dataset import Vocab
+
+        vocab_path = next(
+            (p for p in (settings.data_dir.parent / "tokenizer_16k_v2.vocab",
+                         Path("/content/tokenizer_16k_v2.vocab"),
+                         Path("data/tokenizer_16k_v2.vocab")) if p.exists()),
+            None,
+        )
+        if vocab_path is None:
+            raise ValueError("completion-only icin tokenizer dosyasi bulunamadi")
+        response_marker = Vocab.load(vocab_path).encode("\n\n### Response:\n")
     train_batcher = TokenBatcher(
         train_shards, seq_len, settings.batch_size,
         mode=settings.training_window_mode, seed=settings.seed,
+        response_marker=response_marker,
     )
     try:
+        # Validation: temsilci stream pencereleri, her olcumde ayni sabit tohumlu
+        # orneklem (reset) — dokuman-baslangici yanliligi yok.
         validation_batcher = TokenBatcher(
             validation_shards, seq_len, settings.batch_size,
-            mode="document", seed=settings.seed + seq_len,
+            mode=settings.training_window_mode, seed=settings.seed + seq_len,
         )
     except ValueError:
         # Kisa dokumanli veri (orn. SFT): validation atlanir, egitim surer.
@@ -415,7 +507,13 @@ def train(settings: TrainSettings) -> Path:
         optimizer.zero_grad(set_to_none=True)
         micro_loss_sum = torch.zeros((), device=device)
         for _ in range(settings.gradient_accumulation):
-            inputs, targets = train_batcher.next_batch()
+            batch = train_batcher.next_batch()
+            completion_mask = None
+            if settings.completion_only:
+                inputs, targets, completion_mask = batch
+                completion_mask = completion_mask.to(device)
+            else:
+                inputs, targets = batch
             inputs, targets = inputs.to(device), targets.to(device)
             with autocast_context():
                 hidden_states = None
@@ -428,6 +526,12 @@ def train(settings: TrainSettings) -> Path:
                         hidden_states.reshape(-1, hidden_states.shape[-1]),
                         raw_model.token_embedding.weight,
                         targets.reshape(-1),
+                    )
+                elif settings.completion_only:
+                    hidden_states = raw_model.hidden_states(inputs)
+                    loss = chunked_cross_entropy_from_hidden(
+                        hidden_states, raw_model.token_embedding.weight, targets,
+                        softcap=config.final_logit_softcap, mask=completion_mask,
                     )
                 elif settings.mtp_weight > 0.0:
                     hidden_states = raw_model.hidden_states(inputs)
@@ -471,6 +575,17 @@ def train(settings: TrainSettings) -> Path:
             model.parameters(), settings.max_grad_norm
         )
         grad_ok = grad_ok * torch.isfinite(grad_norm).float()
+        # P0 koruma: sonlu olmayan adim optimizer'a ulasmaz (state zehirlenmez;
+        # onceki checkpoint dosyada saglam kalir). Adim basina tek senkron.
+        finite_ok = bool(
+            (torch.isfinite(grad_norm) & (loss_ok > 0) & (grad_ok > 0)).item()
+        )
+        if not finite_ok:
+            optimizer.zero_grad(set_to_none=True)
+            raise RuntimeError(
+                f"sonlu olmayan deger tespit edildi (adim {step}); "
+                "optimizer guncellemesi atlandi, onceki checkpoint korunuyor"
+            )
         optimizer.step()
         for module in raw_model.modules():
             if isinstance(module, QuantizedLinear):
@@ -555,6 +670,8 @@ def main() -> None:
     parser.add_argument("--quant-snap", type=float, default=0.0)
     parser.add_argument("--mtp-depth", type=int, default=0)
     parser.add_argument("--mtp-weight", type=float, default=0.0)
+    parser.add_argument("--completion-only", action="store_true",
+                        help="SFT: kayip yalniz ### Response sonrasi tokenlara (gecerli sayiya gore normalize)")
     parser.add_argument("--compile", action="store_true")
     parser.add_argument("--fused-ce", action="store_true", help="Liger fused linear CE (Linux/Colab)")
     parser.add_argument(
@@ -622,6 +739,7 @@ def main() -> None:
         quant_anneal_steps=args.quant_anneal_steps,
         quant_snap=args.quant_snap,
         mtp_weight=args.mtp_weight,
+        completion_only=args.completion_only,
         resume=args.resume, init_from=args.init_from,
     )
     output = train(settings)

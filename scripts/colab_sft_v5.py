@@ -203,7 +203,7 @@ def train_one(total_tokens: int, epochs: int, env: dict) -> Path:
         "--learning-rate", "1e-4", "--warmup-steps", "30",
         "--hybrid-fp", "--optimizer", "normuon",
         "--muon-lr", "0.001", "--muon-ns", "cubic",
-        "--compile", "--fused-ce",
+        "--compile", "--completion-only",
         "--init-from", str(INIT_CKPT),
         "--eval-interval", "100", "--checkpoint-interval", "100000",
     ]

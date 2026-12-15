@@ -24,6 +24,12 @@ def fnv1a64(data: bytes) -> int:
 
 class Vocab:
     def __init__(self, entries: list[bytes]) -> None:
+        if any(len(e) == 0 for e in entries):
+            raise ValueError("sozlukte bos girdi var")
+        if len(set(entries)) != len(entries):
+            raise ValueError("sozlukte yinelenen girdi var")
+        if FIRST_LEARNED_ID + len(entries) > 65536:
+            raise ValueError("sozluk u16 token sinirini asiyor")
         self.entries = entries
         self._index = {
             entry: FIRST_LEARNED_ID + offset for offset, entry in enumerate(entries)
@@ -94,6 +100,7 @@ class Vocab:
                 out.append(0x3F)
             else:
                 index = token - FIRST_LEARNED_ID
-                if 0 <= index < len(self.entries):
-                    out.extend(self.entries[index])
+                if not (0 <= index < len(self.entries)):
+                    raise ValueError(f"gecersiz token kimligi: {token}")
+                out.extend(self.entries[index])
         return bytes(out)
