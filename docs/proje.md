@@ -463,6 +463,22 @@ hash ile 363 saniyede bitiyor ve birebir aynı seçimi üretiyor.
 Ders: ağır veri işi başından Rust'ta yazılır; Python yalnızca
 orkestrasyonda kalır.
 
+**Kod denetimi düzeltmeleri (2026-12-15):** Bağımsız derin kod
+denetiminin doğrulanan bulguları giderildi ve Colab CPU'da 168
+test yeşil: learn_scale+lattice kurulum sırası çakışması, sym13
+learn-scale'in 5 seviyeye düşmesi, adapt bit-maliyeti hesabı,
+anneal sırasında debias ölçeklemesi, EMA'nın forward dışına
+alınması (checkpointing/accumulation etkileşimi), init_from'a
+tokenizer parmak izi kontrolü, resume ayar doğrulaması,
+validation batcher'ın tembel kurulumu, eğitim penceresi ile
+model bağlamının ayrılması, log_alpha'nın yanlış optimizer
+grubuna girmesi, stream örneklem ağırlıklarının pencere
+sayısıyla düzeltilmesi, sözlük doğrulaması, beam search'ün
+canlı ışınları da havuza alması ve cache kopyasında dilim-önce
+sıralama. Ertelenenler: static KV'de yerel pencere ring-buffer'ı,
+gerçek düşük-bit çıkarım motoru, SGF/latent yollarındaki
+riskler (park halinde), audit aracının RAM ölçeği.
+
 ## Hâlâ eksik olanlar
 
 - Ham derlemin kaynakları ve lisansları `research/corpus-plan.md`'de

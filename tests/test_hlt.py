@@ -403,6 +403,9 @@ class TestLatentForward(unittest.TestCase):
         with torch.no_grad():
             layer.weight.mul_(2.0)
         _ = layer(torch.randn(1, 4))
+        # EMA artik forward'da degil, optimizer adiminda tek sefer guncellenir.
+        self.assertTrue(torch.allclose(layer.ema_weight, before))
+        layer.update_ema()
         # EMA agirliga dogru yaklasti ama agirligin kendisinden farkli kaldi
         self.assertFalse(torch.allclose(layer.ema_weight, before))
         self.assertFalse(torch.allclose(layer.ema_weight, layer.weight.detach()))

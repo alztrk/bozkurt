@@ -121,6 +121,9 @@ def build_docs(rows: list[dict], device) -> list[str]:
     translated = translate_all(flat, device)
     tr_docs = []
     for r, (start, _n) in zip(rows, spans):
+        # Ceviri sinirlarini asan kayit TR tarafinda sessizce kirpilmak yerine atlanir.
+        if len(r["response"]) > 3500 or len(r["instruction"]) > 900:
+            continue
         instr = translated[start]
         cursor = start + 1
         ctx = (r.get("context") or "").strip()
@@ -128,7 +131,13 @@ def build_docs(rows: list[dict], device) -> list[str]:
             instr += f"\n\n### Context:\n{translated[cursor]}"
             cursor += 1
         tr_docs.append(f"### Instruction:\n{instr}\n\n### Response:\n{translated[cursor]}")
-    return en_docs + tr_docs
+    # EN/TR ciftlerini karistir: shard'lar dil dengeli dolsun (validation carpilmasi yok).
+    interleaved: list[str] = []
+    for en_doc, tr_doc in zip(en_docs, tr_docs):
+        interleaved.append(en_doc)
+        interleaved.append(tr_doc)
+    interleaved.extend(en_docs[len(tr_docs):])
+    return interleaved
 
 
 def write_dataset(docs: list[str]) -> int:
@@ -198,7 +207,9 @@ def train_one(total_tokens: int, epochs: int, env: dict) -> Path:
         "--init-from", str(INIT_CKPT),
         "--eval-interval", "100", "--checkpoint-interval", "100000",
     ]
-    print(f"SFT {epochs}ep basliyor: {steps} adim", flush=True)
+    # Not: batcher yerine koyarak örnekler; 'epoch' burada token bütçesi katıdır
+    # (gerçek epoch değil: 1x ≈ %63 benzersiz kapsam beklenir).
+    print(f"SFT {epochs}x token-butcesi basliyor: {steps} adim", flush=True)
     log_path = Path(f"/content/sft{epochs}ep_train.log")
     with open(log_path, "ab") as log:
         rc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, env=env).returncode
