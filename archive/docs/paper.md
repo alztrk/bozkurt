@@ -123,9 +123,8 @@ KV önbellek: yerel katmanlarda saklanan anahtar/değer yalnızca pencere
 tamamen küresel katmanlardan oluşur: 50M'de ~1,08 GB (base MHA'ya göre
 ~%69 azalma; karşılığı base 3,49 GB).
 
-Ana tarifte **kapalı** deneysel kollar: latent KV (HLT preseti),
-ternary ağırlıklar, MTP başlıkları, loop_count>1 ve YaRN ölçekleme.
-Bunlar §5'teki pilotlarla ayrı ayrı ölçülmüştür.
+Deneysel kollar (latent KV, ternary, MTP) ana tarifte kapalıdır;
+pilot sonuçları §5'tedir.
 
 ### 3.2 Veri
 
