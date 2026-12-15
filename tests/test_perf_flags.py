@@ -243,6 +243,20 @@ class CheckpointMirrorTests(unittest.TestCase):
             payload = torch.load(resumed.output, weights_only=True)
             self.assertEqual(payload["step"], 4)
 
+    def test_auto_resume_from_mirror_when_output_lost(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            mirror = Path(tmp) / "mirror"
+            first = small_settings(tmp, steps=2, checkpoint_mirror_dir=mirror)
+            train(first)
+            first.output.unlink()  # birincil kayip senaryosu
+            resumed = small_settings(
+                tmp, steps=4, auto_resume=True, checkpoint_mirror_dir=mirror,
+                metrics_path=Path(tmp) / "mirror-resume.metrics.jsonl")
+            resumed.data_dir = first.data_dir
+            train(resumed)
+            payload = torch.load(resumed.output, weights_only=True)
+            self.assertEqual(payload["step"], 4)
+
     def test_mirror_failure_is_loud(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             blocker = Path(tmp) / "blocker"

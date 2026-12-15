@@ -508,6 +508,19 @@ protokolü `docs/v6-experiment-protocol.md`'ye yazıldı (P0/P1 aşamalı
 eleme, 4 eşitlik ekseni, MTP faktöriyeli). Mirror geçici-dizin
 uyarısı eklendi. Mimari implementasyonu yok, GPU harcanmadı.
 
+**V6 teknik hazırlık (2026-12-15):** Veri görevleri dataset ajanına
+devredildi (`docs/dataset-agent-handoff.md`). Mimari adayların
+parametre/FLOP/KV sayıları kodla doğrulandı
+(`docs/v6-architecture-designs.md`): loop2 2,08G tok FLOP,
+recurrent 2,97G, deep-narrow aktivasyonu ~1,54× (b32 sığmaz),
+wide-shallow 0,53×; eşit-FLOP pilot adımları hesaplandı.
+Faz 0 betiği güncel API ile uyumlu (CPU smoke yeşil), SFT yolları
+denetlendi, mirror'a checksum-doğrulamalı otomatik geri yükleme
+eklendi (birincil kayıpsa en yeni geçerli ayna). 135M sınıfı
+literatür özeti `docs/v6-small-models.md`'de (SmolLM/SmolLM2/
+MobileLLM/GPT-X2.5; öğretmenli filtre/sentetik kullandıkları
+ayrımı işaretli). GPU harcanmadı, mimari değişmedi.
+
 ## Yolculuk günlüğü: nelerle karşılaştık?
 
 Bu bölüm "ne yaptık"tan çok "ne yaşadık"ı kayda geçirmek için var;
