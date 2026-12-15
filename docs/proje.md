@@ -397,9 +397,8 @@ ile base-model tavanını doğruladı; ham çıktılar
 **Veri genişletme uygulaması (ara rapor):** Temiz OSCAR 2301 pilot
 dilimi (1,5M kayıt) akışla indirildi, Rust filtre (1,275M kabul),
 hedef-dedup'lu kategori ekleme ve tokenizasyonun ardından TR havuzu
-2,55B → **3,64B token** oldu. Kalan ~4,9M kayıt arka planda
-indiriliyor; tamamlanınca aynı zincirle TR ~7B bandına çıkması
-bekleniyor. HPLT 3.0 üst kalite dilimleri sonraki aşama.
+2,55B → **7,03B token** oldu (pilot +1,09B, kalan dilim +3,40B).
+HPLT 3.0 üst kalite dilimleri sonraki aşama (~2,97B açık).
 
 ## Yolculuk günlüğü: nelerle karşılaştık?
 
