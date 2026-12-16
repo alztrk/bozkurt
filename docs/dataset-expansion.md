@@ -153,14 +153,15 @@ _(koşular tamamlandıkça doldurulur)_
 | + FineMath train (bu oturum, ODC-By) | — | 258.005M | 258.005M |
 | + TR NuminaMath çevirisi train (Apache-2.0 üst kaynak) | 75.431M | — | 75.431M |
 | + OpenWebMath train (ODC-By) | — | 258.332M | 258.332M |
-| **Yeni toplam (staging corpus'a eklenirse)** | **10.276B** | **10.667B** | **20.944B** |
+| + sentetik programatik v2 train (kotalı) | 26.015M | 22.777M | 48.792M |
+| **Yeni toplam (staging corpus'a eklenirse)** | **10.302B** | **10.690B** | **20.993B** |
 
-Train dışı üretilenler: sentetik eval 3.858M + FineMath eval 13.476M +
+Train dışı üretilenler: sentetik eval 3.858M + synth_v2 eval 3.089M + FineMath eval 13.476M +
 TR Numina eval 4.003M + OpenWebMath eval 13.899M token (eğitime girmez).
 EN matematik ≈ **1,22B**; TR matematik ≈ **93,8M** (2,9M mevcut + 15,5M
 sentetik + 75,4M TR Numina).
 
-**30B hedefine kalan:** ~9,1B token. Staging train üretimi toplamı 697M
+**30B hedefine kalan:** ~9,0B token. Staging train üretimi toplamı 746M
 token'dır; hedefin tamamı değildir (bkz. §7'deki gerçekçi bileşim planı).
 Kalite barajı düşürülerek sayı tamamlanmadı.
 
@@ -253,11 +254,22 @@ benchmark_marker 2. Koleksiyon boyutu 1,32GB. EN matematik yeni toplamı
 (staging eklenirse): 692M + 258M FineMath + 258M OpenWebMath + 12M sentetik
 ≈ **1,22B token**.
 
-### 8.5 synth_v2 (sürüyor)
+### 8.5 synth_v2 (tamamlandı)
 
-Kotalı koşu: dil başına 250K hedef (math 90K, logic 60K, science 30K, code
-30K, concept 15K, instruction 15K, dialogue 10K), yeni aileler dahil,
-kategori eşikleri+iskelet haritası aktif.
+Kotalı koşu (dil başına): math 90K, logic 60K, science 30K, code 30K,
+concept 15K, instruction 15K, dialogue 3K hedef; yeni 10 aile dahil.
+Sonuç: **456.382 doküman, train 48.792.070 token** (BTID ile birebir
+doğrulandı; TR 26.015M + EN 22.777M), eval 3.089M token, 60 aile.
+Kota gerçekleşmesi: math/logic/science/code/instruction doldu;
+concept 2.580/15.000 ve dialogue 611/3.000 iskelet sınırına takıldı
+(az sayıda şablon × kavram/diyalog iskeleti). Deneme: 9,73M/dil;
+redlerin baskını quota_full (13,4M) — sonraki koşularda kategori
+hedefli üretim seçimi kullanılmalı. İlk deneme manifest uçuşu
+olmadan çöktü; periyodik crash-safe flush eklendi (e5c1bf6).
+
+**Tur 2 staging toplamı: 746M train token.** Corpus'a eklenirse
+toplam 20.993B (TR 10.302B / EN 10.690B). Disk: D: boş alan
+39,8GB'a düştü (ana ajan kullanımı); 15GB guard korunuyor.
 
 ## 9. Sınırlılıklar
 
