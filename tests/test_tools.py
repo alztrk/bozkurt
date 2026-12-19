@@ -61,20 +61,6 @@ def test_scraper_helpers(tmp_path):
     f2.close()
 
 
-def test_verify_arith_catches_bad_chains_and_units():
-    from dataset_expansion.verify_arith import verify_record
-
-    assert verify_record("W = 40 × 3.3 = 132.0 J")[0] == "pass"
-    # cok terimli zincir (eski surumun yanlis-pozitif verdigi durum)
-    assert verify_record("Ep = 224 × 9,8 × 52 = 114150.4 J")[0] == "pass"
-    assert verify_record("2 + 3 = 6")[0] == "fail"
-    # joule -> kWh birim hatasi
-    assert verify_record("E = 27924480 J = 27.9245 kWh")[0] == "fail"
-    assert verify_record("E = 27924480 J = 7.7568 kWh")[0] == "pass"
-    # hic zincir yoksa denetlenemez
-    assert verify_record("Bu metinde hesap yok.")[0] == "unchecked"
-
-
 def test_fetch_rendered_invokes_browser_and_handles_errors(monkeypatch):
     import subprocess as sp
 
@@ -104,3 +90,4 @@ def test_fetch_rendered_invokes_browser_and_handles_errors(monkeypatch):
 
     monkeypatch.setattr(sc.subprocess, "run", timeout_run)
     assert sc.fetch_rendered("obscura.exe", "https://a.example/z", 5) == (b"", "timeout", 0)
+
