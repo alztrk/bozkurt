@@ -582,23 +582,78 @@ pub fn fnv1a64(bytes: &[u8]) -> u64 {
     hash
 }
 
+const NO_EDGE: u32 = u32::MAX;
+
+/// Trie dugumu: bitis token'i (varsa) ve duz kenar dizisindeki araligi.
+#[derive(Clone, Copy)]
+struct TrieNode {
+    token: Option<u16>,
+    first: u32,
+    count: u16,
+}
+
+/// Trie kenari (bayt -> cocuk dugum); her dugumun kenarlari bayta gore sirali.
+#[derive(Clone, Copy)]
+struct TrieEdge {
+    byte: u8,
+    child: u32,
+}
+
 pub struct Vocab {
     pub entries: Vec<Vec<u8>>,
-    index: HashMap<Vec<u8>, u16>,
-    max_len: usize,
+    nodes: Vec<TrieNode>,
+    edges: Vec<TrieEdge>,
+    /// Kok dugumun ilk bayt -> cocuk tablosu (sicak yolda O(1)).
+    root: [u32; 256],
 }
 
 impl Vocab {
     pub fn new(entries: Vec<Vec<u8>>) -> Self {
-        let mut index = HashMap::new();
+        // 1) Gecici komsuluk listeleriyle trie'yi kur.
+        let mut adj: Vec<Vec<(u8, u32)>> = vec![Vec::new()];
+        let mut tokens: Vec<Option<u16>> = vec![None];
         for (offset, entry) in entries.iter().enumerate() {
-            index.insert(entry.clone(), FIRST_LEARNED_ID + offset as u16);
+            let token = FIRST_LEARNED_ID + offset as u16;
+            let mut node = 0usize;
+            for &byte in entry {
+                let child = match adj[node].iter().find(|(b, _)| *b == byte) {
+                    Some((_, child)) => *child as usize,
+                    None => {
+                        let child = adj.len() as u32;
+                        adj.push(Vec::new());
+                        tokens.push(None);
+                        adj[node].push((byte, child));
+                        child as usize
+                    }
+                };
+                node = child;
+            }
+            tokens[node] = Some(token);
         }
-        let max_len = entries.iter().map(|e| e.len()).max().unwrap_or(0);
+        // 2) Duz, sirali kenar dizisine indir.
+        let mut nodes = Vec::with_capacity(adj.len());
+        let mut edges = Vec::new();
+        for (node_edges, token) in adj.iter().zip(tokens.iter()) {
+            let mut sorted = node_edges.clone();
+            sorted.sort_unstable_by_key(|(b, _)| *b);
+            let first = edges.len() as u32;
+            let count = sorted.len() as u16;
+            for (byte, child) in sorted {
+                edges.push(TrieEdge { byte, child });
+            }
+            nodes.push(TrieNode { token: *token, first, count });
+        }
+        // 3) Kok icin yogun tablo.
+        let mut root = [NO_EDGE; 256];
+        let r = nodes[0];
+        for e in &edges[r.first as usize..(r.first + r.count as u32) as usize] {
+            root[e.byte as usize] = e.child;
+        }
         Self {
             entries,
-            index,
-            max_len,
+            nodes,
+            edges,
+            root,
         }
     }
 
@@ -606,19 +661,44 @@ impl Vocab {
         FIRST_LEARNED_ID as usize + self.entries.len()
     }
 
-    fn longest_match(&self, bytes: &[u8], pos: usize) -> Option<(u16, usize)> {
-        let max_len = self.max_len.min(bytes.len() - pos);
-        for len in (2..=max_len).rev() {
-            if let Some(&id) = self.index.get(&bytes[pos..pos + len]) {
-                return Some((id, len));
-            }
+    #[inline]
+    fn child(&self, node: u32, byte: u8) -> Option<u32> {
+        if node == 0 {
+            let child = self.root[byte as usize];
+            return (child != NO_EDGE).then_some(child);
         }
-        None
+        let n = &self.nodes[node as usize];
+        let slice = &self.edges[n.first as usize..(n.first + n.count as u32) as usize];
+        slice
+            .binary_search_by_key(&byte, |e| e.byte)
+            .ok()
+            .map(|i| slice[i].child)
     }
 
-    pub fn encode(&self, text: &str) -> Vec<u16> {
+    fn longest_match(&self, bytes: &[u8], pos: usize) -> Option<(u16, usize)> {
+        let mut node = 0u32;
+        let mut best: Option<(u16, usize)> = None;
+        for (i, &byte) in bytes[pos..].iter().enumerate() {
+            match self.child(node, byte) {
+                Some(child) => {
+                    node = child;
+                    // Tek baytlik ogrenilmis girdi eski davranista eslesmiyordu.
+                    if i + 1 >= 2 {
+                        if let Some(token) = self.nodes[node as usize].token {
+                            best = Some((token, i + 1));
+                        }
+                    }
+                }
+                None => break,
+            }
+        }
+        best
+    }
+
+    pub fn encode_into(&self, text: &str, tokens: &mut Vec<u16>) {
         let bytes = text.as_bytes();
-        let mut tokens = Vec::new();
+        // Her bayt en az bir token uretir; ust sinir bayt sayisidir.
+        tokens.reserve(bytes.len());
         let mut pos = 0;
         while pos < bytes.len() {
             match self.longest_match(bytes, pos) {
@@ -632,12 +712,18 @@ impl Vocab {
                 }
             }
         }
+    }
+
+    pub fn encode(&self, text: &str) -> Vec<u16> {
+        let mut tokens = Vec::new();
+        self.encode_into(text, &mut tokens);
         tokens
     }
 
     pub fn encode_document(&self, text: &str) -> Vec<u16> {
-        let mut tokens = vec![BOS_ID];
-        tokens.extend(self.encode(text));
+        let mut tokens = Vec::with_capacity(text.len() + 2);
+        tokens.push(BOS_ID);
+        self.encode_into(text, &mut tokens);
         tokens.push(EOS_ID);
         tokens
     }
