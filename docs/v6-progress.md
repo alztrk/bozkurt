@@ -800,6 +800,27 @@ ative/src/bin/btid_manifest.rs: bir BTID koleksiyonu için dosya başına
 - Near-dup: tam corpus BTID üzerinde henüz yok; `dedup_audit` metin bekliyor
   (örnek: TR web 1,03M kayıtta %2,33 doğrulanmış).
 
+### Tur 6c: global exact dedup, holdout dislama ve kaynak olcumu
+
+- **Holdout dislama (mantiksal egitim indeksi):** `dedup_stats --exclude-holdout`
+  ile 3.139.070 holdout dokumani (tam %5,000) indeksten cikarildi.
+  Train-only indeks: **45.889.536 dokuman / 14.164.296.907 token**
+  (`data/dedup_v6_train`); TR 7.759B / EN 6.405B.
+- **Global exact dedup (ana corpus + tum staging, ortak 128-bit token hash
+  uzayi):** staging 51.675.327 dokuman / 23.324.241.141 token islendi.
+  - Ana corpus ile kesisim: **2.099.037 dokuman / 376.702.114 token**
+    (EN 2.098.845 / TR 192).
+  - **Staging'in kendi icindeki kopyalar: 9.861.138 dokuman /
+    308.398.491 token** (EN 9.799.123 / TR 62.015).
+  - **Global tekil token: 37.550.386.449 (37,550B).**
+- **Kaynak olcumu:** duvar **508,0 s**, CPU **1.300 s** (~2,56 cekirdek),
+  **peak RAM 3.055 MB**, uctan uca **~78,8M token/s** (56GB metin okuma).
+  Rapor: `docs/v6-global-dedup.json`.
+- 40B hedefi yeniden yakalanmaya calisilmadi (kullanici talimati); veri
+  miktari yeterli kabul edildi.
+- Benchmark kontaminasyon taramasi, benchmark setleri henuz bulunmadigi icin
+  beklemede; BTID-native MinHash/SimHash/LSH tarayici sirada.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.

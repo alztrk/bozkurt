@@ -14,7 +14,7 @@ use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 
 use bozkurt_tools::btid::BtokMap;
-use bozkurt_tools::collect_btok_files;
+use bozkurt_tools::{collect_btok_files, hash_permille};
 
 fn doc_hash(tokens: &[u16]) -> u128 {
     // Iki farkli offset basisli FNV-1a 64 -> 128-bit.
@@ -49,6 +49,9 @@ fn main() -> Result<(), String> {
         return Err("kullanim: dedup_stats <btid_dizini> [--index <cikti_dizini>]".into());
     }
     let root = PathBuf::from(&args[0]);
+    let exclude_holdout = args.iter().any(|a| a == "--exclude-holdout");
+    let seed: u64 = args.iter().position(|a| a == "--seed")
+        .and_then(|i| args.get(i + 1)).and_then(|s| s.parse().ok()).unwrap_or(0);
     let index_dir = args.iter().position(|a| a == "--index")
         .map(|i| PathBuf::from(&args[i + 1]));
     let files = collect_btok_files(&root)?;
@@ -65,6 +68,7 @@ fn main() -> Result<(), String> {
     };
     let mut kept_index: Vec<(u32, u32, u32)> = Vec::new();
     let (mut total_docs, mut total_tokens, mut unique_tokens) = (0u64, 0u64, 0u64);
+    let mut holdout_skipped = 0u64;
     let mut per_lang: HashMap<String, (u64, u64)> = HashMap::new();
     let (mut vocab_size, mut fingerprint) = (0usize, 0u64);
     for (shard_id, path) in files.iter().enumerate() {
@@ -78,7 +82,15 @@ fn main() -> Result<(), String> {
             .map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
         let lang = if parts.len() >= 3 { parts[0].clone() } else { "und".to_string() };
         let tokens = shard.tokens();
+        let cat = if parts.len() >= 3 { parts[1].clone() } else { "general".to_string() };
+        let salt = format!("{seed}:{lang}/{cat}");
         for (start, end) in shard.document_spans()? {
+            if exclude_holdout
+                && (hash_permille(&tokens[start..end], &salt) as f64 / 10000.0) < 0.05
+            {
+                holdout_skipped += 1;
+                continue;
+            }
             let len = (end - start) as u32;
             total_docs += 1;
             total_tokens += len as u64;
@@ -101,6 +113,9 @@ fn main() -> Result<(), String> {
     let unique_docs = seen.len() as u64;
     let dup_docs = total_docs - unique_docs;
     let dup_tokens = total_tokens - unique_tokens;
+    if exclude_holdout {
+        println!("holdout haric tutuldu: {holdout_skipped} dokuman");
+    }
     println!("dokuman: toplam {} | tekil {} | yinelenen {}",
              group(total_docs), group(unique_docs), group(dup_docs));
     println!("token: toplam {} | tekil {} | yinelenen {} ({:.2}%)",
@@ -140,4 +155,5 @@ fn main() -> Result<(), String> {
     }
     Ok(())
 }
+
 
