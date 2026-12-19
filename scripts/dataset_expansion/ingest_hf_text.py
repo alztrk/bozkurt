@@ -27,8 +27,30 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "src"))
 
-from dataset_expansion.ingest_finemath import quality_ok  # noqa: E402
+from dataset_expansion.ingest_finemath import BANNED  # noqa: E402
 from dataset_expansion.pack import norm_hash, scan_existing_hashes  # noqa: E402
+
+
+def quality_text(text: str, min_chars: int, max_chars: int, min_words: int) -> tuple[bool, str]:
+    """Parametreli kalite kapisi (SFT ornekleri dogal metinden kisadir)."""
+    if len(text) < min_chars:
+        return False, "too_short"
+    if len(text) > max_chars:
+        return False, "too_large"
+    if len(text.split()) < min_words:
+        return False, "too_few_words"
+    alpha = sum(c.isalpha() for c in text) / max(1, len(text))
+    if alpha < 0.45:
+        return False, "low_alpha"
+    lines = [line for line in text.splitlines() if line.strip()]
+    if lines and len(set(lines)) / len(lines) < 0.5:
+        return False, "repeated_lines"
+    low = text.lower()
+    if any(b in low for b in BANNED):
+        return False, "benchmark_marker"
+    if "\x00" in text or "\ufffd" in text:
+        return False, "encoding"
+    return True, "ok"
 
 MIN_FREE_BYTES = 15 * 1024 ** 3
 
@@ -86,6 +108,13 @@ def main() -> int:
     ap.add_argument("--shard-records", type=int, default=2000)
     ap.add_argument("--classify", action="store_true")
     ap.add_argument("--seed-skip", type=int, default=0)
+    ap.add_argument("--min-chars", type=int, default=500)
+    ap.add_argument("--max-chars", type=int, default=60000)
+    ap.add_argument("--min-words", type=int, default=60)
+    ap.add_argument("--instruction-column", default=None,
+                    help="SFT: talimat sutunu (verilirse text sutunu yerine kullanilir)")
+    ap.add_argument("--input-column", default=None)
+    ap.add_argument("--output-column", default=None)
     args = ap.parse_args()
 
     free = shutil.disk_usage(args.out.anchor or ".").free
@@ -128,8 +157,17 @@ def main() -> int:
         if args.lang_field and row.get(args.lang_field) not in (None, args.lang):
             rej(f"lang:{row.get(args.lang_field)}")
             continue
-        text = (row.get(args.text_column) or "").strip()
-        ok, reason = quality_ok(text)
+        if args.instruction_column:
+            instr = str(row.get(args.instruction_column) or "").strip()
+            inp = str(row.get(args.input_column) or "").strip() if args.input_column else ""
+            outp = str(row.get(args.output_column) or "").strip() if args.output_column else ""
+            if inp in ("None", "nan"):
+                inp = ""
+            text = f"### Instruction:\n{instr}" + (f"\n\n{inp}" if inp else "") + \
+                   f"\n\n### Response:\n{outp}"
+        else:
+            text = (row.get(args.text_column) or "").strip()
+        ok, reason = quality_text(text, args.min_chars, args.max_chars, args.min_words)
         if not ok:
             rej(reason)
             continue
