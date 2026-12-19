@@ -756,6 +756,28 @@ ative/src/bin/btid_manifest.rs: bir BTID koleksiyonu için dosya başına
 - `snapshot.py verify` → DOĞRULAMA TAMAM; tüm ana-corpus başlıkları nihai
   fingerprint ile uyumlu.
 
+### Tur 6a: 40B kabul sonrası doğrulama, temizlik ve dengeleme
+
+- **Eski veri temizliği:** `data/tokenized` (37,77GB) ve `data/subsets`
+  (38,83GB) silindi → **76,5GB kazanıldı**, boş alan 102,1GB. Yeni snapshot
+  (`SNAPSHOT_v6.json`) ve `data/subsets_v6/holdout` korunuyor.
+- **Checksum manifesti:** `btid_manifest generate data/tokenized_v6` →
+  16.481 dosya, 16.697.225.413 token, dosya başına SHA-256 + özet hash
+  (`data/v6_tokenizer/btid_manifest.json`).
+- **Exact dedup (tam main corpus):** `subset_identity` taraması 62.785.792
+  doküman aralığına karşı **48.304.502 tekil** → %23,07 yinelenen aralık.
+  (Not: bu doküman-düzeyi FNV-64; 64-bit çakışma olasılığı ihmal edilebilir.)
+- **Near-dup (MinHash, tr_web_v1 metni):** 1.035.497 kayıt, 47.514 aday çift,
+  **24.094 doğrulanmış (≥0,8) ≈ %2,33**; 61,7 s.
+  `dedup_audit` BTID dizinlerini okumaz (metin bekler) → BTID üzerinde exact
+  tarama için `subset_identity`, near-dup için metin örneği kullanıldı.
+- **Benchmark kontaminasyonu:** benchmark setleri (MMLU-TR, GSM8K test,
+  HumanEval, MBPP) yerelde bulunmadığı için 13-gram taraması henüz yapılamadı;
+  setler sağlanınca `hash_scan`/13-gram aracıyla koşulacak.
+- **TR/EN dengeleme:** `src/bozkurt/dataset/weighted_sampler.py` eklendi:
+  hedef paya göre göreli çarpan, `max_repeat` sınırı, gerçekleşen pay raporu ve
+  deterministik `WeightedShardSampler`. Fiziksel kopya yok. 4 test geçti.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
