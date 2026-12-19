@@ -77,6 +77,31 @@ maliyeti ise net: VRAM 6,56 → 9,07 GB, gömme payı artar. Bu, "en büyük sö
 iyi" beklentisini desteklemez; 150M için 16K savunulabilir bir tabandır.
 Kesin karar için daha uzun eğitim ve daha çok seed gerekir.
 
+## Bağımsız donanım tekrarı: T4 (FP16, 3 seed)
+
+Aynı protokol (150M, eşit-FLOP 3,7e15), Tesla T4 15,6GB. Ham veri:
+`docs/v6-tokenizer-quality-150m-grid-t4.json`.
+
+| Vocab | BPB TR | BPB EN | Ort. | Seed SD | MFU | VRAM | tok/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 16K | 2,4608 | 2,3913 | **2,4261** | 0,025 | 0,350 | 6,55 GB | 9.970 |
+| 24K | 2,4509 | 2,4373 | 2,4441 | 0,015 | 0,350 | 6,92 GB | 9.593 |
+| 32K | 2,4336 | 2,5336 | 2,4836 | 0,040 | 0,352 | 7,29 GB | 9.290 |
+
+**Çapraz donanım karşılaştırması (150M, 3 seed, BPB ort.):**
+
+| Vocab | T4 (FP16) | 3060 (BF16) |
+|---:|---:|---:|
+| 16K | **2,4261** | **2,4319** |
+| 24K | 2,4441 | 2,4811 |
+| 32K | 2,4836 | 2,4684 |
+
+İki bağımsız donanım/örtüşmeyen örnekleme yolu **16K'yı ortalama en iyi**
+buluyor; 24K/32K sıralaması ölçek ve gürültüye göre değişiyor. Bu, tek-seed
+pilotlardaki "büyük vocab daha iyi" izlenimini zayıflatır. TR BPB büyük vocab'ta
+hafif iyileşirken EN belirgin kötüleşiyor; karışık TR/EN hedefinde 16K dengeyi
+sağlıyor.
+
 ## Sınırlılıklar
 
 - 50M: yalnız 2 seed, fp32. 150M: 1 seed, fp16, çok kısa koşu. BPB farkları
