@@ -278,6 +278,18 @@ havuz bu nedenle 13,65M daha az sayılmalıdır: **~24,798B** (karantina hariç)
 - Güncel havuz: **TR 13.237B / EN 11.622B / toplam 24.859B**
   (karantina hariç kullanılabilir ≈ 24.845B).
 
+### Tur 1r: OpenWebMath devam dilimi tamamlandı
+
+`openwebmath_v2`: 329.758 satır tarandı; **train 142.429 doküman =
+326.022.043 token**, eval 7.571 doküman = 17.449.360 token. Duplicate 127.918
+(önceki tüm math koleksiyonlarına karşı dedup), repeated_lines 17.284,
+too_short 25.512, too_large 4.821, low_alpha 3.048, encoding 701,
+benchmark_marker 10.
+
+Güncel havuz: **TR 13.237B / EN 11.948B / toplam 25.185B**
+(karantina hariç kullanılabilir ≈ 25.171B). 30B'ye kalan ≈ 4,82B;
+40B'ye kalan ≈ 14,82B. `finemath3_v3` (300K doküman) başlatıldı.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
