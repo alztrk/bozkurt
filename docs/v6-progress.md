@@ -203,6 +203,20 @@ Güncel havuz: **TR 13.187B / EN 10.977B / toplam 24.164B** (TR/EN %54,6/%45,4).
 30B'ye kalan ≈ 5,84B; 40B'ye kalan ≈ 15,84B. FineMath-3+ devam dilimi
 (`finemath3_v2`, 300K doküman) arka planda başlatıldı.
 
+### Tur 1l: FineMath-3+ devam dilimi + tam-corpus BPE doğrulaması (başlatıldı)
+
+- `finemath3_v2`: 502.519 satır tarandı; **train 285.107 doküman = 525.210.250
+  token**, eval 14.893 doküman = 27.904.373 token. Duplicate 125.137 (önceki
+  math koleksiyonlarına karşı dedup çalışıyor), repeated_lines 37.742,
+  low_alpha 14.631, too_short 20.742, too_large 2.519, benchmark_marker 6.
+- Güncel havuz: **TR 13.187B / EN 11.502B / toplam 24.689B** (%53,4/%46,6).
+  30B'ye kalan ≈ 5,31B; 40B'ye kalan ≈ 15,31B.
+- 256MB dengeli örneklemde gerçek BPE 24K sözlük eğitildi (76,8 s):
+  `data/dataset_expansion/v6_tokenizer/bpe_24k_256mb.vocab`.
+- Tam-corpus BPE encode doğrulaması başlatıldı: `data/filtered` (78GB metin)
+  yeni sözlükle `encode-doc-dir` ile geçici dizine yazılıyor; sonuç per-dil
+  token toplamı olarak raporlanacak ve geçici çıktı silinecek.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
