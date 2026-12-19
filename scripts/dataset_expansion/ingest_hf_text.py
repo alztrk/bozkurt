@@ -32,7 +32,7 @@ from dataset_expansion.ingest_finemath import BANNED  # noqa: E402
 from dataset_expansion.pack import norm_hash, scan_existing_hashes  # noqa: E402
 
 
-def quality_text(text: str, min_chars: int, max_chars: int, min_words: int) -> tuple[bool, str]:
+def quality_text(text: str, min_chars: int, max_chars: int, min_words: int, min_alpha: float = 0.45) -> tuple[bool, str]:
     """Parametreli kalite kapisi (SFT ornekleri dogal metinden kisadir)."""
     if len(text) < min_chars:
         return False, "too_short"
@@ -41,7 +41,7 @@ def quality_text(text: str, min_chars: int, max_chars: int, min_words: int) -> t
     if len(text.split()) < min_words:
         return False, "too_few_words"
     alpha = sum(c.isalpha() for c in text) / max(1, len(text))
-    if alpha < 0.45:
+    if alpha < min_alpha:
         return False, "low_alpha"
     lines = [line for line in text.splitlines() if line.strip()]
     if lines and len(set(lines)) / len(lines) < 0.5:
@@ -112,6 +112,7 @@ def main() -> int:
     ap.add_argument("--min-chars", type=int, default=500)
     ap.add_argument("--max-chars", type=int, default=60000)
     ap.add_argument("--min-words", type=int, default=60)
+    ap.add_argument("--min-alpha", type=float, default=0.45, help="harf orani esigi (kod icin 0.30)")
     ap.add_argument("--instruction-column", default=None,
                     help="SFT: talimat sutunu (verilirse text sutunu yerine kullanilir)")
     ap.add_argument("--input-column", default=None)
@@ -201,7 +202,7 @@ def main() -> int:
                    f"\n\n### Response:\n{outp}"
         else:
             text = (row.get(args.text_column) or "").strip()
-        ok, reason = quality_text(text, args.min_chars, args.max_chars, args.min_words)
+        ok, reason = quality_text(text, args.min_chars, args.max_chars, args.min_words, args.min_alpha)
         if not ok:
             rej(reason)
             continue
@@ -250,3 +251,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
