@@ -57,6 +57,36 @@ def test_scan_existing_hashes_rust_path_matches_python(tmp_path):
     assert (tmp_path / "cache").exists()
 
 
+def test_scan_existing_hashes_concurrent_workers_share_cache(tmp_path):
+    """4 süreç aynı boş önbelleği aynı anda yazmaya çalışırken çökmemeli."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    d = tmp_path / "docs"
+    d.mkdir()
+    for i in range(3):
+        (d / f"s{i}.txt").write_text(
+            "\n\n".join(f"Kayit {i}-{j}  metni." for j in range(50)) + "\n", encoding="utf-8")
+    cache = tmp_path / "cache"
+    code = (
+        "import sys; sys.path.insert(0, r'%s'); "
+        "from pathlib import Path; from dataset_expansion.pack import scan_existing_hashes; "
+        "print(len(scan_existing_hashes(Path(r'%s'), cache_dir=Path(r'%s'))))"
+        % (str(ROOT / "scripts"), str(d), str(cache))
+    )
+
+    def worker(_):
+        return subprocess.run([sys.executable, "-c", code], capture_output=True,
+                              text=True, encoding="utf-8")
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(worker, range(4)))
+    for r in results:
+        assert r.returncode == 0, r.stderr[-800:]
+    counts = {r.stdout.strip() for r in results}
+    assert len(counts) == 1 and counts.pop().isdigit()
+    assert cache.exists()
+
+
 def test_validate_collection_accepts_valid_and_rejects_corrupt(tmp_path):
     vocab = ROOT / "data" / "tokenizer_16k_v2.vocab"
     if not vocab.exists():
@@ -78,3 +108,4 @@ def test_validate_collection_accepts_valid_and_rejects_corrupt(tmp_path):
     bad = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
     assert bad.returncode == 1
     assert "HATA" in bad.stdout
+
