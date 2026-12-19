@@ -120,6 +120,12 @@ def main() -> int:
     ap.add_argument("--score-column", default=None,
                     help="sayisal kalite sutunu (or. average_test_score)")
     ap.add_argument("--min-score", type=float, default=None)
+    ap.add_argument("--max-score-column", default=None,
+                    help="ust sinir uygulanacak sayisal sutun (or. nsfw_prob)")
+    ap.add_argument("--max-score", type=float, default=None)
+    ap.add_argument("--match-column", default=None,
+                    help="deger listesine gore filtre sutunu (or. genre_label)")
+    ap.add_argument("--match-values", nargs="*", default=None)
     ap.add_argument("--messages-column", default=None,
                     help="cok-turlu sohbet sutunu (role/content listesi; metinse literal_eval)")
     args = ap.parse_args()
@@ -172,6 +178,20 @@ def main() -> int:
                 continue
             if score < args.min_score:
                 rej("low_score")
+                continue
+        if args.max_score_column and args.max_score is not None:
+            try:
+                score = float(row.get(args.max_score_column))
+            except (TypeError, ValueError):
+                rej("score_missing")
+                continue
+            if score > args.max_score:
+                rej("high_score")
+                continue
+        if args.match_column and args.match_values:
+            value = str(row.get(args.match_column))
+            if value not in args.match_values:
+                rej(f"match:{value[:40]}")
                 continue
         if args.messages_column:
             msgs = row.get(args.messages_column)
