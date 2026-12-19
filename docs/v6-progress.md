@@ -365,6 +365,18 @@ Güncel havuz: **TR 13.236B / EN 12.473B / toplam 25.708B** (%51,5/%48,5).
   başlatılacak.
 - Paylaş-a-aynı (SA) lisans yükümlülüğü kaynak kaydında; atıf korunacak.
 
+### Tur 1y: sunucu yeniden başlatması sonrası durum
+
+- `tr_web_v3` arka plan işi yeniden başlatmaya rağmen çalışmaya devam ediyor
+  (PID 16468, dedup aşaması).
+- `dataset-expansion` dalı temiz ve `ac8b230`'da; tüm önceki commit'ler
+  `origin`'de.
+- Eşit-FLOP analizi tamamlandı: sabit toplam parametre ve FLOP'ta işlenen token
+  sayısı aynıdır; görülen metin (ölçülen bayt/token ile) 16K'ya göre 8K 0,88×,
+  12K 0,95×, 24K 1,07×, 32K 1,12×; gömme dışı kapasite kaybı 24K'da %4,7,
+  32K'da %9,5. Net etki eşit-FLOP eğitim deneyiyle ölçülmeli
+  (`docs/v6-tokenizer-comparison.md` §7 ve §10).
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.

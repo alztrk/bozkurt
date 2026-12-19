@@ -159,6 +159,13 @@ kapasite kaybı %4,7 iken token kazancı %6–7 (16K'ya göre) olduğundan net e
 muhtemelen pozitiftir. 300M'da (d=1024) aynı 32K'nın gömme payı %10,9 ve
 gömme dışı kaybı yalnız %3,8'tir → 32K orada savunulabilir.
 
+Eşit FLOP'ta (sabit toplam parametre) işlenen token sayısı aynıdır; görülen metin
+baytı = token × bayt/token. Ölçülen bayt/token ortalamasıyla (TR+EN genel)
+16K'ya göre görülen metin: 8K 0,88× · 12K 0,95× · 16K 1,00× · 24K 1,07× ·
+32K 1,12×. Yani büyük sözlük eşit FLOP'ta %12'ye kadar daha fazla metin görür,
+buna karşılık gömme dışı kapasiteden %9,5'e kadar feragat eder. Hangisinin
+baskın geldiği ampirik bir sorudur (aşağıdaki protokol).
+
 Bu analiz **teoriktir**; kesin karar eşit-FLOP eğitim protokolüyle (bkz. §7)
 ana eğitim ajanında ölçülmelidir. Bu belge bir öneri sunar, karar vermez.
 
