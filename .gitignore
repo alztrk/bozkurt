@@ -10,3 +10,6 @@ native/target/
 *.egg-info/
 colab/*.zip
 colab/dist/
+
+.env
+
