@@ -1411,7 +1411,7 @@ fn category_share(category: &str) -> f64 {
     }
 }
 
-fn doc_spans(tokens: &[u16], path: &Path) -> Result<Vec<(usize, usize)>, String> {
+pub fn doc_spans(tokens: &[u16], path: &Path) -> Result<Vec<(usize, usize)>, String> {
     let starts: Vec<usize> = tokens
         .iter()
         .enumerate()
@@ -1431,7 +1431,7 @@ fn doc_spans(tokens: &[u16], path: &Path) -> Result<Vec<(usize, usize)>, String>
     Ok(starts.into_iter().zip(ends).map(|(s, e)| (s, e + 1)).collect())
 }
 
-fn collect_btok_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
+pub fn collect_btok_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
     let mut files = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(current) = stack.pop() {
@@ -2934,5 +2934,6 @@ mod tests {
         fs::remove_dir_all(&base).unwrap();
     }
 }
+
 
 

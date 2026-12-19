@@ -615,6 +615,21 @@ akışı değiştiği için dokümanlar farklı. Testler: 11 passed.
 - 30B hedefi **aşıldı** (+1,28B); 40B'ye kalan ≈ **8,72B**. Bu sayı artık
   tahmin değil, dosyalar üzerinden ölçümdür.
 
+### Tur 3g: manifest tabanlı mantıksal subset (Rust) uygulandı
+
+- `native/src/bin/subset_view.rs`: master BTID + `manifest.json` (seed, katman
+  inclusion, %5 holdout bandı) ile doküman seçimini yeniden hesaplar; `verify`
+  modunda fiziksel subset'in doküman hash kümesiyle karşılaştırır.
+- Doğrulama (birebir):
+  - 50M: fiziksel 17.676.727 = seçilen 17.676.727, eksik 0, `esit: true`.
+  - 150M: fiziksel 27.476.672 = seçilen 27.476.672, eksik 0, `esit: true`.
+- Bu kanıt üzerine fiziksel `data/subsets/50m` ve `150m` kopyaları silindi:
+  **16,21 GB kazanıldı**. Geri gereksinim: aynı master+manifestten yeniden
+  üretilebilir (`subset_view`) ya da `subset.exe` ile yeniden materyalize.
+- Kalan fiziksel subsetler: `1b` (görünümlerin master'ı), `data50m4(+packed)`,
+  `50m.packed`, `holdout` (eval). `1b` dahil kalan kopyalar için karar ana
+  eğitim ajanına bağlı; en fazla ~17 GB daha kazanılabilir.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
