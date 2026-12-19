@@ -572,6 +572,12 @@ akışı değiştiği için dokümanlar farklı. Testler: 11 passed.
   talimatı içerir.
 - Güncel kullanılabilir havuz: **TR 16.821B / EN 18.294B / toplam 35.115B**.
 
+### Tur 3c: karantina silindi
+
+- Karantinadaki öğretmen kaynakları (221,97M kesin + 55,55M şüpheli) kullanıcı talimatıyla tamamen silindi: **1,29 GB** geri kazanıldı.
+- Veri gitti, kayıt kaldı: docs/v6-quarantine-record.json (kaynak adları, gerekçeler, token sayıları, geri getirme notu: HF'den yeniden indirilebilir).
+- Anlık boş alan farkı negatif göründü (−0,29 GB) çünkü retokenization ve tr_web_v5 eşzamanlı yazıyor.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
