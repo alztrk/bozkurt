@@ -669,6 +669,16 @@ ative/src/bin/btid_bench.rs ile ölçüm.
   doğru olduğu kanıtlandı.
 - 150M için aynı doğrulama arka planda.
 
+### Tur 4d: 150M indeksi doğrulandı + disk temizliği
+
+- 150M mantıksal indeksi için tekil doküman sayısı **27.476.672** ölçüldü;
+  silmeden önceki fiziksel doğrulamayla birebir aynı. Böylece 50M ve 150M
+  manifestleri 1B havuzundan kesin olarak yeniden türetilebiliyor.
+- HF önbelleği (47,6GB, tamamı yeniden indirilebilir) temizlendi → D: boş alan
+  14,9GB'dan 66GB'a çıktı (15GB güvenlik eşiğinin üzerinde).
+- 40B'yi kapatacak FineMath dilimi (n_finemath_v7, 4×500K satır,
+  6.000.000. satırdan) arka planda başlatıldı; tahmini +2,85B nihai token.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
