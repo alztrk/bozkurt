@@ -57,6 +57,10 @@ name = "btid_report"
 path = "src/bin/btid_report.rs"
 
 [[bin]]
+name = "dedup_stats"
+path = "src/bin/dedup_stats.rs"
+
+[[bin]]
 name = "btid_manifest"
 path = "src/bin/btid_manifest.rs"
 
@@ -95,6 +99,7 @@ python = ["dep:pyo3"]
 opt-level = 3
 lto = true
 codegen-units = 1
+
 
 
 
