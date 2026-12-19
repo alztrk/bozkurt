@@ -16,11 +16,12 @@ use bozkurt_tools::hashing::record_hash;
 use bozkurt_tools::split_records;
 
 fn walk_txt(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    // .txt (bos satir ayirici) ve .bin (uzunluk-onekli kayitlar) birlikte.
     for entry in fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
         let path = entry.map_err(|e| e.to_string())?.path();
         if path.is_dir() {
             walk_txt(&path, out)?;
-        } else if path.extension().map(|e| e == "txt").unwrap_or(false) {
+        } else if path.extension().map(|e| e == "txt" || e == "bin").unwrap_or(false) {
             out.push(path);
         }
     }
@@ -39,8 +40,23 @@ fn scan_dirs(dirs: &[PathBuf], unique: bool, out_path: &Path, limit: usize) -> R
     let mut seen: HashSet<[u8; 32]> = HashSet::new();
     let mut total = 0usize;
     for (i, path) in files.iter().enumerate() {
-        let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        for record in split_records(&text) {
+        let records: Vec<String> = if path.extension().map(|e| e == "bin").unwrap_or(false) {
+            let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let mut records = Vec::new();
+            let mut pos = 0usize;
+            while pos + 4 <= data.len() {
+                let len = u32::from_le_bytes(data[pos..pos + 4].try_into().unwrap()) as usize;
+                pos += 4;
+                if pos + len > data.len() { return Err(format!("{}: kesik kayit", path.display())); }
+                records.push(String::from_utf8_lossy(&data[pos..pos + len]).into_owned());
+                pos += len;
+            }
+            records
+        } else {
+            let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            split_records(&text)
+        };
+        for record in records {
             let hex = record_hash(&record);
             total += 1;
             if unique {
@@ -83,4 +99,5 @@ fn main() -> Result<(), String> {
     }
     Ok(())
 }
+
 
