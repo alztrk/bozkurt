@@ -6,58 +6,61 @@ Bağımsız araştırmacılar (kurum bağımsız, 1–2 kişilik çalışma)
 
 ## Özet
 
-Bu çalışmada, Türkçe ve İngilizce için sıfırdan eğitilen yoğun (dense),
-yalnızca nedensel (decoder-only) bir dil modeli ailesi (50M–1B parametre)
-sunuyoruz. Model, tokenizer, veri filtresi, alt küme seçimi ve paketleme
-adımlarının tamamı dahil olmak üzere her bileşeniyle baştan yazılmıştır;
-veri hattının kritik araçları Rust ile geliştirilmiştir. Mimari olarak
-yerel katmanlarda GQA + kayan pencere, küresel katmanlarda tam dikkat
-kullanan hibrit bir tasarım (Hybrid FP) ve satır-bazlı ikinci moment
-normalizasyonlu Muon varyantı (NorMuon) eşit-token pilotlarıyla
-doğrulanmıştır. 38,16 milyar tokenlık iki dilli bir derlem (Türkçe 16,52B, 
-İngilizce 21,64B; nihai gerçek-BPE 16.384 tokenizer'ıyla ölçüldü, 30B hedefi aşıldı) 
-üzerinde 50M model, ~100 token/parametre aşırı eğitimiyle (overtraining)
-holdout kaybını ve Türkçe gramer yeterliliğini belirgin biçimde
-iyileştirmiştir. Türkçe gramerde sistematik minimal-çift testleriyle
-ölçüm, kaynak dengesizliği (haber verisinin 3. şahıs ağırlığı) kaynaklı
-2. şahıs uyumu zayıflığını ortaya çıkarmıştır.
+Türkçe ve İngilizce için sıfırdan eğitilen, 50M–1B parametre aralığında yoğun (dense) ve
+yalnızca nedensel (decoder-only) bir dil modeli ailesi olan Bozkurt'u sunuyoruz.
+Model, tokenizer, veri filtresi, alt küme seçimi ve paketleme dahil hattın tüm
+bileşenleri tarafımızca geliştirilmiş, hesaplama yoğun veri araçları Rust ile
+uygulanmıştır. Mimari, yerel katmanlarda GQA ve kayan pencere, küresel katmanlarda
+tam dikkat kullanan hibrit bir düzen (Hybrid FP) ile satır bazlı ikinci moment
+normalizasyonu kullanan Muon varyantı (NorMuon) üzerine kuruludur; her iki tasarım
+kararı da eşit token bütçeli pilotlarla sınanmıştır. Nihai gerçek-BPE 16.384
+tokenizer'ı ile ölçülen 38,16 milyar tokenlık iki dilli derlemde (Türkçe 16,52B,
+İngilizce 21,64B; 30B hedefi aşılmıştır) 50M model, ~100 token/parametre aşırı
+eğitimle holdout kaybını ve Türkçe dilbilgisi yeterliliğini belirgin biçimde
+iyileştirmiştir. Sistematik minimal çift testleri, Türkçe dilbilgisindeki 2. şahıs
+uyumu zayıflığını haber metninin 3. şahıs ağırlığına bağlamaktadır.
 
-Sayısal olarak öne çıkan bulgular şunlardır: eşit token bütçeli
-pilotlarda NorMuon, AdamW'ye göre 0,389 nat iyileşme sağlar ve cubic
-Newton–Schulz varyantı bu kazancı koruyarak adım süresini kısaltır.
-50M modelde token bütçesini 1,96B'den 5,0B token'a çıkarmak holdout
-kaybını 2,187'den 2,085'e indirir; kazancın en büyüğü Türkçe genelde
-(−0,387) görülür. Buna karşılık çok-token tahmini (MTP) ana kaybı
-kötüleştirir, ternary++ şemaları kısa bütçede felaket verir ve
-eğitim-zamanı olmayan döngü (loop) kaybı bozar; bu negatif sonuçlar
-da eşit bütçeli protokolla belgelendiği için makalenin parçasıdır.
-Türkçe gramer minimal-çift testinde modelimiz 107 çiftin 91'ini
-doğru sıralar; kalan hatalar neredeyse tamamen 2. şahıs uyumunda
-yoğunlaşır ve bu, haber-ağırlıklı Türkçe verinin çekim dağılımını
-yansıtır. Referans karşılaştırmasında Türkçe bits/byte'ta en iyi
-referans modelin önünde, İngilizce ve kodda gerisindeyiz; farkın
-ana kaynağı parametre sayısı değil token bütçesidir.
+Eşit token bütçeli pilotlarda NorMuon, AdamW'ye göre 0,389 nat daha düşük kayıp
+vermiş; Newton–Schulz'un kübik yaklaşımı bu kazancı koruyarak adım süresini
+kısaltmıştır. 50M modelde token bütçesinin 1,96B'den 5,0B'ye çıkarılması holdout
+kaybını 2,187'den 2,085'e düşürmüş, en büyük kazanç Türkçe genel alanda (−0,387)
+gözlenmiştir. Buna karşılık çok-token tahmini (MTP) ana kaybı kötüleştirmiş,
+ternary++ şemaları kısa bütçede belirgin biçimde başarısız olmuş ve eğitim-zamanı
+olmayan döngü kaybı bozmuştur; bu olumsuz sonuçlar da aynı protokolle belgelendiği
+için raporlanmıştır. 107 çiftlik Türkçe minimal çift testinde model 91 çifti doğru
+sıralamış, hatalar neredeyse tamamen 2. şahıs uyumunda toplanmıştır. Referans
+karşılaştırmasında Türkçe bits/byte değerinde en iyi referansın önünde, İngilizce ve
+kodda gerisindedir; farkın ana kaynağı parametre sayısından çok token bütçesidir.
 
 **Anahtar kelimeler:** dil modeli; Türkçe doğal dil işleme; Muon;
 hibrit dikkat; veri hattı; Rust
 
 ### Abstract (EN)
 
-We present Bozkurt, a family of dense decoder-only language models
-(50M–1B parameters) trained from scratch for Turkish and English on
-a single GPU. Every component — model, tokenizer, corpus filter,
-subset selection and packaging — is implemented from scratch, with
-performance-critical data tools written in Rust. A hybrid attention
-design (local GQA with sliding window, periodic global MHA) and a
-cubic Newton–Schulz variant of NorMuon are validated with
-equal-token ablation pilots. On a 38.16B-token bilingual corpus
-(Turkish 16.52B, English 21.64B, measured with the final real-BPE 16,384
-tokenizer), the 50M model overtrained to 5B tokens improves
-holdout loss and Turkish grammatical accuracy, while multi-token
-prediction and non-annealed ternary schemes are measured and
-rejected. A systematic Turkish minimal-pair benchmark (107 pairs)
-exposes a second-person agreement weakness rooted in the
-third-person skew of news text.
+We introduce Bozkurt, a family of dense decoder-only language models
+(50M–1B parameters) trained from scratch for Turkish and English on a
+single GPU. All components of the pipeline - model, tokenizer, corpus
+filter, subset selection and packaging - are our own, with the
+compute-intensive data tools implemented in Rust. The architecture
+combines hybrid attention (local GQA with a sliding window and periodic
+global attention; Hybrid FP) with a NorMuon variant that applies row-wise
+second-moment normalisation, and both design choices were validated in
+equal-token ablation pilots. On a 38.16B-token bilingual corpus measured
+with the final real-BPE 16,384 tokenizer (Turkish 16.52B, English 21.64B;
+the 30B target is exceeded), the 50M model, overtrained to about 100
+tokens per parameter, substantially reduces holdout loss and improves
+Turkish grammatical competence. Systematic minimal-pair tests isolate a
+second-person agreement weakness that is consistent with the
+third-person skew of news text. In equal-budget pilots, NorMuon improves
+over AdamW by 0.389 nats, and the cubic Newton–Schulz approximation
+preserves this gain while shortening the step. Increasing the token
+budget of the 50M model from 1.96B to 5.0B lowers holdout loss from
+2.187 to 2.085, with the largest gain in Turkish general text (−0.387).
+Multi-token prediction and non-annealed ternary schemes are measured and
+rejected under the same protocol. On the 107-pair Turkish minimal-pair
+benchmark the model orders 91 pairs correctly. Against reference models
+we lead on Turkish bits/byte but trail on English and code, a gap driven
+mainly by token budget rather than parameter count.
 
 ## 1. Giriş
 
@@ -69,31 +72,28 @@ az temsil edilir; mevcut iki dilli modellerin çoğu İngilizce-ağırlıklı
 veri hattını sıfırdan yazarak ve her tasarım kararını eşit bütçeli
 pilotlarla ölçerek yaklaşır.
 
-Katkılarımız:
-1. Sıfırdan, tamamen yeniden üretilebilir bir eğitim/veri hattı
-   (Rust tokenizer+filtre+alt küme+paketleme araçlarıyla).
-2. Hibrit FP mimarisi ve cubic Newton–Schulz'lu NorMuon'un eşit-token
-   pilotlarıyla doğrulanması.
-3. Türkçe'ye özgü gramer minimal-çift benchmark'ı (107 çift) ve
-   tokenizer-bağımsız bits/byte karşılaştırmasıyla referans modeller
-   (SmolLM2, Pythia, GPT-2) karşısında konumlandırma.
-4. Küçük modelde "kayıp düşüyor ama konuşma öğrenilmiyor" bulgusunun
-   kök neden analizi (veri kalitesi/tür dağılımı) ve aşırı eğitimle
-   kısmi düzeltme.
+Katkılarımız şunlardır:
+1. Tamamen yeniden üretilebilir bir eğitim/veri hattı: Rust ile uygulanmış
+   tokenizer, filtre, alt küme ve paketleme araçları; ölçülen hızlanmalar §3.3'te.
+2. Hibrit FP mimarisi ve kübik Newton–Schulz'lu NorMuon'un eşit-token
+   pilotlarıyla değerlendirilmesi.
+3. Türkçeye özgü 107 çiftlik dilbilgisi minimal-çift testi ve tokenizer-bağımsız
+   bits/byte ölçümüyle referans modeller (SmolLM2, Pythia, GPT-2) karşısında
+   konumlandırma.
+4. Küçük ölçekte "kayıp düşerken konuşma öğrenilmiyor" gözleminin kök neden
+   analizi (veri kalitesi ve tür dağılımı) ve aşırı eğitimle kısmi düzeltme.
 
-Sorun tanımı açıktır: kayıp eğrisi her zaman iyileşse bile model
-konuşmayı öğrenmeyebilir. Projenin ilk koşusu tam olarak bunu
-gösterdi — validation kaybı düzenli düşerken üretim bozuk kaldı.
-Bu nedenle Bozkurt'ta hiçbir mimari karar yalnızca kayba bakılarak
-alınmadı; her aday (hibrit dikkat, NorMuon, MTP, ternary şemalar,
-döngü) aynı token bütçesi, aynı veri ve aynı zamanlama ile koşulan
-pilotlarla tartıldı ve üretim probları ayrıca incelendi. İkinci
-ders veri tarafındandır: aynı kaynağın iki ayrı örneklemesi
-birbiriyle %67'ye varan oranda örtüşebiliyor; büyüme iddiasında
-bulunmadan önce örtüşme ölçülmeli ve düşülmelidir. Üçüncü ders
-altyapıdandır: 9 milyar tokenlık havuzun seçimi, paketlemesi ve
-sayımı Python'da saatler sürerken aynı işler Rust'ta dakikalar
-içinde bitmektedir; veri hattı, model kadar projenin parçasıdır.
+Küçük modellerde kayıp eğrisinin iyileşmesi, üretim yeteneğinin kazanıldığı anlamına
+gelmez: projenin ilk koşusunda validation kaybı düzenli olarak düşerken üretim
+çıktısı bozuk kaldı. Bu nedenle Bozkurt'ta mimari kararlar yalnızca kayba
+dayandırılmadı; her aday (hibrit dikkat, NorMuon, MTP, ternary şemalar, döngü) aynı
+token bütçesi, aynı veri ve aynı zamanlamayla koşulan pilotlarla değerlendirildi ve
+üretim probları ayrıca incelendi. Veri tarafında, aynı kaynağın iki bağımsız
+örneklemesinin %67'ye varan oranda örtüşebildiği görüldü; bu nedenle bir büyüme
+iddiası ileri sürülmeden önce örtüşme ölçülüp düşülmektedir. Altyapı tarafında ise
+9 milyar tokenlık bir havuzun seçimi, paketlenmesi ve sayımı Python'da saatler
+alırken Rust uygulamalarında dakikalar mertebesine indi; veri hattı, model kadar
+projenin parçasıdır.
 
 Bu makale şu sırayla ilerliyor: §2 ilgili çalışmaları ve bizim
 konumumuzu özetler; §3 mimariyi, veriyi ve Rust hattını tanımlar;
