@@ -170,7 +170,8 @@ _(koşular tamamlandıkça doldurulur)_
 | + OpenWebMath üçüncü dilim (ODC-By) | — | 356.148M | 356.148M |
 | + TR web v4: turkish-corpus-100b (2M doküman) | 1.810B | — | 1.810B |
 | + FineMath paralel dilim (4 worker × 500K satır) | — | 2.351B | 2.351B |
-| **Yeni toplam (staging corpus'a eklenirse)** | **16.951B** | **15.183B** | **32.134B** |
+| + FineMath paralel ikinci dilim (2M satır) | — | 3.254B | 3.254B |
+| **Yeni toplam (staging corpus'a eklenirse)** | **16.951B** | **18.437B** | **35.388B** |
 
 Not: `tr_science_v1` karantinadan çıkarıldı ama doğrudan değil: bağımsız
 aritmetik denetleyici (`verify_arith.py`) 100.000 kaydı taradı; **7.670 kayıt
