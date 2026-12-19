@@ -16,16 +16,22 @@ use bozkurt_tools::{read_vocab, vocab_fingerprint, write_btok};
 
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let count_only = args.iter().any(|a| a == "--count-only");
+    let args: Vec<String> = args.into_iter().filter(|a| a != "--count-only").collect();
     if args.len() != 4 {
-        return Err("kullanim: encode_docs <vocab> <girdi.bin> <cikti.btok> <sayim_csv>".into());
+        return Err("kullanim: encode_docs <vocab> <girdi.bin> <cikti.btok|-> <sayim_csv|- > [--count-only]".into());
     }
     let vocab_path = Path::new(&args[0]);
     let vocab = read_vocab(vocab_path)?;
     let fingerprint = vocab_fingerprint(vocab_path)?;
     let data = fs::read(&args[1]).map_err(|e| format!("{}: {e}", args[1]))?;
     let mut tokens: Vec<u16> = Vec::new();
-    let mut counts = BufWriter::new(
-        fs::File::create(&args[3]).map_err(|e| format!("sayim yazilamadi: {e}"))?);
+    let mut counts: Box<dyn Write> = if args[3] == "-" {
+        Box::new(std::io::sink())
+    } else {
+        Box::new(BufWriter::new(
+            fs::File::create(&args[3]).map_err(|e| format!("sayim yazilamadi: {e}"))?))
+    };
     let mut pos = 0usize;
     let mut no = 0usize;
     while pos + 4 <= data.len() {
@@ -46,7 +52,9 @@ fn main() -> Result<(), String> {
         return Err("girdi sonunda artik bayt var".into());
     }
     counts.flush().map_err(|e| e.to_string())?;
-    write_btok(Path::new(&args[2]), &tokens, vocab.total_size(), fingerprint)?;
-    println!("{no} kayit, {} token -> {}", tokens.len(), args[2]);
+    if !count_only && args[2] != "-" {
+        write_btok(Path::new(&args[2]), &tokens, vocab.total_size(), fingerprint)?;
+    }
+    println!("{no} kayit, {} token", tokens.len());
     Ok(())
 }
