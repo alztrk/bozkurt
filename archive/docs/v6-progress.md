@@ -55,6 +55,22 @@ doğrulandıktan sonra silme yapılacak.
   (23 KULLAN, 10 BEKLE, 7 RED aday; lisanslar HF API'den doğrulandı).
 - Tokenizer mühendisliği analizi: sürüyor.
 
+### Tur 1b (devam)
+
+- Tokenizer analizi TAMAMLANDI. Ölçülenler: fertility TR 2.443 / EN 2.077
+  token/kelime (16K v2, tüm havuz); Python encode 778K tok/s TR, 761K tok/s EN;
+  decode Rust 76M tok/s vs Python 8.75M tok/s (8.7×); round-trip 7/7 bayt-aynı.
+  Vocab eğrisi (yaklaşık): 8K → 2.807/2.156, 12K → 2.596/2.023,
+  16K → 2.459/1.933 (TR/EN). Öneri: 50–150M model için 24K, ≥300M için 32K,
+  gerçek BPE/Unigram ile yeniden eğitim. Rust encode throughput ölçülmedi.
+- `scripts/dataset_expansion/ingest_hf_text.py` eklendi: genel HF metin
+  ingest (streaming, dil filtresi, kalite, mevcut havuza karşı exact dedup,
+  history/culture/general yönlendirme, resume state.json, disk guard,
+  Rust tokenizer). Smoke: 300 TR doküman → 320.459 token (~1068/dok).
+- `hasankursun/turkish-corpus-100b` (Apache-2.0, pretrain) TR ingest'i
+  başlatıldı: 1.000.000 doküman hedefi (~1B token), mevcut TR havuzuna karşı
+  dedup ile. Sonuç `tr_web_v1.log`.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
