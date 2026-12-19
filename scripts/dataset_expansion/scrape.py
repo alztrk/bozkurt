@@ -25,6 +25,7 @@ import random
 import re
 import shutil
 import sqlite3
+import subprocess
 import sys
 import threading
 import time
@@ -213,6 +214,20 @@ def fetch(url: str, timeout: int, retries: int, backoff: float) -> tuple[bytes, 
     return b"", last_err, 0
 
 
+def fetch_rendered(browser: str, url: str, timeout: int) -> tuple[bytes, str, int]:
+    """JS render eden tarayici (or. obscura) ile HTML al."""
+    try:
+        proc = subprocess.run(
+            [browser, "fetch", url, "--dump", "html", "--quiet"],
+            capture_output=True, timeout=timeout + 30,
+        )
+    except subprocess.TimeoutExpired:
+        return b"", "timeout", 0
+    if proc.returncode != 0 or not proc.stdout:
+        return b"", proc.stderr.decode("utf-8", "replace")[:200], 0
+    return proc.stdout, "text/html", 200
+
+
 def extract_pdf(data: bytes) -> str:
     import io as _io
 
@@ -293,6 +308,8 @@ def main() -> int:
                     help="JSON: {\"domain\": \"lisans\"}; bilinmeyen -> karantina")
     ap.add_argument("--filter-bin", type=Path, default=None,
                     help="opsiyonel Rust filter (dil etiketi icin)")
+    ap.add_argument("--browser-bin", type=Path, default=None,
+                    help="JS render eden tarayici (or. obscura.exe); verilirse HTML onunla alinir")
     args = ap.parse_args()
 
     if shutil.disk_usage(args.out.anchor or ".").free < MIN_FREE_BYTES:
@@ -323,7 +340,10 @@ def main() -> int:
             if not allowed(url):
                 return url, depth, "skipped_robots", 0, "", [], ""
             limiter.wait(domain_of(url))
-            data, ctype, status = fetch(url, args.timeout, args.retries, args.backoff)
+            if args.browser_bin and not url.lower().endswith(".pdf"):
+                data, ctype, status = fetch_rendered(args.browser_bin, url, args.timeout)
+            else:
+                data, ctype, status = fetch(url, args.timeout, args.retries, args.backoff)
             if not data:
                 return url, depth, "failed", status, "", [], ""
             if "html" in ctype:
