@@ -127,6 +127,19 @@ Disk IOPS henüz ölçülmedi.
   MFU'dur, çekirdek MFU'su değildir; ikisi karıştırılmamalıdır.
 - Ölçülen MFU: 50M'de %26–33 (fp32, 3060), 150M'de %31–36 (fp16, T4).
 
+## BTID erişimi: fs::read vs mmap
+
+120 shard (484,5 MB, 996.575 doküman), sıcak önbellek:
+
+| Yol | Süre | Hız |
+|---|---:|---:|
+| `fs::read` + Vec kopyası | 6,502 s | 75 MB/s |
+| **mmap (zero-copy, `BtokMap`)** | **0,312 s** | **1.551 MB/s** |
+
+**20,82×** hızlanma, doküman sayısı birebir aynı. Soğuk önbellekte fark I/O'ya
+bağlı olarak küçülür; asıl kazanç kopya/allocasyonun kalkması ve RSS'in
+dokunulan sayfalarla sınırlı kalmasıdır.
+
 ## Depolama sıkıştırma (BTID + zstd)
 
 `compress_btid.py`, OpenWebMath tokenized koleksiyonu (58 shard):
