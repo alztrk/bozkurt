@@ -14,7 +14,8 @@ veri hattının kritik araçları Rust ile geliştirilmiştir. Mimari olarak
 yerel katmanlarda GQA + kayan pencere, küresel katmanlarda tam dikkat
 kullanan hibrit bir tasarım (Hybrid FP) ve satır-bazlı ikinci moment
 normalizasyonlu Muon varyantı (NorMuon) eşit-token pilotlarıyla
-doğrulanmıştır. 20,25 milyar tokenlık iki dilli bir derlem (Türkçe 2,55B'den 10,15B'ye, İngilizce 8,51B'den 10,10B'ye genişletildi; 10B+10B hedefi aşıldı)
+doğrulanmıştır. 38,16 milyar tokenlık iki dilli bir derlem (Türkçe 16,52B, 
+İngilizce 21,64B; nihai gerçek-BPE 16.384 tokenizer'ıyla ölçüldü, 30B hedefi aşıldı) 
 üzerinde 50M model, ~100 token/parametre aşırı eğitimiyle (overtraining)
 holdout kaybını ve Türkçe gramer yeterliliğini belirgin biçimde
 iyileştirmiştir. Türkçe gramerde sistematik minimal-çift testleriyle
@@ -49,8 +50,9 @@ subset selection and packaging — is implemented from scratch, with
 performance-critical data tools written in Rust. A hybrid attention
 design (local GQA with sliding window, periodic global MHA) and a
 cubic Newton–Schulz variant of NorMuon are validated with
-equal-token ablation pilots. On a 9.09B-token bilingual corpus
-(Turkish 2.55B), the 50M model overtrained to 5B tokens improves
+equal-token ablation pilots. On a 38.16B-token bilingual corpus
+(Turkish 16.52B, English 21.64B, measured with the final real-BPE 16,384
+tokenizer), the 50M model overtrained to 5B tokens improves
 holdout loss and Turkish grammatical accuracy, while multi-token
 prediction and non-annealed ternary schemes are measured and
 rejected. A systematic Turkish minimal-pair benchmark (107 pairs)
@@ -258,7 +260,7 @@ Bileşenler ve kaynakları:
 | NorMuon | momentumu ortogonalleştirip satır ikinci momentiyle ölçekler | 2B matris parametreleri; muon-lr 0,002 | Jordan vd. 2024 (blog); arXiv:2510.05491 |
 | Cubic Newton–Schulz | polar çarpana ucuz yaklaşık ortogonalizasyon | 5 adım, 10 baskın matmul | Huang (arXiv:2606.00371) |
 | bf16 autocast + compile | düşük kesinlik + otomatik derleme hızı | Liger fused CE ile birlikte ~308K tok/sn (50M) | Ansel vd., PyTorch 2 (arXiv:2404.06450); Liger-Kernel projesi |
-| BPE tokenizer | metni sözlük parçalarına böler | 16.384 girdi, v2 donduruldu | Sennrich vd. (arXiv:1508.07909) |
+| BPE tokenizer | metni sözlük parçalarına böler | 16.384 girdi, gerçek BPE (nihai; fingerprint 7704091608306739673) | Sennrich vd. (arXiv:1508.07909) |
 
 Tasarım gerekçesi: başlık boyutu tüm ailede 64'te sabit tutuldu;
 büyüyen şey başlık sayısıdır. Bu, GQA oranının boyutla ölçeklenmesini
@@ -273,7 +275,7 @@ eğitim hızı, büyük modellerde ise ekstrapolasyon olgunluğu
 
 ### 3.2 Veri
 
-Derlem: 20,25B token (TR 10,146B / EN 10,101B). Kategoriler: genel %40,
+Derlem: 38,158B token (TR 16,516B / EN 21,643B; nihai BPE-16K ile ölçüldü). Kategoriler: genel %40,
 kültür %20, tarih %15, kod %15, matematik %10 hedef paylarıyla.
 Kaynaklar ve lisanslar: Wikipedia TR/EN (CC BY-SA), Fine-News TR,
 OpenWebText2, The Stack (izin-veren içerik), GSM8K/MATH ve
@@ -293,15 +295,17 @@ hash ile iç içe (nested) seçilir; ilk %5'lik dilim global holdout'tur.
 SFT verisi: `databricks/databricks-dolly-15k` (CC BY-SA 3.0) ve
 Marian çevrimi (Helsinki-NLP/opus-mt-tc-big-en-tr, CC BY 4.0).
 
-Kategori bazında token sayıları (tokenize havuz):
+Kategori bazında token sayıları (aşağıdaki tablo v5 dönemi 16K-v2 tokenizer
+anlık görüntüsüdür; güncel kesin havuz 38,158B ve nihai BPE-16K ile ölçüldü,
+ayrıntı `docs/dataset-expansion.md`):
 
 | Dil | Genel | Kültür | Tarih | Kod | Matematik | Toplam |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | TR | 4.175,2M | 1.352,2M | 4.615,3M | — | 2,9M | **10.145,6M** |
 | EN | 3.638,7M | 2.415,0M | 2.741,2M | 614,6M | 691,6M | **10.101,1M** |
 
-Tokenizer: 16.384 BPE (v2, proje boyunca donduruldu). Fertility:
-TR 2,563 token/kelime, EN 2,153.
+Tokenizer: 16.384 girdilik gerçek BPE (nihai; fingerprint 7704091608306739673,
+byte fallback 256/256). Fertility: TR 1,974 token/kelime, EN 1,667 (ölçülen örneklem).
 
 Veri hattı ilkeleri: (i) ham kaynak asla değiştirilmez, filtreleme
 ayrı bir aşamadadır; (ii) her kayıt dil ve kategori etiketi taşır,
@@ -338,6 +342,13 @@ katmanlara dağıtılır; tablo bunu şeffafça gösterir.
 | `pack`/`unpack` | zlib paketleme | paralel, Python ile birebir uyumlu |
 | `fertility` | token/kelime sayımı | 922 sn → 100,7 sn (**9,2×**) |
 | `classify_append` | anahtar-kelime kategori ekleme | 29,2 sn → 8,3 sn (**3,5×**) |
+| `hash_scan` | normalize SHA-256 hash taraması (.txt/.bin) | Python 24,6 MB/s → **100,1 MB/s (4,1×)** |
+| `encode_docs` | uzunluk-önekli kayıt akışı → BTID + sayım | pack uçtan uca 26,6 s → **20,0 s (1,33×)**, manifest birebir |
+| `btid_zstd` | BTID+zstd paralel sıkıştırma/doğrulama | 18,9 MB/s → **59,4 MB/s (3,14×)**, 2,02× oran |
+| `btid_manifest` | SHA-256 bütünlük manifesti üret/doğrula | bozulma tespiti; 4 worker paralel |
+| `verify_arith` | aritmetik zincir + birim doğrulama | 6,40 s → **2,32 s (2,76×)**, sonuçlar birebir |
+| `subset_view` | manifest tabanlı mantıksal subset (verify/index) | 50M: 17.676.727 tekil doküman fiziksel kopyayla birebir |
+| `bozkurt_native` (PyO3) | sözlük ve subset indeksi Python'a | encode 0,098 s → **0,004 s (23,84×)**; indeks yükleme 1,06 s → **0,21 s (5,0×)** |
 
 Araçların ortak ilkesi: işi shard/doküman seviyesinde paralelleştir,
 determinizmi koru (aynı girdi → aynı çıktı), çıktıyı yazarken
@@ -800,10 +811,11 @@ kullanımı proje kapsamında istisna olarak işaretlenmiştir;
 TR matematik ve TR kod payları hedefin altındadır; kategori
 etiketleri anahtar-kelime kuralıyla üretilir ve gürültülüdür.
 SFT verisi çeviri kaynaklıdır; çeviri hataları eğitime karışır.
-Son olarak sözlük (16.384) proje boyunca donduruldu: TR
-fertility'si EN'den %19 kötüdür (%2,563'e karşı %2,153);
-daha büyük ya da yeniden dengelenmiş bir sözlük bu farkı
-azaltabilirdi, ancak checkpoint uyumluluğu bunu engelledi.
+Son olarak sözlük 16.384'te tutuldu (nihai gerçek BPE, fingerprint
+7704091608306739673): TR fertility 1,974, EN 1,667 (ölçülen örneklem).
+8K–64K arası çok-seed eşit-FLOP deneyleri 150M'da 16K'yı ortalama
+en iyi buldu; eski checkpoint uyumluluğu artık korunmuyor ve model
+sıfırdan eğitilecektir.
 
 Gelecek iş sırası deneysel değere göre dizilmiştir:
 (1) 150M sonucunun holdout/gramer/prob üçlüsüyle kapanışı,
