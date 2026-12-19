@@ -465,6 +465,54 @@ akışı değiştiği için dokümanlar farklı. Testler: 11 passed.
 - Port kuyruğunda kalanlar: #3 compress_btid (paralel zstd), #5 scrape
   frontier/HTML, #6 audit araçları.
 
+### Tur 2f: Python araçları tek dosyalarda toplandı
+
+- `audit.py` + `quality_report.py` → `corpus_report.py` (alt komutlar:
+  `tokenized`, `collections`).
+- `generators.py` + `generators_extra.py` → `generators/` paketi
+  (`core.py`, `extra.py`, `__init__.py`); döngüsel import kaldırıldı.
+- Dört `ingest_*.py` (finemath, openwebmath, hf_text, tr_numina) → tek
+  `ingest.py`: dil/skor/değer/zorunlu-alan filtreleri, metin/instruction/
+  messages/şablon render, kalite kapısı, dedup (dizin + meta), %5 holdout,
+  sınıflandırma, ikili kayıt + Rust `encode_docs`, resume, disk guard.
+  Smoke: 200 SFT örneği → 22.588 train + 898 eval token.
+- Silinen süperseded dosyalar: `equal_flop_experiment.py`,
+  `compress_btid.py`, `native/src/bin/token_count.rs`.
+- `scripts/dataset_expansion` artık **9 Python dosyası** (önce 17):
+  `__init__`, `corpus_report`, `ingest`, `logical_subset`, `pack`, `scrape`,
+  `tokenizer_quality_experiment`, `validate_collection`, `verify_arith`
+  + `generators/` paketi.
+- `verify_arith` mantığı `native/src/arith.rs`'e taşındı; Rust testleri 27.
+- Testler konu bazında ayrıldı: `test_generators.py`, `test_pack_pipeline.py`,
+  `test_tools.py` (12 test).
+
+### Tur 2g: OpenWebMath üçüncü dilim + dosyadan doğrulanmış havuz toplamı
+
+- `openwebmath_v3` (birleşik `ingest.py` ile): 483.671 satır tarandı,
+  **150.000 doküman = 356.148.393 token** (eval 18.153.565). Duplicate
+  279.271 (önceki tüm math koleksiyonlarına karşı dedup), too_short 37.581,
+  too_large 7.052, low_alpha 4.435, repeated_lines 3.591, encoding 1.091,
+  benchmark_marker 16.
+- Havuz toplamı bu kez aritmetikle değil **diskteki BTID dosyalarından**
+  yeniden hesaplandı; yalnız gerçek koleksiyonlar sayıldı (smoke ve
+  süperseded `tr_science_v1` hariç):
+  ana corpus 20.277B + staging 7.696B = **27.973B**
+  (TR 15.141B / EN 12.832B). 30B'ye kalan ≈ 2,03B; 40B'ye kalan ≈ 12,03B.
+- `tr_web_v4` hâlâ sürüyor; T4'te 150M ızgarasının FP16 tekrarı sürüyor.
+
+### Tur 2h: ingest hattı profillendi ve batch optimizasyonu eklendi
+
+- cProfile (10.097 doküman, merve/turkish_instructions): toplam 12,0 s;
+  ~2,7 s ağ (SSL read), ~2,6 s `datasets` satır başına tablo dönüşümü
+  (`cast_table_to_features`), geri kalanı Python işleme.
+- `ingest.py --batch-rows N`: satırlar N'lik gruplar halinde istenir; 10K
+  dokümanda ölçüm: batch=1 **8,2 s**, batch=256 **6,3 s (1,30×)**,
+  batch=1024 6,5 s. Önerilen değer 256.
+- Kalan maliyet büyük ölçüde ağ: anonim HF erişimi. `HF_TOKEN` yalnızca
+  kullanıcı tarafından sağlanabilir; hız sınırı onunla düzelir.
+- Dedup taraması zaten `hash_scan` önbelleğiyle sonraki koşularda hızlı
+  yüklenir (ilk tarama I/O sınırlı).
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
