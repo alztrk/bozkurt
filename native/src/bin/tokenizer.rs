@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use bozkurt_tools::{
-    collect_txt_files, decode_btok, encode_doc_dir, read_vocab, train_vocab,
+    collect_txt_files, count_doc_dir, decode_btok, encode_doc_dir, read_vocab, train_vocab,
     train_vocab_balanced, train_vocab_bpe, write_vocab,
 };
 
@@ -12,6 +12,7 @@ fn usage() -> ! {
     eprintln!("  tokenizer train-bpe <filtered_dir> <vocab_out> [vocab_size] [sample_kib]");
     eprintln!("  tokenizer encode-doc-dir <vocab> <input_dir> <output_dir> [workers] [start_index]");
     eprintln!("  tokenizer decode <vocab> <btok> <out_txt>");
+    eprintln!("  tokenizer count-doc-dir <vocab> <input_dir> [workers]");
     std::process::exit(2);
 }
 
@@ -96,6 +97,15 @@ fn main() -> ExitCode {
                 println!("yazilan shard: {written}");
                 Ok(())
             }
+            "count-doc-dir" => {
+                if args.len() < 3 || args.len() > 4 {
+                    usage();
+                }
+                let workers: usize = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(1);
+                let total = count_doc_dir(Path::new(&args[1]), Path::new(&args[2]), workers)?;
+                println!("{total}");
+                Ok(())
+            }
             "decode" => {
                 if args.len() != 4 {
                     usage();
@@ -116,3 +126,4 @@ fn main() -> ExitCode {
         }
     }
 }
+

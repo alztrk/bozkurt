@@ -1284,6 +1284,50 @@ pub fn encode_doc_dir(
     Ok(written)
 }
 
+/// Metin dizinindeki kayitlari kodlar ama YAZMAZ; toplam token sayisini doner.
+pub fn count_doc_dir(vocab_path: &Path, input: &Path, workers: usize) -> Result<usize, String> {
+    let vocab = read_vocab(vocab_path)?;
+    let shards = collect_txt_files(input)?;
+    let workers = workers.max(1);
+    let next_shard = AtomicUsize::new(0);
+    let vocab_ref = &vocab;
+    let shards_ref = &shards;
+    let partials: Vec<usize> = std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for _ in 0..workers {
+            let next_ref = &next_shard;
+            handles.push(scope.spawn(move || -> Result<usize, String> {
+                let mut total = 0usize;
+                let mut tokens = Vec::new();
+                loop {
+                    let index = next_ref.fetch_add(1, Ordering::SeqCst);
+                    if index >= shards_ref.len() {
+                        break;
+                    }
+                    let text = fs::read_to_string(&shards_ref[index])
+                        .map_err(|e| format!("{}: {e}", shards_ref[index].display()))?;
+                    tokens.clear();
+                    for record in split_records(&text) {
+                        vocab_ref.encode_document_into(&record, &mut tokens);
+                    }
+                    total += tokens.len();
+                }
+                Ok(total)
+            }));
+        }
+        let mut results = Vec::new();
+        for handle in handles {
+            match handle.join() {
+                Ok(Ok(n)) => results.push(n),
+                Ok(Err(e)) => return Err(e),
+                Err(_) => return Err("is parcacigi panikledi".to_string()),
+            }
+        }
+        Ok::<Vec<usize>, String>(results)
+    })?;
+    Ok(partials.into_iter().sum())
+}
+
 pub fn decode_btok(
     vocab_path: &Path,
     btok_path: &Path,

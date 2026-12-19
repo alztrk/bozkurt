@@ -601,6 +601,20 @@ akışı değiştiği için dokümanlar farklı. Testler: 11 passed.
   40B'ye kalan ≈ 9,54B. (Oran tam corpus retokenization ölçümünden gelir;
   koleksiyon bazında küçük sapma olabilir.)
 
+### Tur 3f: nihai tokenizer altında KESİN havuz ölçümü
+
+- Yeni Rust modları: `encode_docs --count-only` (BTID yazmadan sayım) ve
+  `tokenizer count-doc-dir` (metin dizinini yazmadan sayma).
+- `final_token_audit.py` tüm staging'i nihai BPE-16K ile saydı:
+  **14.590.482.057 token** (TR 7.083.151.089 / EN 7.507.330.968). Smoke ve
+  süperseded `tr_science_v1` hariç kullanılabilir staging
+  **14.578.961.154** (TR 7.071.630.186 / EN 7.507.330.968).
+- Ana corpus (final) 16.697.225.413 + staging 14.578.961.154 =
+  **31.276.186.567 nihai token** (TR 15.337.787.297 / EN 15.938.399.270).
+  TR/EN: %49,0 / %51,0.
+- 30B hedefi **aşıldı** (+1,28B); 40B'ye kalan ≈ **8,72B**. Bu sayı artık
+  tahmin değil, dosyalar üzerinden ölçümdür.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
