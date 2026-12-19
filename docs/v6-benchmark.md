@@ -82,9 +82,13 @@ Girdi: 55.7MB metin, kabul edilen 34.7MB.
 | Dedup throughput (exact) | **138,5 MB/s** (656,2 MB, 4,74 s) | `dedup_audit exact`, FineMath metni |
 | Dedup peak RAM | **68 MB** | aynı koşu |
 | Exact kopya oranı | **%23,48** (4.663.781 kayıt: 3.568.791 benzersiz) | FineMath metni |
+| Eğitim veri yükleyicisi | **179,2M tok/s** (32.768.000 token, 0,18 s) | `TokenBatcher` stream, 1b subset, seq 2048, batch 8, 2000 batch |
+| Tokenizer CPU kullanımı | **%45** (8 worker / 16 mantıksal çekirdek) | 656MB FineMath, wall 1,51 s, CPU 10,9 s |
+| Tokenizer peak RAM | **241 MB** | aynı koşu |
+| Tokenizer encode (aynı koşu) | 171,1M tok/s | sıcak önbellek; önceki soğuk koşu 118,8M |
 
 Not: ilk dedup koşusu soğuk disk önbelleğiyle 9,67 s sürdü; ikincisi 4,74 s.
-CPU kullanımı yüzdesi ve disk IOPS henüz ölçülmedi.
+Disk IOPS henüz ölçülmedi.
 
 ## Disk
 
@@ -101,6 +105,5 @@ data/subsets/<ad> <boyut> 16 0` (deterministik, seed 0).
 
 ## Ölçülmemişler (henüz)
 
-Dedup throughput (tam corpus), CPU kullanım yüzdesi, disk read/write IOPS,
-eğitim veri yükleyicisi throughput'u, peak disk kullanımı. Bunlar ölçülmeden
-"kazanıldı" olarak raporlanmaz.
+Dedup throughput (tam corpus), disk read/write IOPS, peak disk kullanımı.
+Bunlar ölçülmeden "kazanıldı" olarak raporlanmaz.
