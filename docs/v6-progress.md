@@ -438,6 +438,20 @@ akışı değiştiği için dokümanlar farklı. Testler: 11 passed.
 - Rust yapısı ve port kuyruğu: `docs/v6-rust-organization.md`.
 - Testler: Python **12 passed**, Rust **22 passed**.
 
+### Tur 2d: Port #2 - pack tokenization Rust'a taşındı
+
+- `native/src/bin/encode_docs.rs`: uzunluk-önekli ikili kayıt akışını
+  (`[u32 LE uzunluk][UTF-8 metin]` tekrarı) BTID'e kodlar ve kayıt başına
+  token/karakter sayımı yazar. Bu format, boş-satır ayırıcısının çok paragraflı
+  dokümanları bölmesi sorununu ortadan kaldırır (ilk denemede manifest
+  sayıları bu nedenle uyuşmadı).
+- `pack.py`: `--rust-tokenize` modu; dokümanlar `BinaryShardWriter` ile ikili
+  shard'lara yazılır, `encode_docs` ile BTID + sayım üretilir, manifest
+  satırları bu sayımlardan doldurulur.
+- Ölçüm (51.000 doküman, 5.573.807 token): Python 26,6 s → **Rust 20,0 s
+  (1,33×)**; hash kümesi ve doküman başına token sayıları **birebir aynı
+  (0 fark)**.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
