@@ -391,6 +391,20 @@ Güncel havuz: **TR 13.236B / EN 12.473B / toplam 25.708B** (%51,5/%48,5).
   vocab; ana metrik held-out **bit/bayt (BPB)**. Sonuçlar
   `docs/v6-equal-flop-results.json` (koşu sürüyor).
 
+### Tur 2a: yerel GPU eşit-FLOP öğrenme kalitesi (pilot)
+
+RTX 3060 üzerinde üç koşu yapıldı (ayrıntı: `docs/v6-equal-flop-report.md`,
+JSON: `docs/v6-equal-flop-results.json`):
+- İlk koşu (sabit LR, eşit-token) protokol hatası nedeniyle geçersiz sayıldı.
+- Eşit-metin (1 epoch): BPB 8K 2,2869 · 16K 2,2971 · 24K 2,2979 · 32K 2,2946
+  (fark < %0,5; büyük vocab %66 daha fazla FLOP ve 2,5× VRAM).
+- **Eşit-FLOP (4,2e14): BPB 8K 2,2224 · 16K 2,2950 · 24K 2,3513 · 32K 2,3971**
+  → bu ölçekte vocab büyüdükçe öğrenme kalitesi düşüyor (gömme/logit maliyeti
+  baskın).
+- Sınırlılık: tek seed, 6–12M pilot model, kayıp sıçramaları. 150M ölçeğinde
+  tekrarlanmalı. Bu pilot, daha önce "ölçülemez" denen eşit-FLOP metriğini
+  ölçülebilir hale getirdi.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
