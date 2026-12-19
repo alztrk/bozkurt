@@ -513,6 +513,19 @@ akışı değiştiği için dokümanlar farklı. Testler: 11 passed.
 - Dedup taraması zaten `hash_scan` önbelleğiyle sonraki koşularda hızlı
   yüklenir (ilk tarama I/O sınırlı).
 
+### Tur 2i: paralel dilim ingest + TR web v4
+
+- `ingest.py --max-rows`: ham satır sınırı (paralel dilimler için).
+- `ingest_parallel.py`: aynı HF kaynağını ayrık satır aralıklarında N süreçle
+  işler (her worker kendi `--seed-skip/--max-rows/--out` değeriyle).
+- Ölçüm (240.000 satır, hasankursun): tek süreç **95,1 s**; 4 worker × 60.000
+  satır **46,8 s → 2,03×**. Doğrusal ölçeklenmiyor (ağ/datasets payı).
+  Train token toplamı iki yolda aynı (~203,3M).
+- `tr_web_v4` tamamlandı: **1.810.033.394 TR token**.
+- `bozkurt-v6` worktree'si kaldırıldı; tüm iş `D:\projects\bozkurt` altında.
+- Güncel havuz: **TR 16.951B / EN 12.832B / toplam 29.783B**
+  (30B'ye kalan ≈ 0,22B; 40B'ye kalan ≈ 10,2B).
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
