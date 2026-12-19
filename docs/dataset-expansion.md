@@ -159,6 +159,7 @@ _(koşular tamamlandıkça doldurulur)_
 | + TR talimat SFT (merve/turkish_instructions, Apache-2.0) | 6.359M | — | 6.359M |
 | + EN kod SFT (self-oss ODC-By + Magicoder MIT) | — | 69.888M | 69.888M |
 | + TR web v2: turkish-corpus-100b (2M doküman) | 1.906B | — | 1.906B |
+| + TR web v3: turkish-corpus-100b (2M doküman) | 1.906B | — | 1.906B |
 | + FineMath-3+ devam dilimi (ODC-By) | — | 525.210M | 525.210M |
 | + EN kod talimat (OpenCodeInstruct CC-BY-4.0, skor≥0,8) | — | 72.647M | 72.647M |
 | + TR bilim (doğrulanmış)/STEM/talimat (CC-BY-4.0, Apache-2.0) | 49.187M | — | 49.187M |
@@ -166,7 +167,7 @@ _(koşular tamamlandıkça doldurulur)_
 | + OpenStax scraping (CC BY 4.0; obscura JS render; ~315 sayfa) | — | 3.069M | 3.069M |
 | + OpenWebMath devam dilimi (ODC-By) | — | 326.022M | 326.022M |
 | + FineMath-3+ üçüncü dilim (ODC-By) | — | 524.996M | 524.996M |
-| **Yeni toplam (staging corpus'a eklenirse)** | **13.236B** | **12.476B** | **25.711B** |
+| **Yeni toplam (staging corpus'a eklenirse)** | **15.141B** | **12.476B** | **27.617B** |
 
 Not: `tr_science_v1` karantinadan çıkarıldı ama doğrudan değil: bağımsız
 aritmetik denetleyici (`verify_arith.py`) 100.000 kaydı taradı; **7.670 kayıt

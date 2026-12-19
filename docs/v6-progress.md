@@ -377,6 +377,20 @@ Güncel havuz: **TR 13.236B / EN 12.473B / toplam 25.708B** (%51,5/%48,5).
   32K'da %9,5. Net etki eşit-FLOP eğitim deneyiyle ölçülmeli
   (`docs/v6-tokenizer-comparison.md` §7 ve §10).
 
+### Tur 1z: TR web v3 tamamlandı + yerel GPU eşit-FLOP deneyi
+
+- `tr_web_v3`: 2.129.934 satır tarandı, **2.000.000 doküman kabul =
+  1.905.764.422 TR token** (culture 267.216.219 · general 788.928.633 ·
+  history 849.619.570). Red: too_short 116.241, duplicate 7.133,
+  too_few_words 2.476, too_large 2.031, encoding 2.021, benchmark_marker 3.
+- Güncel havuz: **TR 15.141B / EN 12.476B / toplam 27.617B** (%54,8/%45,2).
+  30B'ye kalan ≈ 2,38B; 40B'ye kalan ≈ 12,38B.
+- Kullanıcı izniyle yerel GPU (RTX 3060 12GB, CUDA) üzerinde eşit-FLOP
+  öğrenme kalitesi deneyi başlatıldı: `equal_flop_experiment.py`, aynı 24MB
+  metin bütçesi, sabit gömme-dışı mimari (d=256, 4 katman), 8K/16K/24K/32K
+  vocab; ana metrik held-out **bit/bayt (BPB)**. Sonuçlar
+  `docs/v6-equal-flop-results.json` (koşu sürüyor).
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
