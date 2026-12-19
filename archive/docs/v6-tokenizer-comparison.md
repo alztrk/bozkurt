@@ -124,7 +124,32 @@ Küçük modellerde büyük sözlük gömme bütçesini orantısız yer; büyük
 maliyet payı küçülürken token verimliliği kazancı korunur. Nihai karar VRAM,
 çıktı projeksiyonu ve cross-entropy maliyetiyle birlikte ana eğitim ajanınındır.
 
-## 10. Sınırlılıklar
+## 10. Eşit-FLOP / sabit parametre analizi (teorik)
+
+Eğitim FLOP'u token başına yaklaşık `6·N` (tied gömme dahil; ileri 2N, geri 4N).
+**Toplam parametre sabitken** FLOP/token vocab boyutundan bağımsızdır; büyük
+vocab aynı sayıda token işler ama her token daha fazla metin temsil ettiği için
+eşit FLOP'ta **daha fazla metin** görülür. Bedeli: gömme payı büyüdükçe
+transformer dışı-gömme kapasitesi küçülür.
+
+150M hedef (d=768, toplam ~142,2M):
+
+| Vocab | Gömme | Gömme payı | Gömme dışı kapasite | 16K'ya göre gömme dışı |
+|---:|---:|---:|---:|---:|
+| 16K | 12,29M | %8,6 | 129,94M | — |
+| 24K | 18,43M | %13,0 | 123,80M | **−4,7%** |
+| 32K | 24,58M | %17,3 | 117,65M | **−9,5%** |
+
+Yorum: 150M'da 32K, gömme dışı kapasitenin yaklaşık onda birini götürür; bu,
+ölçülen %10'luk token kazancını büyük olasılıkla dengeler veya aşar. 24K'da
+kapasite kaybı %4,7 iken token kazancı %6–7 (16K'ya göre) olduğundan net etki
+muhtemelen pozitiftir. 300M'da (d=1024) aynı 32K'nın gömme payı %10,9 ve
+gömme dışı kaybı yalnız %3,8'tir → 32K orada savunulabilir.
+
+Bu analiz **teoriktir**; kesin karar eşit-FLOP eğitim protokolüyle (bkz. §7)
+ana eğitim ajanında ölçülmelidir. Bu belge bir öneri sunar, karar vermez.
+
+## 11. Sınırlılıklar
 
 - Örneklemler web ağırlıklı; ölçümler tek oturum ve sıcak/soğuk önbellek
   karışıklığı içerebilir.
