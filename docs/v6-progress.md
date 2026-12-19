@@ -452,6 +452,19 @@ akışı değiştiği için dokümanlar farklı. Testler: 11 passed.
   (1,33×)**; hash kümesi ve doküman başına token sayıları **birebir aynı
   (0 fark)**.
 
+### Tur 2e: Port #4 - verify_arith Rust'a taşındı
+
+- `native/src/bin/verify_arith.rs` (fancy-regex + i128 rasyonel aritmetik):
+  Python ile aynı semantik - tam ifade zincirleri, yuvarlama toleransı,
+  J→kWh birim kontrolü, `--clean-out`.
+- Ölçüm (100.000 TR bilim kaydı): Python 6,40 s → **Rust 2,32 s (2,76×)**.
+- Sonuç eşitliği: pass 90.370 / fail 7.670 / unchecked 1.960 ve doğrulanan
+  148.078 zincir birebir; temiz çıktıdaki kayıtlar normalize edilince
+  **90.370/90.370 aynı**. (Ham dosya hash'i farklı: Python regex ayırıcısı
+  kayıt sınırında bir `\\n` bırakıyor - mevcut Python davranışı, veri farkı değil.)
+- Port kuyruğunda kalanlar: #3 compress_btid (paralel zstd), #5 scrape
+  frontier/HTML, #6 audit araçları.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.

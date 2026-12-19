@@ -104,6 +104,8 @@ Girdi: 55.7MB metin, kabul edilen 34.7MB.
 | **Cross-corpus hash taraması, Rust (`hash_scan`)** | **100,1 MB/s (10,52 s, aynı 1.058.104 hash)** | **4,1×** |
 | Pack uçtan uca (51.000 doküman, 5,57M token) | Python 26,6 s → **Rust 20,0 s** | **1,33×** |
 | Pack token eşitliği | 51.000 doküman, **0 fark**, toplam 5.573.807 | birebir |
+| Aritmetik doğrulama, Python | 6,40 s | `verify_arith.py`, 100.000 TR bilim kaydı |
+| **Aritmetik doğrulama, Rust** | **2,32 s** | **2,76×**; pass/fail/unchecked ve normalize edilmiş 90.370 kayıt birebir aynı |
 | Eğitim veri yükleyicisi | **179,2M tok/s** (32.768.000 token, 0,18 s) | `TokenBatcher` stream, 1b subset, seq 2048, batch 8, 2000 batch |
 | Tokenizer CPU kullanımı | **%45** (8 worker / 16 mantıksal çekirdek) | 656MB FineMath, wall 1,51 s, CPU 10,9 s |
 | Tokenizer peak RAM | **241 MB** | aynı koşu |
