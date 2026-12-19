@@ -578,6 +578,19 @@ akışı değiştiği için dokümanlar farklı. Testler: 11 passed.
 - Veri gitti, kayıt kaldı: docs/v6-quarantine-record.json (kaynak adları, gerekçeler, token sayıları, geri getirme notu: HF'den yeniden indirilebilir).
 - Anlık boş alan farkı negatif göründü (−0,29 GB) çünkü retokenization ve tr_web_v5 eşzamanlı yazıyor.
 
+### Tur 3d: nihai tokenizer ile corpus yeniden tokenize edildi
+
+- `data/filtered` (78GB metin) nihai BPE-16K ile `data/tokenized_v6`'ya encode
+  edildi (8 worker). Sonuç: **16.697.225.413 token** (TR 8.266B / EN 8.431B) -
+  eski tokenizer'da aynı metin 20.277B idi. Oran **0.8234**.
+- 40B hedefi artık nihai tokenizer ile izlenir: mevcut kullanılabilir havuz
+  (35.115B eski token) ≈ **28.92B nihai token**; 40B'ye kalan
+  ≈ **11.08B**, 30B'ye kalan ≈ **1.08B**.
+- Dikkat: subset/holdout seçimi doküman token hash'ine bağlı olduğundan yeni
+  tokenizer ile **holdout yeniden üretilmeli** (karıştırılmamalı).
+- Eski `data/tokenized` doğrulama için korunuyor; ana ajan yeni snapshot'a
+  geçtikten sonra disk için kaldırılabilir.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
