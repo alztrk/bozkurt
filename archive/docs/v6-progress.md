@@ -192,6 +192,17 @@ BPE-16K, mevcut sezgisel 16K v2'ye göre −25,5%. Eğitim: 24K için 11,1 s (32
 Sonuç: asıl kazanç algoritmada; 24K/32K ek kazanç sağlıyor. Tam corpus
 üzerinde doğrulama ve eğitim altyapısına entegrasyon ana ajanla yapılmalı.
 
+### Tur 1k: TR web v2 tamamlandı
+
+`tr_web_v2`: 2.132.884 satır tarandı, çift dedup sonrası **2.000.000 doküman
+kabul = 1.906.420.676 TR token** (culture 269.489.307 · general 790.492.407 ·
+history 846.438.962). Red: too_short 119.172, duplicate 7.200, too_few_words
+2.421, encoding 2.010, too_large 2.048, benchmark_marker 3.
+
+Güncel havuz: **TR 13.187B / EN 10.977B / toplam 24.164B** (TR/EN %54,6/%45,4).
+30B'ye kalan ≈ 5,84B; 40B'ye kalan ≈ 15,84B. FineMath-3+ devam dilimi
+(`finemath3_v2`, 300K doküman) arka planda başlatıldı.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.

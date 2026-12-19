@@ -158,7 +158,8 @@ _(koşular tamamlandıkça doldurulur)_
 | + FineMath-3+ train (ODC-By; önceki math'lere karşı dedup) | — | 210.473M | 210.473M |
 | + TR talimat SFT (merve/turkish_instructions, Apache-2.0) | 6.359M | — | 6.359M |
 | + EN kod SFT (self-oss ODC-By + Magicoder MIT) | — | 69.888M | 69.888M |
-| **Yeni toplam (staging corpus'a eklenirse)** | **11.280B** | **10.977B** | **22.257B** |
+| + TR web v2: turkish-corpus-100b (2M doküman) | 1.906B | — | 1.906B |
+| **Yeni toplam (staging corpus'a eklenirse)** | **13.187B** | **10.977B** | **24.164B** |
 
 Train dışı üretilenler: staging eval 49.289M + ana corpus holdout 454.977M
 (eğitime girmez). EN matematik ≈ **1,447B**; TR matematik ≈ **129.6M**.
