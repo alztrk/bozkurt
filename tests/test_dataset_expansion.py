@@ -206,6 +206,21 @@ def test_generate_one_respects_allowed_categories():
     assert {"math", "logic", "code", "science"} <= cats
 
 
+def test_scan_existing_hashes_rust_path_matches_python(tmp_path):
+    from dataset_expansion.pack import norm_hash, scan_existing_hashes
+
+    d = tmp_path / "docs"
+    d.mkdir()
+    records = ["Merhaba  Dünya", "İkinci kayıt", "Üçüncü  kayıt\nsatır"]
+    (d / "a.txt").write_text("\n\n".join(records) + "\n", encoding="utf-8")
+    expected = {norm_hash(r) for r in records}
+    got = scan_existing_hashes(d, cache_dir=tmp_path / "cache")
+    assert got == expected
+    # ikinci cagri onbellekten ayni sonucu vermeli
+    assert scan_existing_hashes(d, cache_dir=tmp_path / "cache") == expected
+    assert (tmp_path / "cache").exists()
+
+
 def test_skeleton_ignores_numbers():
     assert skeleton("x = 42 ve 7") == skeleton("x = 5 ve 99")
 

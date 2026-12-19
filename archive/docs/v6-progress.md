@@ -422,6 +422,22 @@ instruction 1,5K, dialogue 500; seed 99, 25.500 doküman/dil):
 Çıktı kalitesi aynı filtrelerden geçer (kotalar, iskelet, dedup); yalnız RNG
 akışı değiştiği için dokümanlar farklı. Testler: 11 passed.
 
+### Tur 2c: Python→Rust port #1 (dedup taraması) + Rust organizasyonu
+
+- `native/src/hashing.rs` ayrı modül olarak eklendi: Python `norm_hash` ile
+  birebir aynı normalize + SHA-256 (test: bilinen SHA-256 vektörü ve
+  normalizasyon örnekleri).
+- `native/src/bin/hash_scan.rs`: dizin(ler)deki kayıtları normalize hash'e
+  çevirir, `--union` ile çoklu dizin birleşimi, `--limit-files` ile ölçüm.
+  Crate'e `sha2` bağımlılığı eklendi.
+- Python köprüsü: `pack.scan_existing_hashes` artık Rust `hash_scan` varsa
+  sonucu diske önbellekler (dizin mtime'ı ile geçersizleşir) ve sonraki
+  koşularda anında yükler; binary yoksa eski Python yoluna düşer.
+- Ölçüm (aynı 1.054 MB, 250 dosya, aynı 1.058.104 hash):
+  Python 42,78 s (24,6 MB/s) → **Rust 10,52 s (100,1 MB/s) = 4,1×**.
+- Rust yapısı ve port kuyruğu: `docs/v6-rust-organization.md`.
+- Testler: Python **12 passed**, Rust **22 passed**.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.

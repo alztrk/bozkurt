@@ -100,6 +100,8 @@ Girdi: 55.7MB metin, kabul edilen 34.7MB.
 | Dedup peak RAM | **68 MB** | aynı koşu |
 | Exact kopya oranı | **%23,48** (4.663.781 kayıt: 3.568.791 benzersiz) | FineMath metni |
 | MinHash near-dup | **1,04 s, 86MB RAM**, 300.000 kayıt → 11.487 aday çift → **9.067 doğrulanmış** (Jaccard ≥ 0,8) | `dedup_audit minhash 300000`, FineMath metni |
+| Cross-corpus hash taraması, Python | 24,6 MB/s (1.054 MB, 42,78 s, 1.058.104 hash) | `pack.scan_existing_hashes` |
+| **Cross-corpus hash taraması, Rust (`hash_scan`)** | **100,1 MB/s (10,52 s, aynı 1.058.104 hash)** | **4,1×** |
 | Eğitim veri yükleyicisi | **179,2M tok/s** (32.768.000 token, 0,18 s) | `TokenBatcher` stream, 1b subset, seq 2048, batch 8, 2000 batch |
 | Tokenizer CPU kullanımı | **%45** (8 worker / 16 mantıksal çekirdek) | 656MB FineMath, wall 1,51 s, CPU 10,9 s |
 | Tokenizer peak RAM | **241 MB** | aynı koşu |

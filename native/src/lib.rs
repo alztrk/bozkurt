@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
+pub mod hashing;
+
 pub const MAX_RECORD_BYTES: usize = 1024 * 1024;
 pub const MIN_RECORD_BYTES: usize = 200;
 pub const MIN_WORDS: usize = 30;
@@ -2906,3 +2908,4 @@ mod tests {
         fs::remove_dir_all(&base).unwrap();
     }
 }
+
