@@ -55,6 +55,11 @@ def lang_of(path: Path, collection: Path) -> str:
     return "und"
 
 
+def is_eval_path(path: Path, collection: Path) -> bool:
+    """Yol bir eval/eval_text kolu mu?"""
+    return bool(set(path.relative_to(collection).parts) & {"eval", "eval_text"})
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Nihai tokenizer ile staging sayimi")
     ap.add_argument("--vocab", type=Path, required=True)
@@ -67,7 +72,7 @@ def main() -> int:
     tokenizer = native("tokenizer")
     report = {}
     by_lang = {"tr": 0, "en": 0, "und": 0}
-    grand = 0
+    grand_train = grand_eval = 0
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         for collection in sorted(args.staging.iterdir()):
             if not collection.is_dir() or collection.name in EXCLUDE:
@@ -78,31 +83,41 @@ def main() -> int:
                                if set(p.relative_to(collection).parts) & {"text", "eval_text"}})
             if not bins and not txt_dirs:
                 continue
-            total = 0
+            train = eval_ = 0
             if bins:
-                counts = list(pool.map(lambda p: (lang_of(p, collection), count_bin(encoder, args.vocab, p)), bins))
-                total += sum(c for _, c in counts)
-                for lang, c in counts:
+                counts = list(pool.map(
+                    lambda p: (lang_of(p, collection), is_eval_path(p, collection),
+                               count_bin(encoder, args.vocab, p)), bins))
+                for lang, ev, c in counts:
                     by_lang[lang] = by_lang.get(lang, 0) + c
+                    if ev:
+                        eval_ += c
+                    else:
+                        train += c
             for d in txt_dirs:
                 c = count_txt_dir(tokenizer, args.vocab, d, args.workers)
-                total += c
                 lang = lang_of(d, collection)
                 by_lang[lang] = by_lang.get(lang, 0) + c
-            report[collection.name] = total
-            grand += total
-            print(f"{collection.name:32s} {total:>16,}", flush=True)
-    report["_TOTAL"] = grand
+                if is_eval_path(d, collection):
+                    eval_ += c
+                else:
+                    train += c
+            report[collection.name] = {"train": train, "eval": eval_}
+            grand_train += train
+            grand_eval += eval_
+            print(f"{collection.name:32s} train {train:>14,} eval {eval_:>12,}", flush=True)
+    report["_TOTAL"] = {"train": grand_train, "eval": grand_eval}
     report["_BY_LANG"] = by_lang
     args.out.parent.mkdir(parents=True, exist_ok=True)
     tmp = args.out.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(args.out)
-    print(f"TOPLAM nihai token: {grand:,} | dil: {by_lang} -> {args.out}")
+    print(f"TOPLAM nihai token: train {grand_train:,} eval {grand_eval:,} | dil: {by_lang} -> {args.out}")
     return 0
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
 
 
