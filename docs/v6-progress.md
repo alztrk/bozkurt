@@ -344,6 +344,15 @@ Güncel havuz: **TR 13.236B / EN 12.473B / toplam 25.708B** (%51,5/%48,5).
 - Biyoloji kitabı taraması arka planda başlatıldı.
 - Güncel havuz: **TR 13.236B / EN 12.474B / toplam 25.710B**.
 
+### Tur 1w: biyoloji taraması tamam + doğrulayıcı testi
+
+- OpenStax biology-2e obscura ile tarandı: 150 sayfa → **1.357.460 token**.
+  OpenStax toplamı 3,07M token (calculus, kimya, biyoloji, fizik).
+- `validate_collection.py` uçtan uca test edildi: geçerli koleksiyon kabul,
+  3 bayt kesilmiş shard red (`HATA`). Testler: **10 passed**.
+- Güncel havuz: **TR 13.236B / EN 12.476B / toplam 25.711B**.
+- `tr_web_v3` hâlâ sürüyor.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
