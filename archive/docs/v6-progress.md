@@ -545,6 +545,22 @@ akışı değiştiği için dokümanlar farklı. Testler: 11 passed.
   (40B'ye kalan ≈ 4,61B). EN artık TR'nin önünde; denge için
   `tr_web_v5` başlatıldı (7.462.301. satırdan, parquet motoru).
 
+### Tur 3a: nihai tokenizer kararı (gerçek BPE 16.384)
+
+- 257,8MB dengeli TR+EN örneklemde gerçek BPE 16K eğitildi (137,2 s):
+  `data/v6_tokenizer/final_bpe_16k.vocab`, **fingerprint 7704091608306739673**,
+  15.740 öğrenilmiş girdi (toplam 16.000), 104.078 bayt.
+- Doğrulama (`tokenizer_finalize.py` → `final_bpe_16k.json`): özel ID'ler
+  değişmedi (BOS 256/EOS 257/PAD 258/UNK 259), **256/256 byte fallback**,
+  tüm Unicode roundtrip'leri doğru, fertility **TR 1,974 / EN 1,667**
+  (eski sezgisel 16K: 2,443/2,077).
+- Karar: V6 150M için nihai tokenizer. Tokenizer boyutu araştırması kapandı.
+- Kontrollü yeniden tokenization başlatıldı: `data/filtered` → `data/tokenized_v6`
+  (eski `data/tokenized` korunuyor). Bitince nihai-tokenizer havuz ölçümü ve
+  40B hedefinin yeni tanımı raporlanacak.
+- Öğretmen kaynaklarının pretraining'den çıkarılması ve manifest subset/native
+  batcher/checkpoint işleri kuyrukta.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.

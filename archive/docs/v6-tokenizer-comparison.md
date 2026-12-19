@@ -1,7 +1,17 @@
 # V6 Tokenizer Karşılaştırması (8K–32K, gerçek BPE)
 
-Durum: **NİHAİ KARAR DEĞİL.** Bu belge ölçümleri toplar; karar ana eğitim ajanıyla
-birlikte verilecektir.
+Durum: **KARAR VERİLDİ (2026-12-19): Bozkurt V6 150M için nihai üretim
+tokenizer'ı gerçek BPE 16.384'tür.** Tokenizer boyutu araştırması bu aşamada
+sonlandırıldı; bu belge kararın kanıtlarını korur.
+
+Nihai sözlük: `data/v6_tokenizer/final_bpe_16k.vocab` (257,8MB dengeli TR+EN
+örneklemde eğitildi) · **fingerprint `7704091608306739673`** · 15.740 öğrenilmiş
+girdi, toplam 16.000 · doğrulama: 256/256 byte fallback, tüm Unicode roundtrip
+(TR harfler, ZWJ emoji, bayrak, birleşik aksan, ligatür, CRLF, matematik, kod),
+fertility **TR 1,974 / EN 1,667** token/kelime. Doğrulama raporu:
+`data/v6_tokenizer/final_bpe_16k.json` (`tokenizer_finalize.py`).
+Eski checkpoint uyumluluğu korunmaz; corpus yeni tokenizer ile yeniden
+tokenize edilir (`data/tokenized_v6`).
 
 ## Karar özeti (ana eğitim ajanı için)
 
