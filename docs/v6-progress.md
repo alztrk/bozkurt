@@ -465,6 +465,27 @@ akışı değiştiği için dokümanlar farklı. Testler: 11 passed.
 - Port kuyruğunda kalanlar: #3 compress_btid (paralel zstd), #5 scrape
   frontier/HTML, #6 audit araçları.
 
+### Tur 2f: Python araçları tek dosyalarda toplandı
+
+- `audit.py` + `quality_report.py` → `corpus_report.py` (alt komutlar:
+  `tokenized`, `collections`).
+- `generators.py` + `generators_extra.py` → `generators/` paketi
+  (`core.py`, `extra.py`, `__init__.py`); döngüsel import kaldırıldı.
+- Dört `ingest_*.py` (finemath, openwebmath, hf_text, tr_numina) → tek
+  `ingest.py`: dil/skor/değer/zorunlu-alan filtreleri, metin/instruction/
+  messages/şablon render, kalite kapısı, dedup (dizin + meta), %5 holdout,
+  sınıflandırma, ikili kayıt + Rust `encode_docs`, resume, disk guard.
+  Smoke: 200 SFT örneği → 22.588 train + 898 eval token.
+- Silinen süperseded dosyalar: `equal_flop_experiment.py`,
+  `compress_btid.py`, `native/src/bin/token_count.rs`.
+- `scripts/dataset_expansion` artık **9 Python dosyası** (önce 17):
+  `__init__`, `corpus_report`, `ingest`, `logical_subset`, `pack`, `scrape`,
+  `tokenizer_quality_experiment`, `validate_collection`, `verify_arith`
+  + `generators/` paketi.
+- `verify_arith` mantığı `native/src/arith.rs`'e taşındı; Rust testleri 27.
+- Testler konu bazında ayrıldı: `test_generators.py`, `test_pack_pipeline.py`,
+  `test_tools.py` (12 test).
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
