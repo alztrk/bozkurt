@@ -193,6 +193,19 @@ def test_validate_collection_accepts_valid_and_rejects_corrupt(tmp_path):
     assert "HATA" in bad.stdout
 
 
+def test_generate_one_respects_allowed_categories():
+    import random as _random
+
+    from dataset_expansion.generators import category_of, generate_one
+
+    rng = _random.Random(0)
+    for _ in range(200):
+        ex = generate_one(rng, "tr", {"math", "science"})
+        assert ex.category in {"math", "science"}
+    cats = {category_of(g) for g in __import__("dataset_expansion.generators", fromlist=["GENERATORS"]).GENERATORS}
+    assert {"math", "logic", "code", "science"} <= cats
+
+
 def test_skeleton_ignores_numbers():
     assert skeleton("x = 42 ve 7") == skeleton("x = 5 ve 99")
 

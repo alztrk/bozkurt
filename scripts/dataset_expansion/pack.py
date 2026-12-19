@@ -32,7 +32,9 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "src"))
 
-from dataset_expansion.generators import generate_one, holdout_key, is_holdout, skeleton  # noqa: E402
+from dataset_expansion.generators import (  # noqa: E402
+    GENERATORS, category_of, generate_one, holdout_key, is_holdout, skeleton,
+)
 
 HEADER = struct.Struct("<4sHHIQ")
 HEADER_SIZE = HEADER.size
@@ -220,7 +222,17 @@ def generate_pack(out: Path, vocab_path: Path, count_per_lang: int, seed: int,
                 print(f"UYARI {lang}: deneme limiti doldu; kismi kabulle devam "
                       f"({accepted}/{count_per_lang}, kategoriler: {accepted_by_cat[lang]})")
                 break
-            ex = generate_one(rng, lang)
+            # Kota farkindalikli secim: dolu kategorinin uretecleri secilmez.
+            if quotas:
+                all_cats = {category_of(g) for g in GENERATORS}
+                allowed = {c for c in all_cats
+                           if c not in quotas or accepted_by_cat[lang].get(c, 0) < quotas[c]}
+                if not allowed:
+                    print(f"{lang}: tum kotalar doldu ({accepted} dokuman)", flush=True)
+                    break
+            else:
+                allowed = set(only_categories) if only_categories else None
+            ex = generate_one(rng, lang, allowed)
             if only_categories and ex.category not in only_categories:
                 _rej("category_filtered"); continue
             if quotas and ex.category in quotas and \

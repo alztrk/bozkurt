@@ -1294,19 +1294,44 @@ WEIGHTS = {
 }
 
 
-def generate_one(rng: random.Random, lang: str) -> Example:
+_CATEGORY_CACHE: dict[str, str] = {}
+
+
+def category_of(gen) -> str:
+    """Ureteç fonksiyonunun ince kategorisi (onbellekli)."""
+    cached = _CATEGORY_CACHE.get(gen.__name__)
+    if cached is not None:
+        return cached
+    cat = "math"
+    for prefix, c in (("_alg", "math"), ("_logic", "logic"), ("_code", "code"),
+                      ("_science", "science"), ("_concept", "concept"),
+                      ("_instruction", "instruction"), ("_dialogue", "dialogue"),
+                      ("_error", "logic")):
+        if gen.__name__.startswith(prefix):
+            cat = c
+            break
+    _CATEGORY_CACHE[gen.__name__] = cat
+    return cat
+
+
+def generate_one(rng: random.Random, lang: str,
+                 allowed_categories: set[str] | None = None) -> Example:
+    """Rastgele bir aileden ornek üretir.
+
+    allowed_categories verilirse (kota yonetimi) yalniz o kategorilerin
+    üreteçleri arasından seçilir; böylece dolu kategoride bosuna üretim
+    (ve iskelet/hash eleme) yapılmaz.
+    """
     gens = []
     weights = []
     for g in GENERATORS:
-        cat = "math"
-        for prefix, c in (("_alg", "math"), ("_logic", "logic"), ("_code", "code"),
-                          ("_science", "science"), ("_concept", "concept"),
-                          ("_instruction", "instruction"), ("_dialogue", "dialogue"),
-                          ("_error", "logic")):
-            if g.__name__.startswith(prefix):
-                cat = c
-                break
-        gens.append(g); weights.append(WEIGHTS[cat])
+        cat = category_of(g)
+        if allowed_categories is not None and cat not in allowed_categories:
+            continue
+        gens.append(g)
+        weights.append(WEIGHTS[cat])
+    if not gens:
+        raise ValueError("izinli kategori için üreteç yok")
     g = rng.choices(gens, weights=weights)[0]
     return g(rng, lang)
 
