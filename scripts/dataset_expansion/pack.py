@@ -64,10 +64,41 @@ def norm_hash(text: str) -> str:
     return hashlib.sha256(norm.encode("utf-8")).hexdigest()
 
 
-def scan_existing_hashes(directory: Path | None) -> set[str]:
-    """Mevcut metin shard'larindaki kayitlarin normalize hash'leri (streaming)."""
+def _find_hash_scan() -> Path | None:
+    """Rust hash_scan binary'si (varsa) - Python taramasiyla ayni hash'leri uretir."""
+    for name in ("hash_scan.exe", "hash_scan"):
+        candidate = ROOT / "native" / "target" / "release" / name
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def scan_existing_hashes(directory: Path | None, cache_dir: Path | None = None) -> set[str]:
+    """Mevcut metin shard'larindaki kayitlarin normalize hash'leri.
+
+    Rust `hash_scan` varsa sonuc diske onbelleklenir (dizin mtime'i ile
+    gecersizlesir) ve sonraki kosularda aninda yuklenir; yoksa Python'a duser.
+    """
     hashes: set[str] = set()
     if directory is None or not directory.is_dir():
+        return hashes
+    exe = _find_hash_scan()
+    if exe is not None:
+        cache_root = cache_dir or (ROOT / "data" / "dataset_expansion" / "dedup_cache")
+        slug = re.sub(r"[^A-Za-z0-9]+", "_", str(directory.resolve()))[-120:]
+        cache = cache_root / f"{slug}.txt"
+        newest = max((p.stat().st_mtime for p in directory.rglob("*.txt")), default=0.0)
+        if not cache.exists() or cache.stat().st_mtime < newest:
+            cache_root.mkdir(parents=True, exist_ok=True)
+            tmp = cache.with_suffix(".tmp")
+            import subprocess as _sp
+            _sp.run([str(exe), str(tmp), "--union", str(directory)], check=True)
+            tmp.replace(cache)
+        with open(cache, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if line:
+                    hashes.add(line)
         return hashes
     for path in sorted(directory.rglob("*.txt")):
         text = path.read_text(encoding="utf-8", errors="replace")
