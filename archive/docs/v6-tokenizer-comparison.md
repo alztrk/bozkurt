@@ -1,7 +1,20 @@
 # V6 Tokenizer Karşılaştırması (8K–32K, gerçek BPE)
 
 Durum: **NİHAİ KARAR DEĞİL.** Bu belge ölçümleri toplar; karar ana eğitim ajanıyla
-birlikte verilecektir. Tüm sözlükler aynı 128MB dengeli örneklemde (TR/EN genel,
+birlikte verilecektir.
+
+## Karar özeti (ana eğitim ajanı için)
+
+- **Ölçülen:** 8K–32K gerçek BPE; token/kelime, hız, eğitim süresi, peak RAM,
+  Unicode roundtrip, TR morfoloji ve gömme/VRAM maliyeti (tam corpus etkisi
+  24K için doğrulandı: −%22,7 token).
+- **En büyük kazanç algoritmada:** gerçek BPE-16K, mevcut sezgisel 16K v2'ye
+  göre −%25,5; 16K→24K → −%6,3; 24K→32K → −%10,2 (örneklemde).
+- **150M için öneri:** 24K (gömme dışı kapasite kaybı %4,7). 32K yalnız
+  ≥300M'da. 8K/12K elenmeli.
+- **Karar için gereken:** eşit-FLOP küçük eğitim deneyi (protokol §7) ve
+  VRAM/FLOP onayı. Bu belge karar vermez; kalıcı yeniden tokenization
+  başlatılmadı. Tüm sözlükler aynı 128MB dengeli örneklemde (TR/EN genel,
 EN matematik, kod, TR matematik, talimat) `tokenizer train-bpe` ile eğitildi;
 ölçümler eğitimde kullanılmayan ayrı shard'larda yapıldı.
 
