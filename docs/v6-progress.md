@@ -317,6 +317,19 @@ digit_heavy 655, benchmark_marker 9.
 Güncel havuz: **TR 13.236B / EN 12.473B / toplam 25.708B** (%51,5/%48,5).
 30B'ye kalan ≈ 4,29B; 40B'ye kalan ≈ 14,29B.
 
+### Tur 1u: OpenStax scraping genişletildi (gerçek kısıt kaydedildi)
+
+- Kimya, biyoloji ve fizik kitaplarından scraping (CC BY 4.0, robots uyumlu,
+  host başına 0,5 s): 11 + 5 + 11 sayfa (derinlik 2). `college-physics-2e`
+  slug'ı 404 verdi; doğru kitap `university-physics-volume-1` idi.
+- Gerçek kısıt: OpenStax sayfaları JS ile render ediliyor; statik HTML'de
+  gezinme linkleri yok (test: 38 linkten yalnız 3'ü, hepsi aynı sayfa). Bu
+  yüzden derin tarama sınırlı kaldı. Selenium/Playwright kurulu değil; JS
+  render için yeni bağımlılık gerekir (bu ortamda eklenmedi).
+- Toplam OpenStax: 8 koleksiyon, **283.069 token** (bu tur +207.767).
+  Boş/404 koleksiyon silindi.
+- Güncel havuz: **TR 13.236B / EN 12.473B / toplam 25.709B**.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
