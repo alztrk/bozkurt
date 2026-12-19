@@ -561,6 +561,17 @@ akışı değiştiği için dokümanlar farklı. Testler: 11 passed.
 - Öğretmen kaynaklarının pretraining'den çıkarılması ve manifest subset/native
   batcher/checkpoint işleri kuyrukta.
 
+### Tur 3b: öğretmen kaynakları karantinaya alındı
+
+- `data/dataset_expansion/quarantine/teacher_exact/`: tr_numina_v1,
+  en_code_instruct_v1, en_code_sft_v1, en_code_sft_v2 (kesin öğretmen).
+- `quarantine/pending_verification/`: tr_instruct_v1/v2, tr_science_verified_v1,
+  tr_stem_dpo_v1 (kökeni doğrulanana kadar).
+- Toplam 221,97M kesin + 55,55M şüpheli = **277,52M token** (train-only 273,51M)
+  tüm eğitim aşamalarından çıkarıldı. Silinmedi; `QUARANTINE.json` geri alma
+  talimatı içerir.
+- Güncel kullanılabilir havuz: **TR 16.821B / EN 18.294B / toplam 35.115B**.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
