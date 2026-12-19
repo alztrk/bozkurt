@@ -134,6 +134,17 @@ duplicate 1.324, too_large 714, encoding 243, diğer <300.
 Güncel havuz (dedup öncesi): **TR 11.274B / EN 10.907B / toplam 22.181B**.
 TR/EN: %50,8/%49,2. 30B'ye kalan ≈ 7,8B; 40B'ye kalan ≈ 17,8B.
 
+### Tur 1g: TR talimat SFT ingest
+
+`merve/turkish_instructions` (Apache-2.0) → `tr_instruct_v1`:
+51.088 örnek kabul, **6.358.853 token**, mevcut chat biçimiyle
+(`### Instruction:` / `### Response:`). `ingest_hf_text.py`'ye parametreli
+kalite kapısı ve SFT sütun desteği eklendi. Kaynak kartında üretim yöntemi
+etiketi yok; bu nedenle öğretmen-kaynaklı olabilecek talimat verisi ayrı
+koleksiyonda tutuldu ve ana pretraining havuzuna karıştırılmadı.
+
+Güncel havuz: **TR 11.280B / EN 10.907B / toplam 22.187B**.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
