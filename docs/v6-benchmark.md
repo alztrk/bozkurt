@@ -72,6 +72,20 @@ Girdi: 55.7MB metin, kabul edilen 34.7MB.
 | 1 | 6.15 s | 9.1 MB/s |
 | 8 | 1.29 s | **43.1 MB/s** (4.7×) |
 
+## Pack / dedup / bellek
+
+| Metrik | Değer | Kurulum |
+|---|---:|---|
+| Packing throughput | **141,6M tok/s** (0,34 s, 48.792.070 token) | `pack` 8 worker, zlib 6 |
+| Sıkıştırma oranı | **6,30×** (93,1 MB → 14,8 MB) | aynı koşu |
+| Pack peak RAM | **25 MB** | çalışma sırasında 25 ms örnekleme |
+| Dedup throughput (exact) | **138,5 MB/s** (656,2 MB, 4,74 s) | `dedup_audit exact`, FineMath metni |
+| Dedup peak RAM | **68 MB** | aynı koşu |
+| Exact kopya oranı | **%23,48** (4.663.781 kayıt: 3.568.791 benzersiz) | FineMath metni |
+
+Not: ilk dedup koşusu soğuk disk önbelleğiyle 9,67 s sürdü; ikincisi 4,74 s.
+CPU kullanımı yüzdesi ve disk IOPS henüz ölçülmedi.
+
 ## Disk
 
 | Metrik | Değer |
@@ -87,7 +101,6 @@ data/subsets/<ad> <boyut> 16 0` (deterministik, seed 0).
 
 ## Ölçülmemişler (henüz)
 
-Packing throughput, dedup throughput (tam corpus), peak RAM, peak disk,
-CPU kullanımı, disk read/write IOPS, compression ratio, eğitim veri
-yükleyicisi throughput'u, yeni sözlük boylarının (24K/32K) gerçek fertility'si,
-Rust BPE eğitim süresi. Bunlar ölçülmeden "kazanıldı" olarak raporlanmaz.
+Dedup throughput (tam corpus), CPU kullanım yüzdesi, disk read/write IOPS,
+eğitim veri yükleyicisi throughput'u, peak disk kullanımı. Bunlar ölçülmeden
+"kazanıldı" olarak raporlanmaz.
