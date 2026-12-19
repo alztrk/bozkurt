@@ -161,15 +161,17 @@ _(koşular tamamlandıkça doldurulur)_
 | + TR web v2: turkish-corpus-100b (2M doküman) | 1.906B | — | 1.906B |
 | + FineMath-3+ devam dilimi (ODC-By) | — | 525.210M | 525.210M |
 | + EN kod talimat (OpenCodeInstruct CC-BY-4.0, skor≥0,8) | — | 72.647M | 72.647M |
-| + TR bilim/STEM/talimat (CC-BY-4.0, Apache-2.0) | 50.526M | — | 50.526M |
+| + TR bilim (doğrulanmış)/STEM/talimat (CC-BY-4.0, Apache-2.0) | 49.187M | — | 49.187M |
 | + EN kod: CodeSearchNet-Python (Apache-2.0) | — | 46.597M | 46.597M |
 | + OpenStax Calculus scraping (CC BY 4.0, 6 sayfa) | — | 0.075M | 0.075M |
 | + OpenWebMath devam dilimi (ODC-By) | — | 326.022M | 326.022M |
-| **Yeni toplam (staging corpus'a eklenirse)** | **13.237B** | **11.948B** | **25.185B** |
+| **Yeni toplam (staging corpus'a eklenirse)** | **13.236B** | **11.948B** | **25.183B** |
 
-Not: `tr_science_v1` (13,65M) örneklem denetiminde olgusal hata içerdiği için
-karantinadadır; kullanılabilir toplam ≈ **24,845B**. Ayrıntı:
-`docs/v6-progress.md` (Tur 1p).
+Not: `tr_science_v1` karantinadan çıkarıldı ama doğrudan değil: bağımsız
+aritmetik denetleyici (`verify_arith.py`) 100.000 kaydı taradı; **7.670 kayıt
+hatalı birim dönüşümü (J→kWh)**, 1.960 kayıt doğrulanamaz olduğu için elendi.
+Kalan **90.370 kayıt = 12,31M token** `tr_science_verified_v1` olarak tokenize
+edildi (karantinadaki 13,65M yerine). Ayrıntı: `docs/v6-progress.md`.
 
 Train dışı üretilenler: staging eval 49.289M + ana corpus holdout 454.977M
 (eğitime girmez). EN matematik ≈ **1,447B**; TR matematik ≈ **129.6M**.
