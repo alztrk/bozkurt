@@ -720,6 +720,17 @@ ative/src/bin/btid_manifest.rs: bir BTID koleksiyonu için dosya başına
 - Böylece manifest tabanlı subset sisteminin hem yazıcısı (Rust) hem okuyucusu
   (PyO3) native tarafta; Python modülü fallback olarak duruyor.
 
+### Tur 5a: 40B HEDEFİ AŞILDI
+
+- `en_finemath_v8` (4×350K satır) tamamlandı: nihai BPE-16K ile
+  **1.998.174.040 token** (EN).
+- **Nihai havuz: 40.156.666.773 token = 40,157B** (TR 16.516B / EN 23.641B).
+  Hedef 40B idi; +0,157B aşıldı. (TR/EN: %41,1 / %58,9 - İngilizce önde;
+  bundan sonra denge için TR eklenmeli.)
+- Disk: 6,7GB'a kadar düşmüştü (15GB güvenlik eşiğinin altında).
+  HF önbelleği (27,43GB, yeniden indirilebilir) temizlendi → **33,7GB boş**.
+- Doğrulama: tüm sayılar BTID dosyalarından, nihai tokenizer ile.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
