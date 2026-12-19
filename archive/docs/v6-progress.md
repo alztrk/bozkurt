@@ -688,6 +688,15 @@ ative/src/bin/btid_manifest.rs: bir BTID koleksiyonu için dosya başına
 - Test (OpenStax calculus, 2 dosya / 75.302 token): generate → verify TAMAM;
   bir shard 3 bayt kesilince → 2 sorun (boyut + hash); geri yüklenince → TAMAM.
 
+### Tur 4f: port #6 (corpus raporu) - ölçüldü, kazanç yok
+
+- `native/src/bin/btid_report.rs`: Python `corpus_report.py tokenized` ile
+  aynı çıktı (13 satır, birebir karşılaştırıldı).
+- Ölçüm (data/tokenized_v6, 16.481 shard): Rust 1,02 s · Python 1,03 s →
+  **hız kazancı yok** (I/O-metadata sınırlı). Bu nedenle Python birincil kalır;
+  Rust sürümü eşdeğerlik aracı olarak tutulur. "Sadece dil değişikliği için
+  port yapılmaz" kuralına uygun karar: devreye alma yok.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
