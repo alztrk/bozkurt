@@ -123,6 +123,17 @@ Güncel havuz (dedup öncesi):
 
 40B hedefine kalan ≈ 18.0B; 30B hedefine kalan ≈ 8.0B. TR/EN oranı %51,3/%48,7.
 
+### Tur 1f: FineMath-3+ ingest
+
+`finemath-3plus` (ODC-By), mevcut EN math havuzu + `finemath_v1` +
+`openwebmath_v1` doküman hash'lerine karşı dedup ile: 143.472 satır tarandı,
+**train 114.098 doküman = 210.472.588 token**, eval 5.902 doküman =
+10.964.427 token. Red: repeated_lines 10.737, too_short 5.953, low_alpha 4.257,
+duplicate 1.324, too_large 714, encoding 243, diğer <300.
+
+Güncel havuz (dedup öncesi): **TR 11.274B / EN 10.907B / toplam 22.181B**.
+TR/EN: %50,8/%49,2. 30B'ye kalan ≈ 7,8B; 40B'ye kalan ≈ 17,8B.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
