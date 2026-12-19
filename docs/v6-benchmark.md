@@ -60,8 +60,25 @@ Aynı 32MB train / held-out eval örneklemi. Eğitim süresi: 24K için **11,1 s
 BPE-16K, mevcut sezgisel 16K v2'ye göre bile **−25,5%** token üretir
 (11.167.877 → 8.322.799). Yani asıl kazanç sözlük boyutundan değil,
 gerçek BPE algoritmasından gelir; 16K→24K→32K ek kazanç sırasıyla %6,3 ve
-%10,2'dir. Karşılaştırma aynı domain örnekleminde yapıldı; tam corpus
-üzerinde yeniden doğrulanmalı.
+%10,2'dir.
+
+### Tam-corpus doğrulaması (BPE-24K, `bpe_24k_256mb.vocab`)
+
+`data/filtered` (78GB metin) tamamı yeni sözlükle yeniden encode edildi
+(8 worker, geçici 29,19GB çıktı sonra silindi):
+
+| Dil | 16K v2 | BPE-24K | Değişim |
+|---|---:|---:|---:|
+| TR | 10.169.410.868 | 7.646.197.719 | **−24,8%** |
+| EN | 10.107.851.250 | 8.024.304.989 | **−20,6%** |
+| **Toplam** | **20.277.262.118** | **15.670.502.708** | **−22,7%** |
+
+Not: karşılaştırma `data/filtered` metni üzerinde yapıldı; ana corpus tokenize
+edilmiş hâliyle birebir aynı kümeyi içerdiği varsayılmıştır (küçük sapma
+olabilir). Türkçe kazancın daha yüksek olması eklemeli yapıyla tutarlıdır.
+Mevcut 24,689B havuz bu oranla ~19,1B BPE-24K tokenına denk gelir; hedef
+tokenizer seçilirse 40B hedefi yeniden tanımlanmalıdır (aynı metin daha az
+token üretir).
 
 ## Filtre (Rust `filter`)
 
