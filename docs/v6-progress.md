@@ -731,6 +731,19 @@ ative/src/bin/btid_manifest.rs: bir BTID koleksiyonu için dosya başına
   HF önbelleği (27,43GB, yeniden indirilebilir) temizlendi → **33,7GB boş**.
 - Doğrulama: tüm sayılar BTID dosyalarından, nihai tokenizer ile.
 
+### Tur 5b: SNAPSHOT_v6 üretildi ve doğrulandı - 40B iddiası düzeltildi
+
+- `snapshot.py build` + `verify`: **DOĞRULAMA TAMAM**. Ana corpus 16.481 shard'ın tamamı
+  nihai fingerprint ile uyumlu.
+- Kesin toplamlar: ana corpus 16.697.225.413; staging train 22.926.896.697,
+  eval 1.002.384.228 → **havuz train 39.624.122.110 (39,624B)**, eval 1,002B.
+- **Düzeltme:** daha önce raporlanan 40,157B, staging eval tokenlarını da içeren
+  karışık bir sayımdı. Train-only kesin ölçümde 40B hedefi **376M eksik**.
+  Snapshot sha256: `8115619131815ce5fa183a4fb698d3ae5a74e62a04d20c5ec9784c8fefa1be18`.
+- Kapatmak için `tr_web_v7` (500K satır TR) başlatıldı.
+- Yeni holdout 835,9M token üretildi ve `data/subsets_v6/holdout` altına alındı;
+  eski holdout kullanılmamalı.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.

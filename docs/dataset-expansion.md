@@ -171,7 +171,10 @@ _(koşular tamamlandıkça doldurulur)_
 | + TR web v4: turkish-corpus-100b (2M doküman) | 1.810B | — | 1.810B |
 | + FineMath paralel dilim (4 worker × 500K satır) | — | 2.351B | 2.351B |
 | + FineMath paralel ikinci dilim (2M satır) | — | 3.254B | 3.254B |
-| **NİHAİ TOKENIZER (BPE-16K) ile kesin toplam** | **16.516B** | **23.641B** | **40.157B** |
+
+Nihai tokenizer ile **kesin** toplam (`SNAPSHOT_v6.json`): **train 39.624B · eval 1.002B**.
+Ana corpus: TR 8,266B / EN 8,431B. Staging (train+eval): TR 8,313B / EN 15,617B.
+Önceki 40,157B rakamı staging eval'ini de içeren karışık bir sayımdı; düzeltildi.
 
 Not: öğretmen LLM kaynakları (221,97M kesin + 55,55M şüpheli = 277,52M token) hiçbir eğitim aşamasına girmemek üzere `data/dataset_expansion/quarantine/` altına taşındı (`QUARANTINE.json`, geri alma: dizini geri taşı). Yukarıdaki toplam bunları içermez.
 
