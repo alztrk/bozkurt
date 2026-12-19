@@ -486,6 +486,20 @@ akışı değiştiği için dokümanlar farklı. Testler: 11 passed.
 - Testler konu bazında ayrıldı: `test_generators.py`, `test_pack_pipeline.py`,
   `test_tools.py` (12 test).
 
+### Tur 2g: OpenWebMath üçüncü dilim + dosyadan doğrulanmış havuz toplamı
+
+- `openwebmath_v3` (birleşik `ingest.py` ile): 483.671 satır tarandı,
+  **150.000 doküman = 356.148.393 token** (eval 18.153.565). Duplicate
+  279.271 (önceki tüm math koleksiyonlarına karşı dedup), too_short 37.581,
+  too_large 7.052, low_alpha 4.435, repeated_lines 3.591, encoding 1.091,
+  benchmark_marker 16.
+- Havuz toplamı bu kez aritmetikle değil **diskteki BTID dosyalarından**
+  yeniden hesaplandı; yalnız gerçek koleksiyonlar sayıldı (smoke ve
+  süperseded `tr_science_v1` hariç):
+  ana corpus 20.277B + staging 7.696B = **27.973B**
+  (TR 15.141B / EN 12.832B). 30B'ye kalan ≈ 2,03B; 40B'ye kalan ≈ 12,03B.
+- `tr_web_v4` hâlâ sürüyor; T4'te 150M ızgarasının FP16 tekrarı sürüyor.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
