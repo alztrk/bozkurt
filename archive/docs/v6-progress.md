@@ -254,6 +254,17 @@ Güncel havuz: **TR 13.237B / EN 11.575B / toplam 24.812B**.
 Tokenizer karar matrisi (50M/150M/300M/1B × 16K/24K/32K) eklendi:
 `docs/v6-tokenizer-comparison.md` §9.
 
+### Tur 1p: TR bilim verisi örneklem denetimi (karantina kararı)
+
+`tr_science_v1`ten rastgele 6 doküman incelendi (seed 3). 5/6 fizik örneği
+sayısal olarak doğru; **1/6 hatalı**: 166V × 3,5A = 581W, 1 saat =
+2.091.600 J = **0,581 kWh**, kaynak metin "2.0916 kWh" diyor (birim dönüşümü
+hatası). Ayrıca eğik atış örneğinde yuvarlama kaynaklı küçük sapmalar var.
+Karar: `tr_science_v1` **karantinada** (ana havuza merge edilmez), kaynağın
+sentetik olması ve doğrulanabilir hata içermesi nedeniyle. Bağımsız aritmetik
+doğrulayıcı yazılırsa hatalı alt küme elenerek geri alınabilir. Kullanılabilir
+havuz bu nedenle 13,65M daha az sayılmalıdır: **~24,798B** (karantina hariç).
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
