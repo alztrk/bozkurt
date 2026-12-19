@@ -353,6 +353,18 @@ Güncel havuz: **TR 13.236B / EN 12.473B / toplam 25.708B** (%51,5/%48,5).
 - Güncel havuz: **TR 13.236B / EN 12.476B / toplam 25.711B**.
 - `tr_web_v3` hâlâ sürüyor.
 
+### Tur 1x: ZLM Türkçe pretrain kaynağı hazırlandı
+
+- `137N/zlm-turkish-pretrain` (CC-BY-SA-4.0) incelendi: `text`, `quality_score`,
+  `genre_label`, `topic_label`, `nsfw_prob`, `text_hash` gibi zengin meta
+  alanları var; dekontamine ve kalite skorlu olduğu kartta belirtiliyor.
+- `ingest_hf_text.py`'ye meta filtreleri eklendi: `--max-score-column/--max-score`
+  (ör. nsfw_prob), `--match-column/--match-values` (ör. genre_label).
+- Smoke (havuza sayılmadı): 300 doküman, quality_score ≥ 3.0 ve nsfw ≤ 0.1 ile
+  → 109.663 token; 12 düşük skor elendi. Büyük dilim, `tr_web_v3` bitince
+  başlatılacak.
+- Paylaş-a-aynı (SA) lisans yükümlülüğü kaynak kaydında; atıf korunacak.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
