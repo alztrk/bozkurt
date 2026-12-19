@@ -53,6 +53,10 @@ name = "hash_scan"
 path = "src/bin/hash_scan.rs"
 
 [[bin]]
+name = "btid_report"
+path = "src/bin/btid_report.rs"
+
+[[bin]]
 name = "btid_manifest"
 path = "src/bin/btid_manifest.rs"
 
@@ -86,6 +90,7 @@ path = "src/lib.rs"
 opt-level = 3
 lto = true
 codegen-units = 1
+
 
 
 
