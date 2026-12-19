@@ -12,6 +12,9 @@ komut çıktısından alınmıştır. Ölçülmemiş metrikler açıkça işaret
 | Encode (önce, 8 worker) | 49.86M tok/s · 126.9 MB/s | aynı girdi |
 | **Encode (sonra, 8 worker)** | **118.76M tok/s · 302.3 MB/s** | **2.38×** |
 | Encode çıktı eşitliği | 12/12 shard sha256 aynı | eski binary = aynı dalın değişiklik öncesi kodu |
+| Encode (trie, buffer yeniden kullanımı öncesi, 1 worker) | 26.97M tok/s | `d5b87f4` kodu |
+| **Encode (trie + kopyasız yazım + buffer yeniden kullanımı, 1 worker)** | **28.31M tok/s** | **1.05×** |
+| Aynı, 8 worker | 115.37M → **125.63M tok/s** | **1.09×** |
 | Decode (Rust) | 76M tok/s | tokenizer decode, 2.26M token |
 | Decode (Python) | 8.75M tok/s | aynı dosya, `Vocab.decode_bytes` (Rust 8.7×) |
 | Python encode | 778K tok/s (TR), 761K tok/s (EN) | `Vocab.encode`, tek çekirdek |

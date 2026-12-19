@@ -720,11 +720,15 @@ impl Vocab {
         tokens
     }
 
+    pub fn encode_document_into(&self, text: &str, tokens: &mut Vec<u16>) {
+        tokens.push(BOS_ID);
+        self.encode_into(text, tokens);
+        tokens.push(EOS_ID);
+    }
+
     pub fn encode_document(&self, text: &str) -> Vec<u16> {
         let mut tokens = Vec::with_capacity(text.len() + 2);
-        tokens.push(BOS_ID);
-        self.encode_into(text, &mut tokens);
-        tokens.push(EOS_ID);
+        self.encode_document_into(text, &mut tokens);
         tokens
     }
 
@@ -996,23 +1000,25 @@ pub fn write_btok(
     vocab_size: usize,
     fingerprint: u64,
 ) -> Result<(), String> {
-    let mut bytes = Vec::with_capacity(20 + tokens.len() * 2);
-    bytes.extend_from_slice(b"BTID");
-    bytes.extend_from_slice(&2u16.to_le_bytes());
-    bytes.extend_from_slice(&0u16.to_le_bytes());
-    bytes.extend_from_slice(&(vocab_size as u32).to_le_bytes());
-    bytes.extend_from_slice(&fingerprint.to_le_bytes());
+    // Kopyasiz yazim: baslik + token baytlari dogrudan dosyaya.
+    let mut header = [0u8; 20];
+    header[0..4].copy_from_slice(b"BTID");
+    header[4..6].copy_from_slice(&2u16.to_le_bytes());
+    header[8..12].copy_from_slice(&(vocab_size as u32).to_le_bytes());
+    header[12..20].copy_from_slice(&fingerprint.to_le_bytes());
+    let mut file = fs::File::create(path).map_err(|e| format!("btok yazilamadi: {e}"))?;
+    file.write_all(&header).map_err(|e| format!("btok yazilamadi: {e}"))?;
     if cfg!(target_endian = "little") {
         let raw = unsafe {
             std::slice::from_raw_parts(tokens.as_ptr() as *const u8, tokens.len() * 2)
         };
-        bytes.extend_from_slice(raw);
+        file.write_all(raw).map_err(|e| format!("btok yazilamadi: {e}"))?;
     } else {
         for token in tokens {
-            bytes.extend_from_slice(&token.to_le_bytes());
+            file.write_all(&token.to_le_bytes()).map_err(|e| format!("btok yazilamadi: {e}"))?;
         }
     }
-    fs::write(path, bytes).map_err(|e| format!("btok yazilamadi: {e}"))
+    Ok(())
 }
 
 pub fn read_btok(path: &Path) -> Result<(usize, u64, Vec<u16>), String> {
@@ -1100,6 +1106,8 @@ pub fn encode_doc_dir(
             let next_ref = &next_shard;
             handles.push(scope.spawn(move || -> Result<usize, String> {
                 let mut count = 0usize;
+                // Tek buffer shard'lar arasi yeniden kullanilir (tahsis tekrarini onler).
+                let mut tokens = Vec::new();
                 loop {
                     let index = next_ref.fetch_add(1, Ordering::SeqCst);
                     if index >= shards_ref.len() {
@@ -1107,9 +1115,9 @@ pub fn encode_doc_dir(
                     }
                     let shard = shards_ref[index].as_path();
                     let text = fs::read_to_string(shard).map_err(|e| e.to_string())?;
-                    let mut tokens = Vec::new();
+                    tokens.clear();
                     for record in split_records(&text) {
-                        tokens.extend(vocab_ref.encode_document(&record));
+                        vocab_ref.encode_document_into(&record, &mut tokens);
                     }
                     let relative = shard.strip_prefix(input_ref).unwrap_or(shard);
                     let out_path = match relative.file_name().map(|n| n.to_string_lossy()) {
