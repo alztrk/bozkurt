@@ -21,8 +21,10 @@ use bozkurt_tools::{collect_btok_files, read_vocab, split_records};
 struct Stats {
     docs: u64,
     tokens: u64,
-    dup_docs: u64,
-    dup_tokens: u64,
+    dup_main_docs: u64,
+    dup_main_tokens: u64,
+    dup_staging_docs: u64,
+    dup_staging_tokens: u64,
 }
 
 fn walk_data(dir: &Path, include_eval: bool, out: &mut Vec<PathBuf>) -> Result<(), String> {
@@ -137,7 +139,10 @@ fn main() -> Result<(), String> {
 
     let next = AtomicUsize::new(0);
     let results: Mutex<HashMap<String, Stats>> = Mutex::new(HashMap::new());
+    let staging_seen: Vec<Mutex<HashSet<u128>>> =
+        (0..16).map(|_| Mutex::new(HashSet::new())).collect();
     let set_ref = &main_set;
+    let staging_ref = &staging_seen;
     let vocab_ref = &vocab;
     std::thread::scope(|scope| -> Result<(), String> {
         let mut handles = Vec::new();
@@ -162,9 +167,18 @@ fn main() -> Result<(), String> {
                         let len = tokbuf.len() as u64;
                         entry.docs += 1;
                         entry.tokens += len;
-                        if set_ref.contains(&doc_hash(&tokbuf)) {
-                            entry.dup_docs += 1;
-                            entry.dup_tokens += len;
+                        let h = doc_hash(&tokbuf);
+                        if set_ref.contains(&h) {
+                            entry.dup_main_docs += 1;
+                            entry.dup_main_tokens += len;
+                        } else {
+                            // Staging'in kendi icindeki kopyalar: 16 parcali kilit.
+                            let shard = &staging_ref[(h % 16) as usize];
+                            let mut set = shard.lock().unwrap();
+                            if !set.insert(h) {
+                                entry.dup_staging_docs += 1;
+                                entry.dup_staging_tokens += len;
+                            }
                         }
                         Ok(())
                     })?;
@@ -174,8 +188,10 @@ fn main() -> Result<(), String> {
                     let e = guard.entry(lang).or_default();
                     e.docs += stats.docs;
                     e.tokens += stats.tokens;
-                    e.dup_docs += stats.dup_docs;
-                    e.dup_tokens += stats.dup_tokens;
+                    e.dup_main_docs += stats.dup_main_docs;
+                    e.dup_main_tokens += stats.dup_main_tokens;
+                    e.dup_staging_docs += stats.dup_staging_docs;
+                    e.dup_staging_tokens += stats.dup_staging_tokens;
                 }
                 Ok(())
             }));
@@ -187,31 +203,47 @@ fn main() -> Result<(), String> {
     })?;
 
     let results = results.into_inner().unwrap();
+    let staging_set: HashSet<u128> = staging_seen.into_iter()
+        .flat_map(|m| m.into_inner().unwrap()).collect();
     let mut total = Stats::default();
     for (lang, s) in &results {
-        println!("{lang}: staging dokuman {} token {} | ana corpus ile kesisen dokuman {} token {}",
-                 s.docs, s.tokens, s.dup_docs, s.dup_tokens);
+        println!("{lang}: staging dokuman {} token {} | ana corpus kesisimi {} dokuman {} token | \
+                  staging ici kopya {} dokuman {} token",
+                 s.docs, s.tokens, s.dup_main_docs, s.dup_main_tokens,
+                 s.dup_staging_docs, s.dup_staging_tokens);
         total.docs += s.docs;
         total.tokens += s.tokens;
-        total.dup_docs += s.dup_docs;
-        total.dup_tokens += s.dup_tokens;
+        total.dup_main_docs += s.dup_main_docs;
+        total.dup_main_tokens += s.dup_main_tokens;
+        total.dup_staging_docs += s.dup_staging_docs;
+        total.dup_staging_tokens += s.dup_staging_tokens;
     }
-    let global_unique_tokens = main_unique_tokens + (total.tokens - total.dup_tokens);
-    println!("TOPLAM: staging {} dokuman {} token | kesisen {} dokuman {} token | global tekil {}",
-             total.docs, total.tokens, total.dup_docs, total.dup_tokens, global_unique_tokens);
+    let global_unique_tokens = main_unique_tokens
+        + (total.tokens - total.dup_main_tokens - total.dup_staging_tokens);
+    println!("TOPLAM: staging {} dokuman {} token | ana corpus kesisimi {} dokuman {} token | \
+              staging ici kopya {} dokuman {} token | global tekil {} token",
+             total.docs, total.tokens, total.dup_main_docs, total.dup_main_tokens,
+             total.dup_staging_docs, total.dup_staging_tokens, global_unique_tokens);
+    println!("staging tekil hash: {}", staging_set.len());
     if let Some(path) = out_json {
         let by_lang: serde_json::Value = serde_json::json!(
             results.iter().map(|(k, v)| (k.clone(), serde_json::json!({
                 "docs": v.docs, "tokens": v.tokens,
-                "dup_docs": v.dup_docs, "dup_tokens": v.dup_tokens}))).collect::<HashMap<_, _>>());
+                "dup_main_docs": v.dup_main_docs, "dup_main_tokens": v.dup_main_tokens,
+                "dup_staging_docs": v.dup_staging_docs,
+                "dup_staging_tokens": v.dup_staging_tokens}))).collect::<HashMap<_, _>>());
         let report = serde_json::json!({
             "main_unique_docs": main_unique,
             "main_tokens": main_tokens,
             "main_unique_tokens": main_unique_tokens,
             "staging_docs": total.docs,
             "staging_tokens": total.tokens,
-            "overlap_docs": total.dup_docs,
-            "overlap_tokens": total.dup_tokens,
+            "staging_unique_hashes": staging_set.len(),
+            "overlap_main_docs": total.dup_main_docs,
+            "overlap_main_tokens": total.dup_main_tokens,
+            "dup_within_staging_docs": total.dup_staging_docs,
+            "dup_within_staging_tokens": total.dup_staging_tokens,
+            "global_unique_tokens": global_unique_tokens,
             "by_lang": by_lang,
             "hash": "128-bit (two independent FNV-1a variants)",
             "tokenizer_fingerprint": bozkurt_tools::vocab_fingerprint(Path::new(&vocab_path))?,

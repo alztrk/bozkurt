@@ -1,0 +1,33 @@
+{
+  "by_lang": {
+    "en": {
+      "docs": 40796750,
+      "dup_main_docs": 2098845,
+      "dup_main_tokens": 376618501,
+      "dup_staging_docs": 9799123,
+      "dup_staging_tokens": 305244460,
+      "tokens": 14836519280
+    },
+    "tr": {
+      "docs": 10878577,
+      "dup_main_docs": 192,
+      "dup_main_tokens": 83613,
+      "dup_staging_docs": 62015,
+      "dup_staging_tokens": 3154031,
+      "tokens": 8487721861
+    }
+  },
+  "dup_within_staging_docs": 9861138,
+  "dup_within_staging_tokens": 308398491,
+  "global_unique_tokens": 37550386449,
+  "hash": "128-bit (two independent FNV-1a variants)",
+  "main_tokens": 16697225413,
+  "main_unique_docs": 48304502,
+  "main_unique_tokens": 14911245913,
+  "overlap_main_docs": 2099037,
+  "overlap_main_tokens": 376702114,
+  "staging_docs": 51675327,
+  "staging_tokens": 23324241141,
+  "staging_unique_hashes": 39715152,
+  "tokenizer_fingerprint": 7704091608306739673
+}
