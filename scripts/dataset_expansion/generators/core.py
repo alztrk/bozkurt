@@ -1344,10 +1344,3 @@ def skeleton(text: str) -> str:
     return t[:180]
 
 
-# v2 ek aileler (generators_extra) ana havuza dahil edilir
-try:  # bagimsiz modul; dongusel import guard'i
-    from dataset_expansion.generators_extra import EXTRA_GENERATORS as _EXTRA
-
-    GENERATORS.extend(_EXTRA)
-except Exception:  # noqa: BLE001 - extra modul yoksa cekirdek havuz tek basina calisir
-    _EXTRA = []

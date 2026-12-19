@@ -49,10 +49,6 @@ name = "encode_docs"
 path = "src/bin/encode_docs.rs"
 
 [[bin]]
-name = "token_count"
-path = "src/bin/token_count.rs"
-
-[[bin]]
 name = "hash_scan"
 path = "src/bin/hash_scan.rs"
 
@@ -76,6 +72,7 @@ path = "src/lib.rs"
 opt-level = 3
 lto = true
 codegen-units = 1
+
 
 
 

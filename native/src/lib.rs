@@ -19,6 +19,7 @@ pub const MIN_LETTER_RATIO: f64 = 0.55;
 pub const MAX_CONTROL_RATIO: f64 = 0.01;
 pub const MAX_REPEATED_RATIO: f64 = 0.45;
 
+pub mod arith;
 pub mod text;
 pub use text::split_records;
 
@@ -2889,4 +2890,5 @@ mod tests {
         fs::remove_dir_all(&base).unwrap();
     }
 }
+
 
