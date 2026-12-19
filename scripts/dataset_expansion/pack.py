@@ -88,12 +88,41 @@ def scan_existing_hashes(directory: Path | None, cache_dir: Path | None = None) 
         slug = re.sub(r"[^A-Za-z0-9]+", "_", str(directory.resolve()))[-120:]
         cache = cache_root / f"{slug}.txt"
         newest = max((p.stat().st_mtime for p in directory.rglob("*.txt")), default=0.0)
-        if not cache.exists() or cache.stat().st_mtime < newest:
+        fresh = cache.exists() and cache.stat().st_mtime >= newest
+        if not fresh:
             cache_root.mkdir(parents=True, exist_ok=True)
-            tmp = cache.with_suffix(".tmp")
+            # Paralel worker'lar ayni onbellegi yazmasin: tek yazici, digerleri bekler.
+            import os as _os
             import subprocess as _sp
-            _sp.run([str(exe), str(tmp), "--union", str(directory)], check=True)
-            tmp.replace(cache)
+            import time as _time
+
+            lock = cache.with_name(cache.name + ".lock")
+            while True:
+                try:
+                    fd = _os.open(lock, _os.O_CREAT | _os.O_EXCL | _os.O_WRONLY)
+                except FileExistsError:
+                    # Baska bir surec yaziyor: hazir olmasini bekle (en fazla 30 dk).
+                    for _ in range(1800):
+                        if cache.exists() and cache.stat().st_mtime >= newest:
+                            break
+                        _time.sleep(1)
+                    else:
+                        raise SystemExit(f"dedup onbellegi zaman asimi: {cache}")
+                    break
+                else:
+                    _os.close(fd)
+                    try:
+                        if not (cache.exists() and cache.stat().st_mtime >= newest):
+                            tmp = cache.with_name(cache.name + f".tmp-{_os.getpid()}")
+                            _sp.run([str(exe), str(tmp), "--union", str(directory)],
+                                    check=True, stdout=_sp.DEVNULL)
+                            _os.replace(tmp, cache)
+                    finally:
+                        try:
+                            lock.unlink()
+                        except OSError:
+                            pass
+                    break
         with open(cache, encoding="utf-8") as fh:
             for line in fh:
                 line = line.strip()
