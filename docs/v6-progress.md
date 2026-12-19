@@ -744,6 +744,18 @@ ative/src/bin/btid_manifest.rs: bir BTID koleksiyonu için dosya başına
 - Yeni holdout 835,9M token üretildi ve `data/subsets_v6/holdout` altına alındı;
   eski holdout kullanılmamalı.
 
+### Tur 5c: 40B train hedefi KESİN ölçümle karşılandı
+
+- `tr_web_v7` (500K satır TR) tamamlandı: nihai BPE-16K ile
+  **train 397.344.444**, eval 20.328.861 token.
+- SNAPSHOT_v6 yeniden üretildi ve doğrulandı: **train 40.021.466.554
+  (40,021B)**, eval 1.022.713.089. Önceki düzeltilmiş değer 39,624B idi;
+  fark +397,3M ile hedef aşıldı.
+- Dil: ana corpus TR 8,266B / EN 8,431B; staging (train+eval) TR 8,730B /
+  EN 15,617B. TR/EN toplam içinde hâlâ EN lehine (~%58).
+- `snapshot.py verify` → DOĞRULAMA TAMAM; tüm ana-corpus başlıkları nihai
+  fingerprint ile uyumlu.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.

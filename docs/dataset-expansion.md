@@ -172,9 +172,9 @@ _(koşular tamamlandıkça doldurulur)_
 | + FineMath paralel dilim (4 worker × 500K satır) | — | 2.351B | 2.351B |
 | + FineMath paralel ikinci dilim (2M satır) | — | 3.254B | 3.254B |
 
-Nihai tokenizer ile **kesin** toplam (`SNAPSHOT_v6.json`): **train 39.624B · eval 1.002B**.
+Nihai tokenizer ile **kesin** toplam (`SNAPSHOT_v6.json`): **train 40.021B · eval 1.023B**.
 Ana corpus: TR 8,266B / EN 8,431B. Staging (train+eval): TR 8,313B / EN 15,617B.
-Önceki 40,157B rakamı staging eval'ini de içeren karışık bir sayımdı; düzeltildi.
+Daha önceki 40,157B rakamı staging eval'ini de içeren karışık bir sayımdı; train-only kesin ölçüm 40,021B'dir (40B hedefi karşılandı).
 
 Not: öğretmen LLM kaynakları (221,97M kesin + 55,55M şüpheli = 277,52M token) hiçbir eğitim aşamasına girmemek üzere `data/dataset_expansion/quarantine/` altına taşındı (`QUARANTINE.json`, geri alma: dizini geri taşı). Yukarıdaki toplam bunları içermez.
 
