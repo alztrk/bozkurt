@@ -1,0 +1,65 @@
+# Bozkurt V6 Dataset Engineering — İlerleme Kaydı
+
+Master görev listesi: `docs/bozkurt-v6-dataset-engineering-master-tasks.md`
+(ana repo). Bu dosya her turda güncellenir; ölçülen değerler gerçek
+dosyalardan/komut çıktılarından alınır.
+
+## Tur 1 (2026-12-19)
+
+### Disk denetimi (gerçek ölçüm)
+
+| Dizin | Boyut |
+|---|---:|
+| checkpoints (v5-periodic dahil: 10.0 GB) | 11.6 GB |
+| native/target | 0.4 GB |
+| data/raw | yok |
+| data/filtered | 72.7 GB |
+| data/tokenized | 37.8 GB |
+| data/subsets | 94.0 GB |
+| data/dataset_expansion | 3.3 GB |
+| data/notes | 0.6 GB |
+| runs / logs / cache / build | yok |
+| D: boş alan | 147.9 GB |
+
+Not: GB değerleri PowerShell GiB ölçümüdür; token raporlarındaki GB ondalıktır.
+
+### Yapılan güvenli temizlik (280.7 MB kazanıldı)
+
+- `data/dataset_expansion/finemath_test` silindi: 300 dokümanın tamamı
+  `finemath_v1` içinde (hash kesişimi 300/300 doğrulandı).
+- `data/dataset_expansion/hf_cache` ve tüm `__pycache__`/`.pytest_cache`
+  dizinleri (1.700 dizin, 253.8 MB) temizlendi.
+- Hiçbir corpus, checkpoint veya ana ajan dosyası silinmedi.
+
+### Subset fazlalığı (42.2 GB plan; uygulama kimlik kanıtı sonrası)
+
+`data/subsets` altında 50m, 150m, 300m, 500m, 750m, 1b, data50m4, holdout var.
+Manifestler: 300m/500m/750m/1b hepsi aynı havuzdan (pool 7.038.943.813, seed 0,
+vocab fingerprint 10506954425432846517) ve %100 kapsamla üretilmiş; unique
+token sayısı dördünde de 7.038.943.813. 50m (%50) ve 150m (%75) aynı hash
+seçimiyle bu kümenin iç içe alt kümeleridir.
+
+Kod/doküman referansları: 300m/500m/750m/1b için referans yok; yalnız
+`data/subsets/150m` (pack_dataset.py örneği), `data/subsets/data50m4` ve
+`holdout` (eval_categories.py) referanslanıyor.
+
+`scripts/dataset_expansion/logical_subset.py` eklendi: manifestleri gruplar,
+fiziksel kopyalar yerine mantıksal registry üretir ve `--apply-delete` olmadan
+silmez. `--plan --keep 1b` çıktısı: 3 fazlalık dizin (300m, 500m, 750m),
+toplam 42.2 GB. Doküman-hash kimlik doğrulaması çalıştırıldı; sonucu
+doğrulandıktan sonra silme yapılacak.
+
+### Paralel ajanlar
+
+- TR veri kaynağı araştırması: TAMAMLANDI → `docs/v6-dataset-sources-tr.md`
+  (23 KULLAN, 10 BEKLE, 7 RED aday; lisanslar HF API'den doğrulandı).
+- Tokenizer mühendisliği analizi: sürüyor.
+
+### Sonraki adımlar
+
+1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
+2. `hasankursun/turkish-corpus-100b` (Apache-2.0) streaming dilim ingest'i.
+3. Küçük yüksek kaliteli TR kaynakları (`merve/turkish_instructions`, `zonay/*`).
+4. Tokenizer analizi sonucuna göre vocab/throughput optimizasyonu.
+5. Checkpoint retention: 11.6 GB (v5-periodic 10 GB) için ana ajan koordinasyonu
+   olmadan silme yapılmadı; karar bekleniyor.
