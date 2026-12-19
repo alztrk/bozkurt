@@ -84,6 +84,8 @@ def main() -> int:
     ap.add_argument("--work", type=Path, default=None)
     ap.add_argument("--equal-text", action="store_true",
                     help="her vocab tam 1 epoch metin gorur (adim = token/(batch*seq))")
+    ap.add_argument("--flop-budget", type=float, default=None,
+                    help="esit FLOP butcesi: adim = butce / (6*N*batch*seq)")
     args = ap.parse_args()
 
     work = args.work or (Path(r"C:\Users\agnes\AppData\Local\Temp\opencode") / "equal_flop")
@@ -110,13 +112,18 @@ def main() -> int:
         eval_tokens = encode_all(vocab, eval_text)
         # Esit metin: ayni metni kapsayacak adim sayisi (tokens / (batch*seq))
         steps_for_epoch = len(train_tokens) // (args.batch * args.seq)
-        steps = max(50, steps_for_epoch) if args.equal_text else \
-            min(args.max_steps, max(50, steps_for_epoch))
         config = ModelConfig(d_model=args.d_model, n_layers=args.layers, n_heads=args.heads,
                               ffn_dim=args.ffn, vocab_size=vocab.total_size,
                               max_seq_len=args.seq, n_kv_heads=args.heads)
         torch.manual_seed(args.seed)
         model = CausalTransformer(config).to(device)
+        n_params_now = sum(p.numel() for p in model.parameters())
+        if args.flop_budget is not None:
+            steps = max(50, int(args.flop_budget / (6 * n_params_now * args.batch * args.seq)))
+        elif args.equal_text:
+            steps = max(50, steps_for_epoch)
+        else:
+            steps = min(args.max_steps, max(50, steps_for_epoch))
         optim = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
         warmup = max(10, steps // 20)
 
@@ -182,7 +189,8 @@ def main() -> int:
             "arch": {"d_model": args.d_model, "layers": args.layers, "heads": args.heads,
                      "ffn": args.ffn, "seq": args.seq, "batch": args.batch},
             "metric": "bits per byte (held-out), lower is better",
-            "note": "ayni metin butcesi; adim sayisi token sayisina gore ayarlanir"},
+            "equal_text": args.equal_text, "flop_budget": args.flop_budget,
+            "note": "adim sayisi: esit FLOP butcesi > esit metin > varsayilan"},
             "results": results}, ensure_ascii=False, indent=1), encoding="utf-8")
         print("yazildi:", args.out_json)
     return 0
