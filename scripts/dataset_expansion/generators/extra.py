@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from dataset_expansion.generators import NAMES, OBJECTS, _ex, _num, _pick_fmt
+from dataset_expansion.generators.core import NAMES, OBJECTS, _ex, _num, _pick_fmt
 
 
 def _alg_multistep(rng, lang):

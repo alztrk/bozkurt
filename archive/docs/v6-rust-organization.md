@@ -32,7 +32,8 @@ native/
 | Modül | İçerik | Durum |
 |---|---|---|
 | `hashing` | normalize + SHA-256 | ✅ ayrıldı |
-| `text` | `split_records`, normalizasyon, dil yardımcıları | planlı |
+| `text` | `split_records`, normalizasyon, dil yardımcıları | ✅ ayrıldı |
+| `arith` | aritmetik zincir + birim doğrulama (Rust testleri) | ✅ ayrıldı |
 | `btid` | BTID v2 oku/yaz, `TokenShard` mantığı | planlı |
 | `vocab` | `Vocab` (trie), BPE eğitimi | planlı |
 | `filter` | kalite kuralları + dedup | planlı |
@@ -49,8 +50,8 @@ yeniden dışa aktarılır (`pub use`), böylece bin'ler tek importla çalışı
 |---|---|---|---|
 | 1 | `pack.scan_existing_hashes` (cross-corpus dedup taraması) | ✅ `hash_scan` + önbellekli Python köprüsü | **4,1×** (24,6 → 100,1 MB/s) |
 | 2 | `pack.py` doküman başına `Vocab.encode` + manifest sayımı | sırada | Encode'da ~36× üst sınır |
-| 3 | `compress_btid.py` (paralel zstd) | planlı | 18,9 MB/s → tahmini 5–10× |
-| 4 | `verify_arith.py` | planlı | tahmini 5–10× |
+| 3 | `compress_btid.py` (paralel zstd) | ✅ `btid_zstd` | **3,14×** (18,9 → 59,4 MB/s) |
+| 4 | `verify_arith.py` | ✅ `verify_arith` | **2,76×** (6,40 → 2,32 s) |
 | 5 | `scrape.py` frontier + HTML çıkarma | planlı (fetch zaten Obscura/Rust) | orta |
 | 6 | `audit.py` / `quality_report.py` | düşük öncelik | I/O sınırlı |
 
