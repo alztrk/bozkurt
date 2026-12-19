@@ -31,6 +31,22 @@ komut çıktısından alınmıştır. Ölçülmemiş metrikler açıkça işaret
 TR, EN'den %17,6 daha kötü. Sözlük boyutu eğrisi (yaklaşık, yeniden eğitilmedi):
 8K → 2.807/2.156, 12K → 2.596/2.023, 16K → 2.459/1.933 (TR/EN).
 
+## Sözlük boyutu (held-out fertility)
+
+Örneklem: dengeli TR+EN genel havuz. Sözlükler 32MB yarıda Rust `tokenizer train`
+ile eğitildi, ölçüm diğer yarıda yapıldı (aynı veride eğitim yok). 16K v2 tam
+havuzda eğitilmiş sözlüktür; yani karşılaştırma 16K'nın lehinedir.
+
+| Vocab | TR tok/kelime | EN tok/kelime | Toplam token | 16K'ya göre |
+|---|---:|---:|---:|---:|
+| 16K v2 | 2.481 | 2.344 | 11.167.877 | — |
+| 24K | 2.304 (−7,1%) | 2.117 (−9,7%) | 10.212.893 | **−8,6%** |
+| 32K | 2.199 (−11,4%) | 2.044 (−12,8%) | 9.809.829 | **−12,2%** |
+
+Sınırlılık: Rust sözlük eğitimi gerçek BPE değil (iteratif merge yok), 32MB
+örneklem kullanıldı. Gerçek BPE/Unigram ile kazanç farklı olabilir; bu tablo
+"ölçüldü" olarak yalnız bu kurulumu anlatır.
+
 ## Filtre (Rust `filter`)
 
 Girdi: 55.7MB metin, kabul edilen 34.7MB.
