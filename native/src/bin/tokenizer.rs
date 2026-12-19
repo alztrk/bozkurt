@@ -3,12 +3,13 @@ use std::process::ExitCode;
 
 use bozkurt_tools::{
     collect_txt_files, decode_btok, encode_doc_dir, read_vocab, train_vocab,
-    train_vocab_balanced, write_vocab,
+    train_vocab_balanced, train_vocab_bpe, write_vocab,
 };
 
 fn usage() -> ! {
     eprintln!("kullanim:");
     eprintln!("  tokenizer train <filtered_dir> <vocab_out> [vocab_size] [sample_kib] [manifest_csv]");
+    eprintln!("  tokenizer train-bpe <filtered_dir> <vocab_out> [vocab_size] [sample_kib]");
     eprintln!("  tokenizer encode-doc-dir <vocab> <input_dir> <output_dir> [workers] [start_index]");
     eprintln!("  tokenizer decode <vocab> <btok> <out_txt>");
     std::process::exit(2);
@@ -48,6 +49,21 @@ fn main() -> ExitCode {
                 };
                 write_vocab(Path::new(&args[2]), &entries)?;
                 println!("sozluk yazildi: {} girdi (toplam {})", entries.len(), entries.len() + 260);
+                Ok(())
+            }
+            "train-bpe" => {
+                if args.len() < 3 || args.len() > 5 {
+                    usage();
+                }
+                let vocab_size: usize = args.get(3).map_or(Ok(16384), |s| s.parse().map_err(|_| "vocab_size sayi olmali".to_string()))?;
+                let sample_kib: usize = args.get(4).map_or(Ok(256), |s| s.parse().map_err(|_| "sample_kib sayi olmali".to_string()))?;
+                let shards = list_shards(Path::new(&args[1]))?;
+                if shards.is_empty() {
+                    return Err("girdi dizininde .txt shard yok".to_string());
+                }
+                let entries = train_vocab_bpe(&shards, vocab_size, sample_kib * 1024)?;
+                write_vocab(Path::new(&args[2]), &entries)?;
+                println!("BPE sozluk yazildi: {} girdi (toplam {})", entries.len(), entries.len() + 260);
                 Ok(())
             }
             "encode-doc-dir" => {

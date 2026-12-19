@@ -1,0 +1,80 @@
+{
+ "protocol": {
+  "text_budget_bytes": 25167662,
+  "eval_bytes": 8389934,
+  "arch": {
+   "d_model": 256,
+   "layers": 4,
+   "heads": 4,
+   "ffn": 1024,
+   "seq": 256,
+   "batch": 16
+  },
+  "metric": "bits per byte (held-out), lower is better",
+  "equal_text": false,
+  "flop_budget": 420000000000000.0,
+  "note": "adim sayisi: esit FLOP butcesi > esit metin > varsayilan"
+ },
+ "results": [
+  {
+   "vocab": 8000,
+   "vocab_train_s": 0.0,
+   "vocab_bytes": 52171,
+   "params": 6244608,
+   "train_tokens": 9247739,
+   "eval_tokens": 2987469,
+   "tokens_per_byte": 0.3559,
+   "steps": 2736,
+   "train_s": 135.9,
+   "val_loss_nats": 4.3283,
+   "bpb": 2.2224,
+   "est_flops": "4.199e+14",
+   "peak_vram_mb": 1104.8
+  },
+  {
+   "vocab": 16000,
+   "vocab_train_s": 0.0,
+   "vocab_bytes": 118357,
+   "params": 8292608,
+   "train_tokens": 8380033,
+   "eval_tokens": 2698845,
+   "tokens_per_byte": 0.3212,
+   "steps": 2060,
+   "train_s": 121.3,
+   "val_loss_nats": 4.9519,
+   "bpb": 2.295,
+   "est_flops": "4.198e+14",
+   "peak_vram_mb": 1649.9
+  },
+  {
+   "vocab": 24000,
+   "vocab_train_s": 0.0,
+   "vocab_bytes": 191183,
+   "params": 10340608,
+   "train_tokens": 7974717,
+   "eval_tokens": 2577042,
+   "tokens_per_byte": 0.3071,
+   "steps": 1652,
+   "train_s": 121.3,
+   "val_loss_nats": 5.3073,
+   "bpb": 2.3513,
+   "est_flops": "4.198e+14",
+   "peak_vram_mb": 2203.7
+  },
+  {
+   "vocab": 32000,
+   "vocab_train_s": 0.0,
+   "vocab_bytes": 266714,
+   "params": 12388608,
+   "train_tokens": 7750641,
+   "eval_tokens": 2500505,
+   "tokens_per_byte": 0.2978,
+   "steps": 1379,
+   "train_s": 117.5,
+   "val_loss_nats": 5.5793,
+   "bpb": 2.3971,
+   "est_flops": "4.199e+14",
+   "peak_vram_mb": 2748.5
+  }
+ ]
+}
