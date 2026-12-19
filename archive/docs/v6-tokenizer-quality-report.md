@@ -57,6 +57,26 @@ EN −5,6% 8K→32K). Bu, 50M'daki EN kötüleşmesiyle çelişir. Ancak bu koş
 **tek seed ve yalnız 105–119 adım** (430–487K token) olduğundan delil zayıftır;
 BPB farkları (~0,2) seed gürültüsüyle karışabilir. MFU %31–36, VRAM 6,2–7,3GB.
 
+## 150M çok-seed özeti (16K/24K/32K, 3 seed) + 48K/64K pilot
+
+Aynı protokol, eşit-FLOP 3,7e15, BF16, 3060. Ham veri:
+`v6-tokenizer-quality-150m-grid.json`, `v6-tokenizer-quality-150m-explore.json`.
+
+| Vocab | Seed | BPB TR | BPB EN | Ort. | Seed SD | MFU | VRAM |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 16K | 3 | 2,4634 | 2,4005 | **2,4319** | 0,039 | 0,274 | 6,56 GB |
+| 24K | 3 | 2,4662 | 2,4961 | 2,4811 | 0,052 | 0,394 | 6,92 GB |
+| 32K | 3 | 2,4343 | 2,5025 | 2,4684 | 0,022 | 0,362 | 7,29 GB |
+| 48K | 1 | 2,4035 | 2,4737 | 2,4386 | — | 0,381 | 8,13 GB |
+| 64K | 1 | 2,4005 | 2,5862 | 2,4933 | — | 0,336 | 9,07 GB |
+
+Yorum: 16K/24K/32K ortalama BPB farkları (≤0,05) **seed sapmasından (0,02–0,13)
+küçüktür** → 150M eşit-FLOP'ta vocab boyutunun öğrenme kalitesine etkisi
+ölçülemedi (nötr). Tek-seed pilotlarda 48K/64K da 16K'yı geçmiyor. Büyük vocab'ın
+maliyeti ise net: VRAM 6,56 → 9,07 GB, gömme payı artar. Bu, "en büyük sözlük en
+iyi" beklentisini desteklemez; 150M için 16K savunulabilir bir tabandır.
+Kesin karar için daha uzun eğitim ve daha çok seed gerekir.
+
 ## Sınırlılıklar
 
 - 50M: yalnız 2 seed, fp32. 150M: 1 seed, fp16, çok kısa koşu. BPB farkları
