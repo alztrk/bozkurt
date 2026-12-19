@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
+pub mod hashing;
+
 pub const MAX_RECORD_BYTES: usize = 1024 * 1024;
 pub const MIN_RECORD_BYTES: usize = 200;
 pub const MIN_WORDS: usize = 30;
@@ -582,23 +584,78 @@ pub fn fnv1a64(bytes: &[u8]) -> u64 {
     hash
 }
 
+const NO_EDGE: u32 = u32::MAX;
+
+/// Trie dugumu: bitis token'i (varsa) ve duz kenar dizisindeki araligi.
+#[derive(Clone, Copy)]
+struct TrieNode {
+    token: Option<u16>,
+    first: u32,
+    count: u16,
+}
+
+/// Trie kenari (bayt -> cocuk dugum); her dugumun kenarlari bayta gore sirali.
+#[derive(Clone, Copy)]
+struct TrieEdge {
+    byte: u8,
+    child: u32,
+}
+
 pub struct Vocab {
     pub entries: Vec<Vec<u8>>,
-    index: HashMap<Vec<u8>, u16>,
-    max_len: usize,
+    nodes: Vec<TrieNode>,
+    edges: Vec<TrieEdge>,
+    /// Kok dugumun ilk bayt -> cocuk tablosu (sicak yolda O(1)).
+    root: [u32; 256],
 }
 
 impl Vocab {
     pub fn new(entries: Vec<Vec<u8>>) -> Self {
-        let mut index = HashMap::new();
+        // 1) Gecici komsuluk listeleriyle trie'yi kur.
+        let mut adj: Vec<Vec<(u8, u32)>> = vec![Vec::new()];
+        let mut tokens: Vec<Option<u16>> = vec![None];
         for (offset, entry) in entries.iter().enumerate() {
-            index.insert(entry.clone(), FIRST_LEARNED_ID + offset as u16);
+            let token = FIRST_LEARNED_ID + offset as u16;
+            let mut node = 0usize;
+            for &byte in entry {
+                let child = match adj[node].iter().find(|(b, _)| *b == byte) {
+                    Some((_, child)) => *child as usize,
+                    None => {
+                        let child = adj.len() as u32;
+                        adj.push(Vec::new());
+                        tokens.push(None);
+                        adj[node].push((byte, child));
+                        child as usize
+                    }
+                };
+                node = child;
+            }
+            tokens[node] = Some(token);
         }
-        let max_len = entries.iter().map(|e| e.len()).max().unwrap_or(0);
+        // 2) Duz, sirali kenar dizisine indir.
+        let mut nodes = Vec::with_capacity(adj.len());
+        let mut edges = Vec::new();
+        for (node_edges, token) in adj.iter().zip(tokens.iter()) {
+            let mut sorted = node_edges.clone();
+            sorted.sort_unstable_by_key(|(b, _)| *b);
+            let first = edges.len() as u32;
+            let count = sorted.len() as u16;
+            for (byte, child) in sorted {
+                edges.push(TrieEdge { byte, child });
+            }
+            nodes.push(TrieNode { token: *token, first, count });
+        }
+        // 3) Kok icin yogun tablo.
+        let mut root = [NO_EDGE; 256];
+        let r = nodes[0];
+        for e in &edges[r.first as usize..(r.first + r.count as u32) as usize] {
+            root[e.byte as usize] = e.child;
+        }
         Self {
             entries,
-            index,
-            max_len,
+            nodes,
+            edges,
+            root,
         }
     }
 
@@ -606,19 +663,44 @@ impl Vocab {
         FIRST_LEARNED_ID as usize + self.entries.len()
     }
 
-    fn longest_match(&self, bytes: &[u8], pos: usize) -> Option<(u16, usize)> {
-        let max_len = self.max_len.min(bytes.len() - pos);
-        for len in (2..=max_len).rev() {
-            if let Some(&id) = self.index.get(&bytes[pos..pos + len]) {
-                return Some((id, len));
-            }
+    #[inline]
+    fn child(&self, node: u32, byte: u8) -> Option<u32> {
+        if node == 0 {
+            let child = self.root[byte as usize];
+            return (child != NO_EDGE).then_some(child);
         }
-        None
+        let n = &self.nodes[node as usize];
+        let slice = &self.edges[n.first as usize..(n.first + n.count as u32) as usize];
+        slice
+            .binary_search_by_key(&byte, |e| e.byte)
+            .ok()
+            .map(|i| slice[i].child)
     }
 
-    pub fn encode(&self, text: &str) -> Vec<u16> {
+    fn longest_match(&self, bytes: &[u8], pos: usize) -> Option<(u16, usize)> {
+        let mut node = 0u32;
+        let mut best: Option<(u16, usize)> = None;
+        for (i, &byte) in bytes[pos..].iter().enumerate() {
+            match self.child(node, byte) {
+                Some(child) => {
+                    node = child;
+                    // Tek baytlik ogrenilmis girdi eski davranista eslesmiyordu.
+                    if i + 1 >= 2 {
+                        if let Some(token) = self.nodes[node as usize].token {
+                            best = Some((token, i + 1));
+                        }
+                    }
+                }
+                None => break,
+            }
+        }
+        best
+    }
+
+    pub fn encode_into(&self, text: &str, tokens: &mut Vec<u16>) {
         let bytes = text.as_bytes();
-        let mut tokens = Vec::new();
+        // Her bayt en az bir token uretir; ust sinir bayt sayisidir.
+        tokens.reserve(bytes.len());
         let mut pos = 0;
         while pos < bytes.len() {
             match self.longest_match(bytes, pos) {
@@ -632,13 +714,23 @@ impl Vocab {
                 }
             }
         }
+    }
+
+    pub fn encode(&self, text: &str) -> Vec<u16> {
+        let mut tokens = Vec::new();
+        self.encode_into(text, &mut tokens);
         tokens
     }
 
-    pub fn encode_document(&self, text: &str) -> Vec<u16> {
-        let mut tokens = vec![BOS_ID];
-        tokens.extend(self.encode(text));
+    pub fn encode_document_into(&self, text: &str, tokens: &mut Vec<u16>) {
+        tokens.push(BOS_ID);
+        self.encode_into(text, tokens);
         tokens.push(EOS_ID);
+    }
+
+    pub fn encode_document(&self, text: &str) -> Vec<u16> {
+        let mut tokens = Vec::with_capacity(text.len() + 2);
+        self.encode_document_into(text, &mut tokens);
         tokens
     }
 
@@ -806,6 +898,154 @@ pub fn train_vocab(
     Ok(select_entries(&counts, vocab_size - 260))
 }
 
+fn pair_multiset(word: &[u32]) -> HashMap<(u32, u32), u32> {
+    let mut counts = HashMap::new();
+    for pair in word.windows(2) {
+        *counts.entry((pair[0], pair[1])).or_insert(0) += 1;
+    }
+    counts
+}
+
+/// Gercek byte-level BPE: kelime frekanslari uzerinde iteratif birlesmeler.
+///
+/// Ornek metinler beyaz bosluga gore kelimelere ayrilir (her kelime basta bir
+/// bosluk bayti tasir); her kelime sembol dizisidir. En sik cift birlesir,
+/// yalniz o cifti iceren kelimeler guncellenir (artimli sayim + tembel heap).
+pub fn train_vocab_bpe(
+    shards: &[PathBuf],
+    vocab_size: usize,
+    sample_bytes_per_shard: usize,
+) -> Result<Vec<Vec<u8>>, String> {
+    if !(260..=65535).contains(&vocab_size) {
+        return Err("vocab_size 260..=65535 araliginda olmali (u16 token siniri)".to_string());
+    }
+    let mut word_freq: HashMap<Vec<u8>, u64> = HashMap::new();
+    for shard in shards {
+        let bytes = fs::read(shard).map_err(|e| e.to_string())?;
+        if bytes.is_empty() {
+            continue;
+        }
+        let sample: &[u8] = if bytes.len() <= sample_bytes_per_shard {
+            &bytes
+        } else {
+            let offset =
+                (fnv1a64(shard.to_string_lossy().as_bytes()) % bytes.len() as u64) as usize;
+            let end = (offset + sample_bytes_per_shard).min(bytes.len());
+            &bytes[offset..end]
+        };
+        let trimmed = trim_to_utf8(sample);
+        if let Ok(text) = std::str::from_utf8(trimmed) {
+            for word in text.split_whitespace() {
+                let mut key = Vec::with_capacity(word.len() + 1);
+                key.push(b' ');
+                key.extend_from_slice(word.as_bytes());
+                *word_freq.entry(key).or_insert(0) += 1;
+            }
+        }
+    }
+    if word_freq.is_empty() {
+        return Err("ornek metin bulunamadi".to_string());
+    }
+
+    let mut words: Vec<Vec<u32>> = Vec::with_capacity(word_freq.len());
+    let mut freqs: Vec<u64> = Vec::with_capacity(word_freq.len());
+    for (word, freq) in word_freq {
+        words.push(word.iter().map(|&b| b as u32).collect());
+        freqs.push(freq);
+    }
+
+    let mut pair_counts: HashMap<(u32, u32), u64> = HashMap::new();
+    let mut pair_words: HashMap<(u32, u32), HashSet<u32>> = HashMap::new();
+    for (index, word) in words.iter().enumerate() {
+        for pair in word.windows(2) {
+            let key = (pair[0], pair[1]);
+            *pair_counts.entry(key).or_insert(0) += freqs[index];
+            pair_words.entry(key).or_default().insert(index as u32);
+        }
+    }
+    let mut heap: std::collections::BinaryHeap<(u64, u32, u32)> =
+        pair_counts.iter().map(|(&(a, b), &c)| (c, a, b)).collect();
+
+    let mut symbols: Vec<Vec<u8>> = (0..256u32).map(|b| vec![b as u8]).collect();
+    let target = vocab_size - 260;
+    let mut merges = 0usize;
+    while merges < target {
+        // Tembel heap: guncel olmayan girdiler atilir.
+        let (count, a, b) = loop {
+            let Some((count, a, b)) = heap.pop() else {
+                return Ok(symbols[256..].to_vec());
+            };
+            if count < 2 {
+                return Ok(symbols[256..].to_vec());
+            }
+            if pair_counts.get(&(a, b)).copied().unwrap_or(0) == count {
+                break (count, a, b);
+            }
+        };
+        let _ = count;
+        // Sembol kimligi = sembol vektorundeki indeks (0..255 bayt, 256+ birlesim).
+        let new_id = symbols.len() as u32;
+        let mut merged = symbols[a as usize].clone();
+        merged.extend_from_slice(&symbols[b as usize]);
+        symbols.push(merged);
+        merges += 1;
+
+        let affected: Vec<u32> = pair_words
+            .remove(&(a, b))
+            .map(|set| set.into_iter().collect())
+            .unwrap_or_default();
+        pair_counts.remove(&(a, b));
+        for word_index in affected {
+            let freq = freqs[word_index as usize];
+            let old_pairs = pair_multiset(&words[word_index as usize]);
+            let mut out = Vec::with_capacity(words[word_index as usize].len());
+            {
+                let word = &words[word_index as usize];
+                let mut i = 0;
+                while i < word.len() {
+                    if i + 1 < word.len() && word[i] == a && word[i + 1] == b {
+                        out.push(new_id);
+                        i += 2;
+                    } else {
+                        out.push(word[i]);
+                        i += 1;
+                    }
+                }
+            }
+            words[word_index as usize] = out;
+            let new_pairs = pair_multiset(&words[word_index as usize]);
+            let mut keys: HashSet<(u32, u32)> = old_pairs.keys().copied().collect();
+            keys.extend(new_pairs.keys().copied());
+            for key in keys {
+                let old = old_pairs.get(&key).copied().unwrap_or(0) as i64;
+                let new = new_pairs.get(&key).copied().unwrap_or(0) as i64;
+                if old == new {
+                    continue;
+                }
+                let delta = (new - old) * freq as i64;
+                let entry = pair_counts.entry(key).or_insert(0);
+                if delta >= 0 {
+                    *entry += delta as u64;
+                } else {
+                    *entry = entry.saturating_sub((-delta) as u64);
+                }
+                let current = *entry;
+                if new > 0 {
+                    pair_words.entry(key).or_default().insert(word_index);
+                } else if let Some(set) = pair_words.get_mut(&key) {
+                    set.remove(&word_index);
+                }
+                if current > 0 {
+                    heap.push((current, key.0, key.1));
+                } else {
+                    pair_counts.remove(&key);
+                }
+            }
+        }
+    }
+    Ok(symbols[256..].to_vec())
+}
+
 /// Dil manifestinden dengeli ornekleme: her dil ayni bayt butcesini alir.
 /// `root` manifest'teki goreceli yollarin kokudur (or. "tr/general/shard_00000.txt").
 pub fn train_vocab_balanced(
@@ -910,23 +1150,25 @@ pub fn write_btok(
     vocab_size: usize,
     fingerprint: u64,
 ) -> Result<(), String> {
-    let mut bytes = Vec::with_capacity(20 + tokens.len() * 2);
-    bytes.extend_from_slice(b"BTID");
-    bytes.extend_from_slice(&2u16.to_le_bytes());
-    bytes.extend_from_slice(&0u16.to_le_bytes());
-    bytes.extend_from_slice(&(vocab_size as u32).to_le_bytes());
-    bytes.extend_from_slice(&fingerprint.to_le_bytes());
+    // Kopyasiz yazim: baslik + token baytlari dogrudan dosyaya.
+    let mut header = [0u8; 20];
+    header[0..4].copy_from_slice(b"BTID");
+    header[4..6].copy_from_slice(&2u16.to_le_bytes());
+    header[8..12].copy_from_slice(&(vocab_size as u32).to_le_bytes());
+    header[12..20].copy_from_slice(&fingerprint.to_le_bytes());
+    let mut file = fs::File::create(path).map_err(|e| format!("btok yazilamadi: {e}"))?;
+    file.write_all(&header).map_err(|e| format!("btok yazilamadi: {e}"))?;
     if cfg!(target_endian = "little") {
         let raw = unsafe {
             std::slice::from_raw_parts(tokens.as_ptr() as *const u8, tokens.len() * 2)
         };
-        bytes.extend_from_slice(raw);
+        file.write_all(raw).map_err(|e| format!("btok yazilamadi: {e}"))?;
     } else {
         for token in tokens {
-            bytes.extend_from_slice(&token.to_le_bytes());
+            file.write_all(&token.to_le_bytes()).map_err(|e| format!("btok yazilamadi: {e}"))?;
         }
     }
-    fs::write(path, bytes).map_err(|e| format!("btok yazilamadi: {e}"))
+    Ok(())
 }
 
 pub fn read_btok(path: &Path) -> Result<(usize, u64, Vec<u16>), String> {
@@ -1014,6 +1256,8 @@ pub fn encode_doc_dir(
             let next_ref = &next_shard;
             handles.push(scope.spawn(move || -> Result<usize, String> {
                 let mut count = 0usize;
+                // Tek buffer shard'lar arasi yeniden kullanilir (tahsis tekrarini onler).
+                let mut tokens = Vec::new();
                 loop {
                     let index = next_ref.fetch_add(1, Ordering::SeqCst);
                     if index >= shards_ref.len() {
@@ -1021,9 +1265,9 @@ pub fn encode_doc_dir(
                     }
                     let shard = shards_ref[index].as_path();
                     let text = fs::read_to_string(shard).map_err(|e| e.to_string())?;
-                    let mut tokens = Vec::new();
+                    tokens.clear();
                     for record in split_records(&text) {
-                        tokens.extend(vocab_ref.encode_document(&record));
+                        vocab_ref.encode_document_into(&record, &mut tokens);
                     }
                     let relative = shard.strip_prefix(input_ref).unwrap_or(shard);
                     let out_path = match relative.file_name().map(|n| n.to_string_lossy()) {
@@ -2313,6 +2557,34 @@ mod tests {
     }
 
     #[test]
+    fn bpe_training_produces_consistent_roundtrip_vocab() {
+        let base = std::env::temp_dir().join(format!(
+            "bozkurt-bpe-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let input = base.join("in");
+        fs::create_dir_all(&input).unwrap();
+        let text = "Türkçe metin örneği. Türkçe ekler: ev, evler, evlerden. \
+                    The quick brown fox jumps over the lazy dog. \
+                    Matematik: 12 + 7 × 3 = 33. Denklem x² + 5x + 6 = 0 kökleri -2 ve -3.";
+        fs::write(input.join("shard_00000.txt"), text).unwrap();
+        let shards = collect_txt_files(&input).unwrap();
+        let entries = train_vocab_bpe(&shards, 400, 1_000_000).unwrap();
+        assert!(!entries.is_empty());
+        assert_eq!(entries.len(), entries.iter().collect::<HashSet<_>>().len());
+        let vocab = Vocab::new(entries);
+        let ids = vocab.encode(text);
+        let back = String::from_utf8(vocab.decode(&ids)).unwrap();
+        assert_eq!(back, text);
+        let _ = fs::remove_dir_all(&base);
+        let _ = &shards;
+    }
+
+    #[test]
     fn offset_shard_name_shifts_number() {
         assert_eq!(offset_shard_name("shard_00042.txt", 476).unwrap(), "shard_00518.txt");
         assert_eq!(offset_shard_name("shard_00000.txt", 0).unwrap(), "shard_00000.txt");
@@ -2636,3 +2908,4 @@ mod tests {
         fs::remove_dir_all(&base).unwrap();
     }
 }
+

@@ -1,0 +1,462 @@
+# Bozkurt V6 Dataset Engineering — İlerleme Kaydı
+
+Master görev listesi: `docs/bozkurt-v6-dataset-engineering-master-tasks.md`
+(ana repo). Bu dosya her turda güncellenir; ölçülen değerler gerçek
+dosyalardan/komut çıktılarından alınır.
+
+## Tur 1 (2026-12-19)
+
+### Disk denetimi (gerçek ölçüm)
+
+| Dizin | Boyut |
+|---|---:|
+| checkpoints (v5-periodic dahil: 10.0 GB) | 11.6 GB |
+| native/target | 0.4 GB |
+| data/raw | yok |
+| data/filtered | 72.7 GB |
+| data/tokenized | 37.8 GB |
+| data/subsets | 94.0 GB |
+| data/dataset_expansion | 3.3 GB |
+| data/notes | 0.6 GB |
+| runs / logs / cache / build | yok |
+| D: boş alan | 147.9 GB |
+
+Not: GB değerleri PowerShell GiB ölçümüdür; token raporlarındaki GB ondalıktır.
+
+### Yapılan güvenli temizlik (280.7 MB kazanıldı)
+
+- `data/dataset_expansion/finemath_test` silindi: 300 dokümanın tamamı
+  `finemath_v1` içinde (hash kesişimi 300/300 doğrulandı).
+- `data/dataset_expansion/hf_cache` ve tüm `__pycache__`/`.pytest_cache`
+  dizinleri (1.700 dizin, 253.8 MB) temizlendi.
+- Hiçbir corpus, checkpoint veya ana ajan dosyası silinmedi.
+
+### Subset fazlalığı (42.2 GB plan; uygulama kimlik kanıtı sonrası)
+
+`data/subsets` altında 50m, 150m, 300m, 500m, 750m, 1b, data50m4, holdout var.
+Manifestler: 300m/500m/750m/1b hepsi aynı havuzdan (pool 7.038.943.813, seed 0,
+vocab fingerprint 10506954425432846517) ve %100 kapsamla üretilmiş; unique
+token sayısı dördünde de 7.038.943.813. 50m (%50) ve 150m (%75) aynı hash
+seçimiyle bu kümenin iç içe alt kümeleridir.
+
+Kod/doküman referansları: 300m/500m/750m/1b için referans yok; yalnız
+`data/subsets/150m` (pack_dataset.py örneği), `data/subsets/data50m4` ve
+`holdout` (eval_categories.py) referanslanıyor.
+
+`scripts/dataset_expansion/logical_subset.py` eklendi: manifestleri gruplar,
+fiziksel kopyalar yerine mantıksal registry üretir ve `--apply-delete` olmadan
+silmez. `--plan --keep 1b` çıktısı: 3 fazlalık dizin (300m, 500m, 750m),
+toplam 42.2 GB. Doküman-hash kimlik doğrulaması çalıştırıldı; sonucu
+doğrulandıktan sonra silme yapılacak.
+
+### Paralel ajanlar
+
+- TR veri kaynağı araştırması: TAMAMLANDI → `docs/v6-dataset-sources-tr.md`
+  (23 KULLAN, 10 BEKLE, 7 RED aday; lisanslar HF API'den doğrulandı).
+- Tokenizer mühendisliği analizi: sürüyor.
+
+### Tur 1b (devam)
+
+- Tokenizer analizi TAMAMLANDI. Ölçülenler: fertility TR 2.443 / EN 2.077
+  token/kelime (16K v2, tüm havuz); Python encode 778K tok/s TR, 761K tok/s EN;
+  decode Rust 76M tok/s vs Python 8.75M tok/s (8.7×); round-trip 7/7 bayt-aynı.
+  Vocab eğrisi (yaklaşık): 8K → 2.807/2.156, 12K → 2.596/2.023,
+  16K → 2.459/1.933 (TR/EN). Öneri: 50–150M model için 24K, ≥300M için 32K,
+  gerçek BPE/Unigram ile yeniden eğitim. Rust encode throughput ölçülmedi.
+- `scripts/dataset_expansion/ingest_hf_text.py` eklendi: genel HF metin
+  ingest (streaming, dil filtresi, kalite, mevcut havuza karşı exact dedup,
+  history/culture/general yönlendirme, resume state.json, disk guard,
+  Rust tokenizer). Smoke: 300 TR doküman → 320.459 token (~1068/dok).
+- `hasankursun/turkish-corpus-100b` (Apache-2.0, pretrain) TR ingest'i
+  başlatıldı: 1.000.000 doküman hedefi (~1B token), mevcut TR havuzuna karşı
+  dedup ile. Sonuç `tr_web_v1.log`.
+
+### Tur 1c: tokenizer trie optimizasyonu (native/src/lib.rs)
+
+Değişiklik: `Vocab` içindeki `HashMap<Vec<u8>,u16>` + 11'e kadar hash araması yapan
+`longest_match`, düz dizili trie ile değiştirildi (sıralı kenar dizisi + kök için
+256 girişli yoğun tablo). `encode_into` eklendi, `encode`/`encode_document`
+kapasite ayırıyor. Token ID'leri ve çıktı birebir korunur.
+
+Ölçüm (111.8 MB, 12 FineMath shard'ı, 43.912.880 token):
+
+| Yol | Önce | Sonra | Kazanç |
+|---|---:|---:|---:|
+| 1 worker | 9.63M tok/s (4.56 s) | **26.68M tok/s (1.65 s)** | **2.77×** |
+| 8 worker | 49.86M tok/s (0.88 s) | **118.76M tok/s (0.37 s)** | **2.38×** |
+
+Doğruluk: `cargo test --release` → 19/19 geçti; eski ve yeni binary'nin 12 çıktı
+shard'ı sha256 ile karşılaştırıldı → **0 fark**. "Önce" binary'si aynı dalın
+değişiklik öncesi kodundan derlendi (`native/target` ayrı, ana repo etkilenmedi).
+
+### Tur 1d: tokenizer ikinci optimizasyon + scraping altyapısı
+
+- `write_btok` kopyasız yazıma, `encode_doc_dir` shard'lar arası tek buffer
+  yeniden kullanımına geçti (`encode_document_into`). Önceki trie sürümüne göre:
+  1 worker 26.97M → **28.31M tok/s (1.05×)**, 8 worker 115.37M →
+  **125.63M tok/s (1.09×)**; çıktılar sha256 ile aynı, 19/19 Rust testi geçti.
+- `scripts/dataset_expansion/scrape.py` eklendi: robots.txt uyumu, host başına
+  hız sınırı, retry + exponential backoff, SQLite frontier (URL dedup + resume),
+  HTML ana içerik çıkarma, PDF (pypdf), lisans haritası (bilinmeyen → karantina),
+  kalite filtresi, disk kotası, atomik shard yazımı, opsiyonel Rust dil filtresi.
+- Smoke test (ağ): OpenStax (CC BY 4.0) ve Project Gutenberg (kamu malı) sayfaları
+  çekildi → 2 doküman, 50.849 bayt, `pages_meta.csv` lisans kayıtlı. Wikipedia
+  robots'u botumuzu engelledi → buna uyuldu (`skipped_robots`).
+- Testler: 7 passed (scraper yardımcıları ve frontier resume testleri dahil).
+
+### Tur 1e: TR web corpus ingest tamamlandı
+
+`hasankursun/turkish-corpus-100b` (`pretrain`, Apache-2.0, FineWeb-2 tabanlı) →
+`data/dataset_expansion/tr_web_v1`. 1.065.216 satır tarandı, mevcut TR havuzuna
+karşı exact dedup sonrası **1.000.000 doküman kabul**:
+**TR 947.450.508 train token** (culture 132.369.524 · general 392.716.869 ·
+history 422.364.115). Red: too_short 58.388, encoding 954, duplicate 3.485,
+too_large 1.140, too_few_words 1.228, diğer <20.
+
+Güncel havuz (dedup öncesi):
+
+| | TR | EN | Toplam |
+|---|---:|---:|---:|
+| Ana corpus | 10.169B | 10.108B | 20.277B |
+| Staging train (7 koleksiyon) | 1.104B | 589M | 1.693B |
+| **Toplam** | **11.274B** | **10.697B** | **21.970B** |
+
+40B hedefine kalan ≈ 18.0B; 30B hedefine kalan ≈ 8.0B. TR/EN oranı %51,3/%48,7.
+
+### Tur 1f: FineMath-3+ ingest
+
+`finemath-3plus` (ODC-By), mevcut EN math havuzu + `finemath_v1` +
+`openwebmath_v1` doküman hash'lerine karşı dedup ile: 143.472 satır tarandı,
+**train 114.098 doküman = 210.472.588 token**, eval 5.902 doküman =
+10.964.427 token. Red: repeated_lines 10.737, too_short 5.953, low_alpha 4.257,
+duplicate 1.324, too_large 714, encoding 243, diğer <300.
+
+Güncel havuz (dedup öncesi): **TR 11.274B / EN 10.907B / toplam 22.181B**.
+TR/EN: %50,8/%49,2. 30B'ye kalan ≈ 7,8B; 40B'ye kalan ≈ 17,8B.
+
+### Tur 1g: TR talimat SFT ingest
+
+`merve/turkish_instructions` (Apache-2.0) → `tr_instruct_v1`:
+51.088 örnek kabul, **6.358.853 token**, mevcut chat biçimiyle
+(`### Instruction:` / `### Response:`). `ingest_hf_text.py`'ye parametreli
+kalite kapısı ve SFT sütun desteği eklendi. Kaynak kartında üretim yöntemi
+etiketi yok; bu nedenle öğretmen-kaynaklı olabilecek talimat verisi ayrı
+koleksiyonda tutuldu ve ana pretraining havuzuna karıştırılmadı.
+
+Güncel havuz: **TR 11.280B / EN 10.907B / toplam 22.187B**.
+
+### Tur 1h: subset fazlalığının silinmesi (42.23 GB)
+
+Uzun süren Python kimlik taraması (disk I/O'da saatler) durduruldu; yerine
+`native/src/bin/subset_identity.rs` yazıldı: BTID ağacını sıralı okur, her
+dokümanı (BOS..EOS) 64-bit hash'e indirir ve iki ağacın kümelerini karşılaştırır.
+Sonuç: 1b ile 300m, 500m ve 750m için **`esit: true`, yalniz_a=0, yalniz_b=0**
+(38.655.194 doküman, 37.589.090 tekil). Ardından
+`logical_subset.py --plan --keep 1b --apply-delete` ile üç dizin silindi:
+**42.23 GB mantıksal, 39.4 GiB fiilen boşaldı**. Kalan subsetler: 50m, 150m,
+1b, data50m4, holdout ve .packed dosyaları. Geri alma komutu benchmark
+dokümanında.
+
+### Tur 1i: checkpoint retention + kod SFT + yeni TR dilimi
+
+- Checkpoint retention: `v5-periodic` içindeki poll8…poll64 (8 dosya) silindi;
+  `ckpt-poll72` (son resume noktası) ve `bozkurt-150m-v5-bf16.pt` korundu.
+  **8,86 GB kazanıldı.** Aktif eğitim süreci yoktu.
+- Kod veri kaynağı araştırması tamamlandı → `docs/v6-dataset-sources-code.md`.
+- Kod SFT ingest: `bigcode/self-oss-instruct-sc2-exec-filter-50k` (ODC-By,
+  çalıştırma-doğrulamalı) 50.000 örnek = 18.719.356 token; `ise-uiuc/
+  Magicoder-OSS-Instruct-75K` (MIT) 74.517 örnek = 51.168.953 token (ilk sete
+  karşı dedup). İkisi de model üretimi olup öğretmen-kaynaklı olarak ayrı
+  koleksiyonlarda tutulur.
+- Güncel havuz: **TR 11.280B / EN 10.977B / toplam 22.257B**.
+- İkinci TR web dilimi (`tr_web_v2`, 2M doküman hedefi) arka planda başlatıldı:
+  önceki dilimin bittiği satırdan (`--seed-skip 1065216`) ve
+  `filtered/tr` + `tr_web_v1` metnine karşı dedup ile.
+
+### Tur 1j: gerçek BPE sözlük eğitimi
+
+`native/src/lib.rs`: `train_vocab_bpe` eklendi (kelime frekansları üzerinde
+iteratif BPE; artımlı çift sayımı, pair→kelime indeksi, tembel heap,
+deterministik eşitlik kırma). CLI: `tokenizer train-bpe <dir> <vocab>
+[vocab_size] [sample_kib]`. 20/20 Rust testi geçti (BPE roundtrip testi dahil).
+
+Held-out ölçüm (32MB train, ayrı eval shard'ları):
+
+| Vocab | TR tok/kelime | EN tok/kelime | Toplam | vs BPE-16K |
+|---|---:|---:|---:|---:|
+| BPE 16K | 2.025 | 1.613 | 8.322.799 | — |
+| BPE 24K | 1.885 | 1.520 | 7.796.077 | −6,3% |
+| BPE 32K | 1.798 | 1.463 | 7.470.985 | −10,2% |
+
+BPE-16K, mevcut sezgisel 16K v2'ye göre −25,5%. Eğitim: 24K için 11,1 s (32MB).
+Sonuç: asıl kazanç algoritmada; 24K/32K ek kazanç sağlıyor. Tam corpus
+üzerinde doğrulama ve eğitim altyapısına entegrasyon ana ajanla yapılmalı.
+
+### Tur 1k: TR web v2 tamamlandı
+
+`tr_web_v2`: 2.132.884 satır tarandı, çift dedup sonrası **2.000.000 doküman
+kabul = 1.906.420.676 TR token** (culture 269.489.307 · general 790.492.407 ·
+history 846.438.962). Red: too_short 119.172, duplicate 7.200, too_few_words
+2.421, encoding 2.010, too_large 2.048, benchmark_marker 3.
+
+Güncel havuz: **TR 13.187B / EN 10.977B / toplam 24.164B** (TR/EN %54,6/%45,4).
+30B'ye kalan ≈ 5,84B; 40B'ye kalan ≈ 15,84B. FineMath-3+ devam dilimi
+(`finemath3_v2`, 300K doküman) arka planda başlatıldı.
+
+### Tur 1l: FineMath-3+ devam dilimi + tam-corpus BPE doğrulaması (başlatıldı)
+
+- `finemath3_v2`: 502.519 satır tarandı; **train 285.107 doküman = 525.210.250
+  token**, eval 14.893 doküman = 27.904.373 token. Duplicate 125.137 (önceki
+  math koleksiyonlarına karşı dedup çalışıyor), repeated_lines 37.742,
+  low_alpha 14.631, too_short 20.742, too_large 2.519, benchmark_marker 6.
+- Güncel havuz: **TR 13.187B / EN 11.502B / toplam 24.689B** (%53,4/%46,6).
+  30B'ye kalan ≈ 5,31B; 40B'ye kalan ≈ 15,31B.
+- 256MB dengeli örneklemde gerçek BPE 24K sözlük eğitildi (76,8 s):
+  `data/dataset_expansion/v6_tokenizer/bpe_24k_256mb.vocab`.
+- Tam-corpus BPE encode doğrulaması başlatıldı: `data/filtered` (78GB metin)
+  yeni sözlükle `encode-doc-dir` ile geçici dizine yazılıyor; sonuç per-dil
+  token toplamı olarak raporlanacak ve geçici çıktı silinecek.
+
+### Tur 1m: tam-corpus BPE doğrulaması tamamlandı
+
+`data/filtered` (78GB) tamamı BPE-24K sözlüğüyle encode edildi (16.481 shard,
+29,19GB geçici çıktı; sonra silindi). Sonuç 16K v2'ye karşı: TR **−%24,8**,
+EN **−%20,6**, toplam **−%22,7** (20.277B → 15.671B). Ayrıntı:
+`docs/v6-benchmark.md`. Tokenizer değişimi eğitim altyapısıyla senkronize
+edilmeli (checkpoint uyumsuzluğu bilinçli kabul).
+
+### Tur 1n: 8K–32K tokenizer karşılaştırması + kod talimat ingest
+
+- `nvidia/OpenCodeInstruct` (CC-BY-4.0) ingest: 150.000 örnek =
+  **72.647.330 token**; `average_test_score < 0,8` olan 93.805 örnek elendi.
+  Güncel havuz: **TR 13.187B / EN 11.575B / toplam 24.761B**.
+- Beş gerçek BPE sözlüğü (8K/12K/16K/24K/32K) aynı 128MB dengeli örneklemde
+  eğitildi; TR/EN genel, TR/EN matematik, kod, talimat alanlarında held-out
+  ölçüm; ayrıca Unicode roundtrip ve Türkçe morfoloji testi yapıldı.
+  Sonuçlar: `docs/v6-tokenizer-comparison.md`.
+  Özet: 8K→32K arasında TR genel 2,385→1,850 (−%22), EN genel 1,863→1,487,
+  TR matematik 2,031→1,650, morfoloji 46→38 token; Unicode beşinde de doğru;
+  eğitim süresi ~40–52 s, peak RAM 485–596MB, sözlük ≤0,22MB.
+  150M model için 24K ön öneri (logit belleği 786MB bf16 @ 8×2048); nihai
+  karar ana eğitim ajanının VRAM/FLOP değerlendirmesiyle.
+- Eşit-FLOP öğrenme kalitesi **ölçülmedi** (GPU gerekir); protokol dokümanda.
+- Kalıcı tam-corpus yeniden tokenization **başlatılmadı** (karar öncesi yasak).
+
+### Tur 1o: TR bilim/STEM/talimat ingest
+
+- `DevHunterAI/turkish-science-data` (CC-BY-4.0): 100.000 örnek =
+  **13.648.330 token**; duplicate 103.127, too_short 40.328, low_alpha 7.798.
+- `veripazari/Turkish-STEM-DPO-Dataset` (Apache-2.0): `chosen_score ≥ 8`
+  filtresiyle 16.116 örnek = **19.508.761 token**.
+- `zonay/turkish-instruct-50k` (Apache-2.0): çok-turlu `messages` 50.000
+  örnek = **17.369.310 token** (`ingest_hf_text.py` çok-tur desteği eklendi).
+Güncel havuz: **TR 13.237B / EN 11.575B / toplam 24.812B**.
+Tokenizer karar matrisi (50M/150M/300M/1B × 16K/24K/32K) eklendi:
+`docs/v6-tokenizer-comparison.md` §9.
+
+### Tur 1p: TR bilim verisi örneklem denetimi (karantina kararı)
+
+`tr_science_v1`ten rastgele 6 doküman incelendi (seed 3). 5/6 fizik örneği
+sayısal olarak doğru; **1/6 hatalı**: 166V × 3,5A = 581W, 1 saat =
+2.091.600 J = **0,581 kWh**, kaynak metin "2.0916 kWh" diyor (birim dönüşümü
+hatası). Ayrıca eğik atış örneğinde yuvarlama kaynaklı küçük sapmalar var.
+Karar: `tr_science_v1` **karantinada** (ana havuza merge edilmez), kaynağın
+sentetik olması ve doğrulanabilir hata içermesi nedeniyle. Bağımsız aritmetik
+doğrulayıcı yazılırsa hatalı alt küme elenerek geri alınabilir. Kullanılabilir
+havuz bu nedenle 13,65M daha az sayılmalıdır: **~24,798B** (karantina hariç).
+
+### Tur 1q: scraping altyapısı gerçek kullanım + entegrasyon dokümanı
+
+- `scrape.py` OpenStax Calculus Volume 1 üzerinde çalıştırıldı (robots.txt
+  uyumlu, host başına 1 s hız sınırı, CC BY 4.0 lisans kaydı): 6 sayfa
+  çekildi, 172.445 bayt ana içerik, 0 karantina; ardından 16K tokenizer ile
+  tokenize edildi → **75.302 token** (`openstax_calc_v1`).
+- `docs/v6-corpus-integration.md` yazıldı: snapshot sabitleme, SHA256SUMS,
+  cross-corpus exact + MinHash near-dup, tokenizer fingerprint ve BTID
+  doğrulaması, train/eval izolasyonu, atomik indeks güncellemesi, rollback,
+  dağılım denetimi ve tokenizer değişimi prosedürü.
+- Güncel havuz: **TR 13.237B / EN 11.622B / toplam 24.859B**
+  (karantina hariç kullanılabilir ≈ 24.845B).
+
+### Tur 1r: OpenWebMath devam dilimi tamamlandı
+
+`openwebmath_v2`: 329.758 satır tarandı; **train 142.429 doküman =
+326.022.043 token**, eval 7.571 doküman = 17.449.360 token. Duplicate 127.918
+(önceki tüm math koleksiyonlarına karşı dedup), repeated_lines 17.284,
+too_short 25.512, too_large 4.821, low_alpha 3.048, encoding 701,
+benchmark_marker 10.
+
+Güncel havuz: **TR 13.237B / EN 11.948B / toplam 25.185B**
+(karantina hariç kullanılabilir ≈ 25.171B). 30B'ye kalan ≈ 4,82B;
+40B'ye kalan ≈ 14,82B. `finemath3_v3` (300K doküman) başlatıldı.
+
+### Tur 1s: TR bilim verisi doğrulanarak kurtarıldı
+
+`verify_arith.py` (bağımsız aritmetik zincir denetleyici: ifadeyi Fraction ile
+değerlendirir, yuvarlama toleransı %1; ayrıca J→kWh birim kontrolü) yazıldı:
+- İlk sürüm ikili zincirlerde yanlış pozitif verdi (410×100×0.8 gibi ifadelerin
+  ortasından eşleşme) → tam ifade zinciri ayrıştırmasıyla düzeltildi.
+- 100.000 kayıt: 98.040 aritmetik olarak tutarlı, 0 zincir hatası,
+  1.960 doğrulanamaz.
+- Birim kontrolü eklendikten sonra: **7.670 kayıt hatalı J→kWh dönüşümü**
+  (ör. 27.924.480 J = 7,757 kWh iken "27.9245 kWh"), 90.370 kayıt geçti.
+- `tr_science_verified_v1`: 90.370 kayıt → **12.310.240 token**.
+  `tr_science_v1` artık kullanılmıyor (karantina yerine doğrulanmış sürüm).
+- Kalan sınırlılık: başka birim hata sınıfları (W→kWh dışı) kapsam dışı.
+
+Güncel havuz: **TR 13.236B / EN 11.948B / toplam 25.183B**.
+
+### Tur 1t: FineMath-3+ üçüncü dilim tamamlandı
+
+`finemath3_v3`: 742.354 satır tarandı; **train 285.090 doküman =
+524.995.759 token**, eval 14.910 doküman = 28.121.312 token. Duplicate 328.262
+(önceki tüm math koleksiyonlarına karşı dedup), repeated_lines 55.546,
+too_short 30.637, low_alpha 21.568, too_large 3.722, encoding 1.240,
+digit_heavy 655, benchmark_marker 9.
+
+Güncel havuz: **TR 13.236B / EN 12.473B / toplam 25.708B** (%51,5/%48,5).
+30B'ye kalan ≈ 4,29B; 40B'ye kalan ≈ 14,29B.
+
+### Tur 1u: OpenStax scraping genişletildi (gerçek kısıt kaydedildi)
+
+- Kimya, biyoloji ve fizik kitaplarından scraping (CC BY 4.0, robots uyumlu,
+  host başına 0,5 s): 11 + 5 + 11 sayfa (derinlik 2). `college-physics-2e`
+  slug'ı 404 verdi; doğru kitap `university-physics-volume-1` idi.
+- Gerçek kısıt: OpenStax sayfaları JS ile render ediliyor; statik HTML'de
+  gezinme linkleri yok (test: 38 linkten yalnız 3'ü, hepsi aynı sayfa). Bu
+  yüzden derin tarama sınırlı kaldı. Selenium/Playwright kurulu değil; JS
+  render için yeni bağımlılık gerekir (bu ortamda eklenmedi).
+- Toplam OpenStax: 8 koleksiyon, **283.069 token** (bu tur +207.767).
+  Boş/404 koleksiyon silindi.
+- Güncel havuz: **TR 13.236B / EN 12.473B / toplam 25.709B**.
+
+### Tur 1v: Obscura ile JS render eden scraping
+
+- Öneri üzerine `h4ckf0r0day/obscura` (Apache-2.0, Rust headless browser,
+  V8 tabanlı) incelendi. Windows x86_64 release'i geçici dizine indirildi
+  (obscura.exe 80MB + worker + runtime DLL'leri; repo'ya commit edilmedi).
+- `scrape.py`'ye opsiyonel `--browser-bin` eklendi: verilirse HTML, JS render
+  edilerek `obscura fetch <url> --dump html --quiet` ile alınır; robots.txt ve
+  host hız sınırı yine bizim tarafımızdan uygulanır.
+- Gerçek ölçüm: OpenStax chemistry-2e, 134 sayfa çekildi, 119 kaliteli doküman
+  → **1.429.030 token** (statik HTML'de bir sayfa yalnız ~3 link verirken
+  obscura 38 kitap linki çıkarıyor; JS render kısıtı çözüldü).
+- Biyoloji kitabı taraması arka planda başlatıldı.
+- Güncel havuz: **TR 13.236B / EN 12.474B / toplam 25.710B**.
+
+### Tur 1w: biyoloji taraması tamam + doğrulayıcı testi
+
+- OpenStax biology-2e obscura ile tarandı: 150 sayfa → **1.357.460 token**.
+  OpenStax toplamı 3,07M token (calculus, kimya, biyoloji, fizik).
+- `validate_collection.py` uçtan uca test edildi: geçerli koleksiyon kabul,
+  3 bayt kesilmiş shard red (`HATA`). Testler: **10 passed**.
+- Güncel havuz: **TR 13.236B / EN 12.476B / toplam 25.711B**.
+- `tr_web_v3` hâlâ sürüyor.
+
+### Tur 1x: ZLM Türkçe pretrain kaynağı hazırlandı
+
+- `137N/zlm-turkish-pretrain` (CC-BY-SA-4.0) incelendi: `text`, `quality_score`,
+  `genre_label`, `topic_label`, `nsfw_prob`, `text_hash` gibi zengin meta
+  alanları var; dekontamine ve kalite skorlu olduğu kartta belirtiliyor.
+- `ingest_hf_text.py`'ye meta filtreleri eklendi: `--max-score-column/--max-score`
+  (ör. nsfw_prob), `--match-column/--match-values` (ör. genre_label).
+- Smoke (havuza sayılmadı): 300 doküman, quality_score ≥ 3.0 ve nsfw ≤ 0.1 ile
+  → 109.663 token; 12 düşük skor elendi. Büyük dilim, `tr_web_v3` bitince
+  başlatılacak.
+- Paylaş-a-aynı (SA) lisans yükümlülüğü kaynak kaydında; atıf korunacak.
+
+### Tur 1y: sunucu yeniden başlatması sonrası durum
+
+- `tr_web_v3` arka plan işi yeniden başlatmaya rağmen çalışmaya devam ediyor
+  (PID 16468, dedup aşaması).
+- `dataset-expansion` dalı temiz ve `ac8b230`'da; tüm önceki commit'ler
+  `origin`'de.
+- Eşit-FLOP analizi tamamlandı: sabit toplam parametre ve FLOP'ta işlenen token
+  sayısı aynıdır; görülen metin (ölçülen bayt/token ile) 16K'ya göre 8K 0,88×,
+  12K 0,95×, 24K 1,07×, 32K 1,12×; gömme dışı kapasite kaybı 24K'da %4,7,
+  32K'da %9,5. Net etki eşit-FLOP eğitim deneyiyle ölçülmeli
+  (`docs/v6-tokenizer-comparison.md` §7 ve §10).
+
+### Tur 1z: TR web v3 tamamlandı + yerel GPU eşit-FLOP deneyi
+
+- `tr_web_v3`: 2.129.934 satır tarandı, **2.000.000 doküman kabul =
+  1.905.764.422 TR token** (culture 267.216.219 · general 788.928.633 ·
+  history 849.619.570). Red: too_short 116.241, duplicate 7.133,
+  too_few_words 2.476, too_large 2.031, encoding 2.021, benchmark_marker 3.
+- Güncel havuz: **TR 15.141B / EN 12.476B / toplam 27.617B** (%54,8/%45,2).
+  30B'ye kalan ≈ 2,38B; 40B'ye kalan ≈ 12,38B.
+- Kullanıcı izniyle yerel GPU (RTX 3060 12GB, CUDA) üzerinde eşit-FLOP
+  öğrenme kalitesi deneyi başlatıldı: `equal_flop_experiment.py`, aynı 24MB
+  metin bütçesi, sabit gömme-dışı mimari (d=256, 4 katman), 8K/16K/24K/32K
+  vocab; ana metrik held-out **bit/bayt (BPB)**. Sonuçlar
+  `docs/v6-equal-flop-results.json` (koşu sürüyor).
+
+### Tur 2a: yerel GPU eşit-FLOP öğrenme kalitesi (pilot)
+
+RTX 3060 üzerinde üç koşu yapıldı (ayrıntı: `docs/v6-equal-flop-report.md`,
+JSON: `docs/v6-equal-flop-results.json`):
+- İlk koşu (sabit LR, eşit-token) protokol hatası nedeniyle geçersiz sayıldı.
+- Eşit-metin (1 epoch): BPB 8K 2,2869 · 16K 2,2971 · 24K 2,2979 · 32K 2,2946
+  (fark < %0,5; büyük vocab %66 daha fazla FLOP ve 2,5× VRAM).
+- **Eşit-FLOP (4,2e14): BPB 8K 2,2224 · 16K 2,2950 · 24K 2,3513 · 32K 2,3971**
+  → bu ölçekte vocab büyüdükçe öğrenme kalitesi düşüyor (gömme/logit maliyeti
+  baskın).
+- Sınırlılık: tek seed, 6–12M pilot model, kayıp sıçramaları. 150M ölçeğinde
+  tekrarlanmalı. Bu pilot, daha önce "ölçülemez" denen eşit-FLOP metriğini
+  ölçülebilir hale getirdi.
+
+### Tur 2b: kota-farkındalıklı üretim optimizasyonu (ölçüldü)
+
+`generate_one` artık `allowed_categories` alıyor; `pack.py` dolu kotaların
+üreteçlerini hiç seçmiyor (eskiden üretip `quota_full` ile atıyordu).
+
+A/B (aynı kotalar: math 10K, logic 6K, science 3K, code 3K, concept 1,5K,
+instruction 1,5K, dialogue 500; seed 99, 25.500 doküman/dil):
+
+| Metrik | Eski | Yeni | Kazanç |
+|---|---:|---:|---:|
+| Duvar süresi | 78,8 s | **30,4 s** | **2,59×** |
+| Deneme/dil | 1.210.001 | **~193.000** | 6,3× az |
+| `quota_full` reddi | 2.025.516 | **0** | — |
+
+Çıktı kalitesi aynı filtrelerden geçer (kotalar, iskelet, dedup); yalnız RNG
+akışı değiştiği için dokümanlar farklı. Testler: 11 passed.
+
+### Tur 2c: Python→Rust port #1 (dedup taraması) + Rust organizasyonu
+
+- `native/src/hashing.rs` ayrı modül olarak eklendi: Python `norm_hash` ile
+  birebir aynı normalize + SHA-256 (test: bilinen SHA-256 vektörü ve
+  normalizasyon örnekleri).
+- `native/src/bin/hash_scan.rs`: dizin(ler)deki kayıtları normalize hash'e
+  çevirir, `--union` ile çoklu dizin birleşimi, `--limit-files` ile ölçüm.
+  Crate'e `sha2` bağımlılığı eklendi.
+- Python köprüsü: `pack.scan_existing_hashes` artık Rust `hash_scan` varsa
+  sonucu diske önbellekler (dizin mtime'ı ile geçersizleşir) ve sonraki
+  koşularda anında yükler; binary yoksa eski Python yoluna düşer.
+- Ölçüm (aynı 1.054 MB, 250 dosya, aynı 1.058.104 hash):
+  Python 42,78 s (24,6 MB/s) → **Rust 10,52 s (100,1 MB/s) = 4,1×**.
+- Rust yapısı ve port kuyruğu: `docs/v6-rust-organization.md`.
+- Testler: Python **12 passed**, Rust **22 passed**.
+
+### Tur 2d: Port #2 - pack tokenization Rust'a taşındı
+
+- `native/src/bin/encode_docs.rs`: uzunluk-önekli ikili kayıt akışını
+  (`[u32 LE uzunluk][UTF-8 metin]` tekrarı) BTID'e kodlar ve kayıt başına
+  token/karakter sayımı yazar. Bu format, boş-satır ayırıcısının çok paragraflı
+  dokümanları bölmesi sorununu ortadan kaldırır (ilk denemede manifest
+  sayıları bu nedenle uyuşmadı).
+- `pack.py`: `--rust-tokenize` modu; dokümanlar `BinaryShardWriter` ile ikili
+  shard'lara yazılır, `encode_docs` ile BTID + sayım üretilir, manifest
+  satırları bu sayımlardan doldurulur.
+- Ölçüm (51.000 doküman, 5.573.807 token): Python 26,6 s → **Rust 20,0 s
+  (1,33×)**; hash kümesi ve doküman başına token sayıları **birebir aynı
+  (0 fark)**.
+
+### Sonraki adımlar
+
+1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
+2. `hasankursun/turkish-corpus-100b` (Apache-2.0) streaming dilim ingest'i.
+3. Küçük yüksek kaliteli TR kaynakları (`merve/turkish_instructions`, `zonay/*`).
+4. Tokenizer analizi sonucuna göre vocab/throughput optimizasyonu.
+5. Checkpoint retention: 11.6 GB (v5-periodic 10 GB) için ana ajan koordinasyonu
+   olmadan silme yapılmadı; karar bekleniyor.

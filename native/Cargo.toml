@@ -36,10 +36,27 @@ path = "src/bin/classify_append.rs"
 name = "dedup_audit"
 path = "src/bin/dedup_audit.rs"
 
+[[bin]]
+name = "encode_docs"
+path = "src/bin/encode_docs.rs"
+
+[[bin]]
+name = "token_count"
+path = "src/bin/token_count.rs"
+
+[[bin]]
+name = "hash_scan"
+path = "src/bin/hash_scan.rs"
+
+[[bin]]
+name = "subset_identity"
+path = "src/bin/subset_identity.rs"
+
 [dependencies]
 whatlang = "0.18"
 blake2b_simd = "1.0"
 flate2 = "1.0"
+sha2 = "0.10"
 
 [lib]
 name = "bozkurt_tools"
@@ -49,3 +66,6 @@ path = "src/lib.rs"
 opt-level = 3
 lto = true
 codegen-units = 1
+
+
+
