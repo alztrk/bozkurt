@@ -838,6 +838,32 @@ ative/src/bin/btid_manifest.rs: bir BTID koleksiyonu için dosya başına
   (~1,54 çekirdek), **peak RAM 3.023 MB**.
 - Rapor: `docs/v6-global-dedup.json` (global_unique_tokens + not).
 
+### Tur 6e: benchmark setleri ve kontaminasyon tarayıcısı
+
+- **Benchmarklar edinildi** (`data/benchmarks`, 14 set, 61.514 kayıt, 19,9MB):
+  MMLU, MMLU-TR (Q-bert, Apache-2.0), GSM8K, MGSM (EN), ARC, HellaSwag, PIQA,
+  WinoGrande, HumanEval, MBPP, IFEval, TruthfulQA, BBH, Belebele. Her birinde
+  MANIFEST.json (HF id, lisans, split, örnek, sha256). Edinilemeyenler:
+  FLORES-200 (gated; lisansı belirsiz ayna `_license_unclear/`), MMLU-TR
+  (alibayram, gated + NC-ND), MGSM TR (veride Türkçe yok). Eğitim corpus'undan
+  tamamen ayrı dizinde; hiçbir train indeksine girmez.
+- **Ortak metin formatı:** `benchmark_text.py` → `data/benchmarks/_text/*.bin`
+  (uzunluk-önekli kayıtlar; her örnek bir kayıt).
+- **Native Rust tarayıcı** (`native/src/bin/contamination.rs`): token uzayında
+  exact (128-bit), normalize-exact ve 13-gram rolling-hash eşleşmesi; her
+  benchmark dokümanı için kapsama oranı ve **en uzun bitişik eşleşme serisi**
+  hesaplanır (dağınık ortak kalıpları elemek için).
+- **Örnek tarama** (2M corpus dokümanı, 841M token, 5–6 s):
+  - Gevşek eşik (bitişik ≥10, kapsama ≥0,2): HumanEval ve MBPP'de çok sayıda
+    eşleşme - kod benchmarklarında ortak kalıplar nedeniyle yanlış pozitif riski.
+  - **Katı eşik (bitişik ≥50, kapsama ≥0,5): yalnız HumanEval 3.868 güçlü
+    doküman; MMLU/MMLU-TR/GSM8K/ARC/BBH/TruthfulQA/Belebele/PIQA/WinoGrande 0.**
+  - Yorum: kod benchmarkları web kodunda gerçekten bulunabilir; HumanEval/MBPP
+    için decontamination (eğitimden çıkarma) gerekir. Metin benchmarkları
+    örneklemde temiz görünüyor.
+- Near-dup (MinHash/SimHash/LSH) BTID-native tarayıcı ve tam corpus taraması
+  henüz tamamlanmadı.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
