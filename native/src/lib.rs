@@ -19,27 +19,8 @@ pub const MIN_LETTER_RATIO: f64 = 0.55;
 pub const MAX_CONTROL_RATIO: f64 = 0.01;
 pub const MAX_REPEATED_RATIO: f64 = 0.45;
 
-/// Bos satirla (satir bosluk/tab icerebilir) ayrilmis kayitlari dondurur.
-/// CRLF satir sonlari LF'e normalize edilir.
-pub fn split_records(text: &str) -> Vec<String> {
-    let mut records = Vec::new();
-    let mut current: Vec<&str> = Vec::new();
-    for line in text.split('\n') {
-        let line = line.strip_suffix('\r').unwrap_or(line);
-        if line.trim().is_empty() {
-            if !current.is_empty() {
-                records.push(current.join("\n"));
-                current.clear();
-            }
-        } else {
-            current.push(line);
-        }
-    }
-    if !current.is_empty() {
-        records.push(current.join("\n"));
-    }
-    records
-}
+pub mod text;
+pub use text::split_records;
 
 fn is_cjk(ch: char) -> bool {
     let c = ch as u32;

@@ -139,6 +139,9 @@ Disk IOPS henüz ölçülmedi.
 | Süre | 27,4 s (18,9 MB/s) |
 | Roundtrip doğrulama | **58/58 kayıpsız** |
 
+Rust `btid_zstd` (8 worker, seviye 12) aynı girdide: **8,76 s, 59,4 MB/s,
+oran 2,02×, 58/58 kayıpsız doğrulandı** → Python'a göre **3,14×** daha hızlı.
+
 Karşılaştırma: `pack` formatı 6,30× sıkıştırıyor (doküman bazlı paketleme) ama
 rastgele erişim BTID kadar kolay değil. Öneri: uzun vadeli arşivde yüksek oran
 için `pack`; shard bazında rastgele erişim gerekiyorsa BTID+zstd (2,02×).
