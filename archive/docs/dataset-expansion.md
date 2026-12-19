@@ -164,7 +164,8 @@ _(koşular tamamlandıkça doldurulur)_
 | + TR bilim/STEM/talimat (CC-BY-4.0, Apache-2.0) | 50.526M | — | 50.526M |
 | + EN kod: CodeSearchNet-Python (Apache-2.0) | — | 46.597M | 46.597M |
 | + OpenStax Calculus scraping (CC BY 4.0, 6 sayfa) | — | 0.075M | 0.075M |
-| **Yeni toplam (staging corpus'a eklenirse)** | **13.237B** | **11.622B** | **24.859B** |
+| + OpenWebMath devam dilimi (ODC-By) | — | 326.022M | 326.022M |
+| **Yeni toplam (staging corpus'a eklenirse)** | **13.237B** | **11.948B** | **25.185B** |
 
 Not: `tr_science_v1` (13,65M) örneklem denetiminde olgusal hata içerdiği için
 karantinadadır; kullanılabilir toplam ≈ **24,845B**. Ayrıntı:
