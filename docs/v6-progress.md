@@ -290,6 +290,22 @@ Güncel havuz: **TR 13.237B / EN 11.948B / toplam 25.185B**
 (karantina hariç kullanılabilir ≈ 25.171B). 30B'ye kalan ≈ 4,82B;
 40B'ye kalan ≈ 14,82B. `finemath3_v3` (300K doküman) başlatıldı.
 
+### Tur 1s: TR bilim verisi doğrulanarak kurtarıldı
+
+`verify_arith.py` (bağımsız aritmetik zincir denetleyici: ifadeyi Fraction ile
+değerlendirir, yuvarlama toleransı %1; ayrıca J→kWh birim kontrolü) yazıldı:
+- İlk sürüm ikili zincirlerde yanlış pozitif verdi (410×100×0.8 gibi ifadelerin
+  ortasından eşleşme) → tam ifade zinciri ayrıştırmasıyla düzeltildi.
+- 100.000 kayıt: 98.040 aritmetik olarak tutarlı, 0 zincir hatası,
+  1.960 doğrulanamaz.
+- Birim kontrolü eklendikten sonra: **7.670 kayıt hatalı J→kWh dönüşümü**
+  (ör. 27.924.480 J = 7,757 kWh iken "27.9245 kWh"), 90.370 kayıt geçti.
+- `tr_science_verified_v1`: 90.370 kayıt → **12.310.240 token**.
+  `tr_science_v1` artık kullanılmıyor (karantina yerine doğrulanmış sürüm).
+- Kalan sınırlılık: başka birim hata sınıfları (W→kWh dışı) kapsam dışı.
+
+Güncel havuz: **TR 13.236B / EN 11.948B / toplam 25.183B**.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
