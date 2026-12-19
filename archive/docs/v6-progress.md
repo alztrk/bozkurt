@@ -710,6 +710,16 @@ ative/src/bin/btid_manifest.rs: bir BTID koleksiyonu için dosya başına
 - `en_finemath_v7` tamamlandı: nihai BPE-16K ile **2.851.555.531 token** →
   **kesin havuz 38.158.492.733 (38,158B)**; 40B'ye kalan **1,84B**.
 
+### Tur 4h: NativeSubsetIndex (PyO3)
+
+- `NativeSubsetIndex` sınıfı eklendi: index.bin + index_manifest.json okur,
+  `spans_for_shard`, `shard_tokens`, `shard_count`, `__len__` sunar.
+- Ölçüm (logical/50m, 18.133.660 doküman): Python okuyucu 1,06 s →
+  **Native 0,21 s = 5,0×**; doküman sayısı, span'lar ve shard token toplamları
+  birebir aynı.
+- Böylece manifest tabanlı subset sisteminin hem yazıcısı (Rust) hem okuyucusu
+  (PyO3) native tarafta; Python modülü fallback olarak duruyor.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.

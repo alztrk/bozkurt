@@ -63,6 +63,80 @@ impl NativeVocab {
     }
 }
 
+/// Manifest tabanli mantiksal subset indeksi (fiziksel kopya olmadan).
+///
+/// `subset_view ... index <dir>` ciktisini okur: index.bin (N x u32 uclusu) +
+/// index_manifest.json. Span'lar (baslangic, bitis) olarak dondurulur.
+#[pyclass]
+struct NativeSubsetIndex {
+    records: Vec<(u32, u32, u32)>, // shard_id, start, length
+    shards: Vec<String>,
+    documents: usize,
+}
+
+#[pymethods]
+impl NativeSubsetIndex {
+    #[new]
+    fn new(directory: &str) -> PyResult<Self> {
+        let dir = Path::new(directory);
+        let meta_path = if dir.join("index_manifest.json").exists() {
+            dir.join("index_manifest.json")
+        } else {
+            dir.join("manifest.json")
+        };
+        let meta: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&meta_path)
+                .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?)
+            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+        let raw = std::fs::read(dir.join("index.bin"))
+            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+        if raw.len() % 12 != 0 {
+            return Err(pyo3::exceptions::PyValueError::new_err("index.bin 12'nin kati degil"));
+        }
+        let records: Vec<(u32, u32, u32)> = raw.chunks_exact(12)
+            .map(|c| (u32::from_le_bytes(c[0..4].try_into().unwrap()),
+                      u32::from_le_bytes(c[4..8].try_into().unwrap()),
+                      u32::from_le_bytes(c[8..12].try_into().unwrap())))
+            .collect();
+        let documents = meta.get("documents").and_then(|v| v.as_u64()).unwrap_or(records.len() as u64) as usize;
+        if documents != records.len() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "manifest {documents} dokuman diyor, indekste {}", records.len())));
+        }
+        let shards = meta.get("shards").and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+            .unwrap_or_default();
+        Ok(Self { records, shards, documents })
+    }
+
+    fn spans_for_shard(&self, shard_id: u32) -> Vec<(u32, u32)> {
+        self.records.iter()
+            .filter(|(s, _, _)| *s == shard_id)
+            .map(|(_, start, len)| (*start, start + len))
+            .collect()
+    }
+
+    fn shard_tokens(&self) -> std::collections::BTreeMap<u32, u64> {
+        let mut out = std::collections::BTreeMap::new();
+        for (shard, _, len) in &self.records {
+            *out.entry(*shard).or_insert(0) += *len as u64;
+        }
+        out
+    }
+
+    fn shard_count(&self) -> usize {
+        self.shards.len()
+    }
+
+    fn __len__(&self) -> usize {
+        self.documents
+    }
+
+    fn __repr__(&self) -> String {
+        format!("NativeSubsetIndex(documents={}, shards={})", self.documents, self.shards.len())
+    }
+}
+
 /// Normalize edilmiş metnin SHA-256 hex ozeti (Python `norm_hash` ile ayni).
 #[pyfunction]
 fn record_hash(text: &str) -> String {
@@ -77,8 +151,10 @@ fn native_version() -> &'static str {
 #[pymodule]
 fn bozkurt_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<NativeVocab>()?;
+    m.add_class::<NativeSubsetIndex>()?;
     m.add_function(wrap_pyfunction!(record_hash, m)?)?;
     m.add_function(wrap_pyfunction!(native_version, m)?)?;
     m.add("__doc__", "Bozkurt veri hatti native cekirdegi (PyO3/abi3)")?;
     Ok(())
 }
+
