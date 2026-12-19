@@ -92,6 +92,37 @@ def test_logical_subset_plan_groups_equivalent_manifests(tmp_path):
     assert "half" not in {r["name"] for r in p["redundant"]}
 
 
+def test_scraper_helpers(tmp_path):
+    from dataset_expansion.scrape import Frontier, MainContent, quality_ok
+
+    parser = MainContent()
+    parser.feed(
+        "<html><head><title>Baslik</title><script>var x=1;</script></head>"
+        "<body><nav>menu menu</nav><h1>Konu</h1><p>Birinci paragraf metni.</p>"
+        "<style>p{color:red}</style><p>Ikinci paragraf.</p><footer>alt bilgi</footer></body></html>")
+    text = parser.text
+    assert "Konu" in text and "Birinci paragraf" in text and "Ikinci paragraf" in text
+    assert "menu" not in text and "var x" not in text and "alt bilgi" not in text
+    assert parser.title == "Baslik"
+
+    assert quality_ok("kelime " * 80)
+    assert not quality_ok("kisa")
+    assert not quality_ok("ayni satir\n" * 100)
+
+    f = Frontier(tmp_path / "frontier.sqlite")
+    assert f.add("https://a.example/x", 0)
+    assert not f.add("https://a.example/x", 0)  # URL dedup
+    assert f.take(1) == [("https://a.example/x", 0)]
+    f.finish("https://a.example/x", "fetched", 200)
+    assert f.counts() == {"fetched": 1}
+    f.close()
+    # resume: ayni sqlite yeniden acilinca durum korunur
+    f2 = Frontier(tmp_path / "frontier.sqlite")
+    assert f2.counts() == {"fetched": 1}
+    assert not f2.add("https://a.example/x", 0)
+    f2.close()
+
+
 def test_skeleton_ignores_numbers():
     assert skeleton("x = 42 ve 7") == skeleton("x = 5 ve 99")
 

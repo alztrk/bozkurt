@@ -89,6 +89,21 @@ Doğruluk: `cargo test --release` → 19/19 geçti; eski ve yeni binary'nin 12 �
 shard'ı sha256 ile karşılaştırıldı → **0 fark**. "Önce" binary'si aynı dalın
 değişiklik öncesi kodundan derlendi (`native/target` ayrı, ana repo etkilenmedi).
 
+### Tur 1d: tokenizer ikinci optimizasyon + scraping altyapısı
+
+- `write_btok` kopyasız yazıma, `encode_doc_dir` shard'lar arası tek buffer
+  yeniden kullanımına geçti (`encode_document_into`). Önceki trie sürümüne göre:
+  1 worker 26.97M → **28.31M tok/s (1.05×)**, 8 worker 115.37M →
+  **125.63M tok/s (1.09×)**; çıktılar sha256 ile aynı, 19/19 Rust testi geçti.
+- `scripts/dataset_expansion/scrape.py` eklendi: robots.txt uyumu, host başına
+  hız sınırı, retry + exponential backoff, SQLite frontier (URL dedup + resume),
+  HTML ana içerik çıkarma, PDF (pypdf), lisans haritası (bilinmeyen → karantina),
+  kalite filtresi, disk kotası, atomik shard yazımı, opsiyonel Rust dil filtresi.
+- Smoke test (ağ): OpenStax (CC BY 4.0) ve Project Gutenberg (kamu malı) sayfaları
+  çekildi → 2 doküman, 50.849 bayt, `pages_meta.csv` lisans kayıtlı. Wikipedia
+  robots'u botumuzu engelledi → buna uyuldu (`skipped_robots`).
+- Testler: 7 passed (scraper yardımcıları ve frontier resume testleri dahil).
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
