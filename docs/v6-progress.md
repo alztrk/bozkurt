@@ -864,6 +864,21 @@ ative/src/bin/btid_manifest.rs: bir BTID koleksiyonu için dosya başına
 - Near-dup (MinHash/SimHash/LSH) BTID-native tarayıcı ve tam corpus taraması
   henüz tamamlanmadı.
 
+### Tur 6f: tam ana-corpus kontaminasyon taraması + dışlama indeksi
+
+- Ana corpus tamamı tarandı: **62.785.792 doküman / 16.571.653.829 token,
+  135,9 s** (8 worker).
+- Katı eşik (bitişik ≥50, kapsama ≥0,5, ≥10 eşleşen 13-gram) ile güçlü eşleşmeler:
+  **HumanEval 5.141 doküman** (baskın), MMLU 26, Belebele 4, IFEval 1, MBPP 1;
+  diğer 9 benchmark 0.
+- **Dışlama indeksi yazıldı:** `data/dedup_v6_train/benchmark_exclusions.bin`
+  → **5.173 doküman / 13.762.626 token** eğitimden çıkarılacak.
+- Ana corpus train-only tekil 14.164.296.907; benchmark dışlaması sonrası
+  **14.150.534.281 token** (yalnız ana corpus).
+- Kod benchmarklarında ortak kalıplar nedeniyle yanlış pozitif riski sürüyor;
+  kesin ayrım near-dup (MinHash/LSH) ile pair bazında yapılmalı.
+- JSON: `docs/v6-contamination-main.json`.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.

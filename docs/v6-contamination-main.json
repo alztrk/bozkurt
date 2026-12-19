@@ -1,0 +1,164 @@
+{
+  "benchmarks": [
+    {
+      "benchmark": "arc",
+      "exact_docs": 0,
+      "max_consecutive_run": 0,
+      "max_coverage": 0.2063,
+      "max_hits_per_doc": 18,
+      "ngram_docs": 1985,
+      "ngram_hits": 3692,
+      "normalize_exact_docs": 0,
+      "strong_ngram_docs": 0
+    },
+    {
+      "benchmark": "bbh",
+      "exact_docs": 0,
+      "max_consecutive_run": 0,
+      "max_coverage": 0.2989,
+      "max_hits_per_doc": 26,
+      "ngram_docs": 968,
+      "ngram_hits": 2910,
+      "normalize_exact_docs": 0,
+      "strong_ngram_docs": 0
+    },
+    {
+      "benchmark": "belebele",
+      "exact_docs": 0,
+      "max_consecutive_run": 0,
+      "max_coverage": 0.6569,
+      "max_hits_per_doc": 180,
+      "ngram_docs": 1716,
+      "ngram_hits": 4000,
+      "normalize_exact_docs": 0,
+      "strong_ngram_docs": 4
+    },
+    {
+      "benchmark": "gsm8k",
+      "exact_docs": 0,
+      "max_consecutive_run": 0,
+      "max_coverage": 0.4869,
+      "max_hits_per_doc": 119,
+      "ngram_docs": 203,
+      "ngram_hits": 3326,
+      "normalize_exact_docs": 0,
+      "strong_ngram_docs": 0
+    },
+    {
+      "benchmark": "hellaswag",
+      "exact_docs": 0,
+      "max_consecutive_run": 0,
+      "max_coverage": 0.1416,
+      "max_hits_per_doc": 53,
+      "ngram_docs": 952,
+      "ngram_hits": 2402,
+      "normalize_exact_docs": 0,
+      "strong_ngram_docs": 0
+    },
+    {
+      "benchmark": "humaneval",
+      "exact_docs": 0,
+      "max_consecutive_run": 0,
+      "max_coverage": 449.8921,
+      "max_hits_per_doc": 233494,
+      "ngram_docs": 5655422,
+      "ngram_hits": 87847801,
+      "normalize_exact_docs": 0,
+      "strong_ngram_docs": 5141
+    },
+    {
+      "benchmark": "ifeval",
+      "exact_docs": 0,
+      "max_consecutive_run": 0,
+      "max_coverage": 0.6855,
+      "max_hits_per_doc": 316,
+      "ngram_docs": 621,
+      "ngram_hits": 1490,
+      "normalize_exact_docs": 0,
+      "strong_ngram_docs": 1
+    },
+    {
+      "benchmark": "mbpp",
+      "exact_docs": 0,
+      "max_consecutive_run": 0,
+      "max_coverage": 4.1574,
+      "max_hits_per_doc": 898,
+      "ngram_docs": 404653,
+      "ngram_hits": 1133563,
+      "normalize_exact_docs": 0,
+      "strong_ngram_docs": 1
+    },
+    {
+      "benchmark": "mgsm",
+      "exact_docs": 0,
+      "max_consecutive_run": 0,
+      "max_coverage": 0.0,
+      "max_hits_per_doc": 0,
+      "ngram_docs": 0,
+      "ngram_hits": 0,
+      "normalize_exact_docs": 0,
+      "strong_ngram_docs": 0
+    },
+    {
+      "benchmark": "mmlu",
+      "exact_docs": 0,
+      "max_consecutive_run": 0,
+      "max_coverage": 1.1429,
+      "max_hits_per_doc": 566,
+      "ngram_docs": 12953,
+      "ngram_hits": 64410,
+      "normalize_exact_docs": 0,
+      "strong_ngram_docs": 26
+    },
+    {
+      "benchmark": "mmlu_tr",
+      "exact_docs": 0,
+      "max_consecutive_run": 0,
+      "max_coverage": 1.0208,
+      "max_hits_per_doc": 49,
+      "ngram_docs": 4284,
+      "ngram_hits": 11430,
+      "normalize_exact_docs": 0,
+      "strong_ngram_docs": 0
+    },
+    {
+      "benchmark": "piqa",
+      "exact_docs": 0,
+      "max_consecutive_run": 0,
+      "max_coverage": 0.4129,
+      "max_hits_per_doc": 64,
+      "ngram_docs": 73,
+      "ngram_hits": 315,
+      "normalize_exact_docs": 0,
+      "strong_ngram_docs": 0
+    },
+    {
+      "benchmark": "truthfulqa",
+      "exact_docs": 0,
+      "max_consecutive_run": 0,
+      "max_coverage": 0.902,
+      "max_hits_per_doc": 138,
+      "ngram_docs": 4646,
+      "ngram_hits": 16031,
+      "normalize_exact_docs": 0,
+      "strong_ngram_docs": 0
+    },
+    {
+      "benchmark": "winogrande",
+      "exact_docs": 0,
+      "max_consecutive_run": 0,
+      "max_coverage": 0.0,
+      "max_hits_per_doc": 0,
+      "ngram_docs": 0,
+      "ngram_hits": 0,
+      "normalize_exact_docs": 0,
+      "strong_ngram_docs": 0
+    }
+  ],
+  "corpus": "D:\\projects\\bozkurt\\data\\tokenized_v6",
+  "docs_scanned": 62785792,
+  "ngram": 13,
+  "strong_threshold": 10,
+  "tokens_scanned": 16571653829,
+  "vocab_fingerprint": 7704091608306739673
+}
