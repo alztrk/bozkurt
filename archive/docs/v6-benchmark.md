@@ -108,6 +108,19 @@ Girdi: 55.7MB metin, kabul edilen 34.7MB.
 Not: ilk dedup koşusu soğuk disk önbelleğiyle 9,67 s sürdü; ikincisi 4,74 s.
 Disk IOPS henüz ölçülmedi.
 
+## MFU hesabının denetimi
+
+- Kullanılan formül: `MFU = FLOP/s / tepe_TFLOPS`, `FLOP/s = 6·N·batch·seq·step / süre`.
+- `6N` (ileri 2N + geri 4N) standart yaklaşımdır ve **attention skor matmul'lerini
+  içermez** (parametresiz). Causal attention ek FLOP'u ≈ `12·L·seq·d` /token:
+  150M'da (L=19, d=768, seq=256) ≈ 44,8M, `6N`=900M'in ≈ %5'i; 50M'da ≈ %2.
+  Yani MFU **~%2–5 düşük** hesaplanır (muhafazakâr).
+- Tepe değerleri: RTX 3060 FP32 12,74 TFLOPS, BF16/FP16 tensor 25,6 TFLOPS;
+  T4 FP16 tensor ≈ 65 TFLOPS. RTX 3060'ın BF16 tensor hızı FP16 ile aynı kabul edildi.
+- `train_time` veri yükleme ve optimizer adımını da içerdiğinden bu **uçtan uca**
+  MFU'dur, çekirdek MFU'su değildir; ikisi karıştırılmamalıdır.
+- Ölçülen MFU: 50M'de %26–33 (fp32, 3060), 150M'de %31–36 (fp16, T4).
+
 ## Depolama sıkıştırma (BTID + zstd)
 
 `compress_btid.py`, OpenWebMath tokenized koleksiyonu (58 shard):
