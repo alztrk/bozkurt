@@ -630,6 +630,19 @@ akışı değiştiği için dokümanlar farklı. Testler: 11 passed.
   `50m.packed`, `holdout` (eval). `1b` dahil kalan kopyalar için karar ana
   eğitim ajanına bağlı; en fazla ~17 GB daha kazanılabilir.
 
+### Tur 4a: mmap BTID okuyucu (Rust) + tr_web_v6
+
+- 
+ative/src/btid.rs: zero-copy BtokMap (mmap + başlık doğrulaması +
+  doküman aralıkları). 
+ative/src/bin/btid_bench.rs ile ölçüm.
+- Ölçüm (120 shard, 484,5 MB, 996.575 doküman): fs::read 6,502 s (75 MB/s) →
+  **mmap 0,312 s (1.551 MB/s) = 20,82×**; doküman sayıları birebir.
+- 	r_web_v6 tamamlandı; nihai BPE-16K ile sayıldı: **1.178.369.178 token**.
+- **Nihai havuz: 32.454.555.745 token** (32,455B); 40B'ye kalan ≈ **7,55B**.
+- Paralel araştırma raporları (PyO3 batcher, mmap+safetensors checkpoint,
+  tam-corpus dedup/kontaminasyon planı) alındı; uygulama sırayla sürüyor.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
