@@ -643,6 +643,23 @@ ative/src/bin/btid_bench.rs ile ölçüm.
 - Paralel araştırma raporları (PyO3 batcher, mmap+safetensors checkpoint,
   tam-corpus dedup/kontaminasyon planı) alındı; uygulama sırayla sürüyor.
 
+### Tur 4b: paralel ingest + mantıksal indeks
+
+- `en_finemath_v6` (4×500K satır, parquet) tamamlandı: toplam 3.430B;
+  nihai BPE-16K ile **2.852.381.457 token** (EN).
+- `tr_web_v6` nihai katkısı 1.178.369.178 (TR) ile birlikte **kesin nihai havuz:
+  35.306.937.202 token** (TR 16.516B / EN 18.791B). 40B'ye kalan **4,69B**;
+  50/50 için TR +3,48B, EN +1,21B.
+- `subset_view index` modu eklendi: seçilen aralıkları (shard_id, start, len)
+  olarak yazar. 50M için 18.133.660 span (217,6MB), 150M için 28.224.125 span
+  (338,7MB) - fiziksel 7/10,5GB kopyalara karşı.
+- Span sayısı fiziksel doğrulamadaki *tekil* sayıdan fazladır; nedeni 1B
+  ağacındaki yinelenen içerikli dokümanlardır. Tekil sayı ayrıca doğrulanıyor.
+- Kusur bulundu ve düzeltildi: index modu manifest'i kaynak manifestin üzerine
+  yazıyordu; artık `index_manifest.json` ayrı yazılıyor.
+- `src/bozkurt/dataset/subset_index.py` okuyucusu eklendi (span sorgulama,
+  bozuk indeks reddi) + 3 test.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
