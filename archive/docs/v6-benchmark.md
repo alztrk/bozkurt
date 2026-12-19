@@ -1,0 +1,53 @@
+# V6 Dataset Engineering — Performans Benchmark Raporu
+
+Donanım: Ryzen 7 5700X, 48GB RAM, Windows (pwsh). Tüm değerler bu oturumda
+komut çıktısından alınmıştır. Ölçülmemiş metrikler açıkça işaretlidir.
+
+## Tokenizer (16K v2 sözlük)
+
+| Metrik | Değer | Yöntem |
+|---|---:|---|
+| Encode (önce, 1 worker) | 9.63M tok/s · 24.5 MB/s | 111.8MB / 43.912.880 token, Finemath shard'ları |
+| **Encode (sonra, 1 worker)** | **26.68M tok/s · 67.9 MB/s** | trie + yoğun kök; **2.77×** |
+| Encode (önce, 8 worker) | 49.86M tok/s · 126.9 MB/s | aynı girdi |
+| **Encode (sonra, 8 worker)** | **118.76M tok/s · 302.3 MB/s** | **2.38×** |
+| Encode çıktı eşitliği | 12/12 shard sha256 aynı | eski binary = aynı dalın değişiklik öncesi kodu |
+| Decode (Rust) | 76M tok/s | tokenizer decode, 2.26M token |
+| Decode (Python) | 8.75M tok/s | aynı dosya, `Vocab.decode_bytes` (Rust 8.7×) |
+| Python encode | 778K tok/s (TR), 761K tok/s (EN) | `Vocab.encode`, tek çekirdek |
+| Round-trip | 7/7 bayt-aynı | TR harfler, ZWJ emoji, bayrak, CRLF, birleşik aksan, ﬁ |
+| Rust testleri | 19/19 geçti | `cargo test --release` |
+
+## Fertility (16K v2, tüm tokenize havuz)
+
+| Dil | Token | Kelime | Token/kelime | Karakter/token |
+|---|---:|---:|---:|---:|
+| TR | 10.169.410.868 | 4.163.265.271 | **2.443** | 3.19 |
+| EN | 10.107.851.250 | 4.866.732.287 | **2.077** | 3.01 |
+
+TR, EN'den %17,6 daha kötü. Sözlük boyutu eğrisi (yaklaşık, yeniden eğitilmedi):
+8K → 2.807/2.156, 12K → 2.596/2.023, 16K → 2.459/1.933 (TR/EN).
+
+## Filtre (Rust `filter`)
+
+Girdi: 55.7MB metin, kabul edilen 34.7MB.
+
+| Worker | Süre | Throughput |
+|---:|---:|---:|
+| 1 | 6.15 s | 9.1 MB/s |
+| 8 | 1.29 s | **43.1 MB/s** (4.7×) |
+
+## Disk
+
+| Metrik | Değer |
+|---|---:|
+| Güvenli temizlik (finemath_test + cache + pycache) | **280.7 MB** kazanıldı |
+| Subset fazlalığı (plan; silme kimlik kanıtı sonrası) | **42.2 GB** |
+| D: boş alan (temizlik sonrası) | 148.1 GB |
+
+## Ölçülmemişler (henüz)
+
+Packing throughput, dedup throughput (tam corpus), peak RAM, peak disk,
+CPU kullanımı, disk read/write IOPS, compression ratio, eğitim veri
+yükleyicisi throughput'u, yeni sözlük boylarının (24K/32K) gerçek fertility'si,
+Rust BPE eğitim süresi. Bunlar ölçülmeden "kazanıldı" olarak raporlanmaz.
