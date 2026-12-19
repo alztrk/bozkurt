@@ -405,6 +405,23 @@ JSON: `docs/v6-equal-flop-results.json`):
   tekrarlanmalı. Bu pilot, daha önce "ölçülemez" denen eşit-FLOP metriğini
   ölçülebilir hale getirdi.
 
+### Tur 2b: kota-farkındalıklı üretim optimizasyonu (ölçüldü)
+
+`generate_one` artık `allowed_categories` alıyor; `pack.py` dolu kotaların
+üreteçlerini hiç seçmiyor (eskiden üretip `quota_full` ile atıyordu).
+
+A/B (aynı kotalar: math 10K, logic 6K, science 3K, code 3K, concept 1,5K,
+instruction 1,5K, dialogue 500; seed 99, 25.500 doküman/dil):
+
+| Metrik | Eski | Yeni | Kazanç |
+|---|---:|---:|---:|
+| Duvar süresi | 78,8 s | **30,4 s** | **2,59×** |
+| Deneme/dil | 1.210.001 | **~193.000** | 6,3× az |
+| `quota_full` reddi | 2.025.516 | **0** | — |
+
+Çıktı kalitesi aynı filtrelerden geçer (kotalar, iskelet, dedup); yalnız RNG
+akışı değiştiği için dokümanlar farklı. Testler: 11 passed.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
