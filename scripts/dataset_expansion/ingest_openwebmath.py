@@ -63,6 +63,8 @@ def main() -> int:
     ap.add_argument("--max-docs", type=int, default=20000, help="kabul hedefi (dokuman)")
     
     ap.add_argument("--tokenizer-bin", type=Path, required=True)
+    ap.add_argument("--dedup-meta", type=Path, nargs="*", default=[],
+                    help="ingest_meta.json dosyalari: daha once islenmis dokumanlara karsi dedup")
     ap.add_argument("--dedup-math-dir", type=Path, default=None,
                     help="mevcut filtreli math dizinine karsi exact dedup")
     ap.add_argument("--shard-records", type=int, default=2000)
@@ -78,6 +80,11 @@ def main() -> int:
     from datasets import load_dataset
 
     forbidden = scan_existing_hashes(args.dedup_math_dir) if args.dedup_math_dir else set()
+    for meta_path in args.dedup_meta:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        extra = {d["hash"] for d in meta.get("docs_meta") or [] if d.get("hash")}
+        forbidden |= extra
+        print(f"dedup meta {meta_path.name}: {len(extra):,} hash")
     print(f"mevcut math havuzu hash'leri: {len(forbidden)}")
 
     ds = load_dataset("open-web-math/open-web-math", split="train", streaming=True)

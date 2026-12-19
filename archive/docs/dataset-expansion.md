@@ -162,7 +162,12 @@ _(koşular tamamlandıkça doldurulur)_
 | + FineMath-3+ devam dilimi (ODC-By) | — | 525.210M | 525.210M |
 | + EN kod talimat (OpenCodeInstruct CC-BY-4.0, skor≥0,8) | — | 72.647M | 72.647M |
 | + TR bilim/STEM/talimat (CC-BY-4.0, Apache-2.0) | 50.526M | — | 50.526M |
-| **Yeni toplam (staging corpus'a eklenirse)** | **13.237B** | **11.575B** | **24.812B** |
+| + EN kod: CodeSearchNet-Python (Apache-2.0) | — | 46.597M | 46.597M |
+| **Yeni toplam (staging corpus'a eklenirse)** | **13.237B** | **11.622B** | **24.859B** |
+
+Not: `tr_science_v1` (13,65M) örneklem denetiminde olgusal hata içerdiği için
+karantinadadır; kullanılabilir toplam ≈ **24,845B**. Ayrıntı:
+`docs/v6-progress.md` (Tur 1p).
 
 Train dışı üretilenler: staging eval 49.289M + ana corpus holdout 454.977M
 (eğitime girmez). EN matematik ≈ **1,447B**; TR matematik ≈ **129.6M**.
