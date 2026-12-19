@@ -879,6 +879,22 @@ ative/src/bin/btid_manifest.rs: bir BTID koleksiyonu için dosya başına
   kesin ayrım near-dup (MinHash/LSH) ile pair bazında yapılmalı.
 - JSON: `docs/v6-contamination-main.json`.
 
+### Tur 6g: token muhasebesi standardı ve kısa benchmark doğrulaması
+
+- **125.571.584 tokenlık fark açıklandı:** 16.697.225.413 (BTID toplamı) −
+  16.571.653.829 (kontaminasyon taramasında sayılan) = **125.571.584**, yani
+  tam olarak **62.785.792 doküman × 2** (her dokümanın BOS + EOS tokenı).
+  Standart: *toplam token* = BOS/EOS dahil (snapshot, BTID muhasebesi);
+  *içerik tokenı* = BOS/EOS hariç (model girdisi, kontaminasyon/near-dup
+  taraması). İki tanım dokümanda ayrıca belirtilir; karıştırılmamalı.
+- **Kısa benchmark soruları:** sentetik test (4 ve 7 tokenlık sorular)
+  exact ve normalize-exact ile eşleşti (`exact 2`), 13-gram ise ≥13 token
+  gerektirdiği için uygulanmadı (0). Yani kısa sorular uzunluk eşiğine
+  takılmıyor; exact/normalize yolu uzunluktan bağımsızdır.
+- Sırada: staging kontaminasyon taraması (metin kaynaklarını streaming
+  tokenize eden mod gerekli), BTID-native MinHash/SimHash/LSH, keep-list ve
+  birleşik final indeks.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
