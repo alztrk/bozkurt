@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import os
 import re
 import shutil
 import struct
@@ -44,6 +45,25 @@ sys.path.insert(0, str(ROOT / "src"))
 from dataset_expansion.pack import norm_hash, scan_existing_hashes  # noqa: E402
 
 MIN_FREE_BYTES = 15 * 1024 ** 3
+
+
+def load_env_file() -> None:
+    """.env dosyasini ortama yukler (HF_TOKEN vb.); mevcut degiskenleri ezmez.
+
+    Aranan yerler: repo koku ve calisma dizini. `.env` git'e girmez.
+    """
+    for candidate in (ROOT / ".env", Path.cwd() / ".env"):
+        if not candidate.exists():
+            continue
+        for line in candidate.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+load_env_file()
 BANNED = ["gsm8k", "hendrycks", "math-500", "math500", "minerva_math",
           "svamp", "mathqa", "putnam bench", "aime 202", "amc 202"]
 
@@ -181,7 +201,7 @@ def main() -> int:
     ap.add_argument("--lang-field", default=None)
     ap.add_argument("--max-docs", type=int, required=True)
     ap.add_argument("--seed-skip", type=int, default=0)
-    ap.add_argument("--batch-rows", type=int, default=1,
+    ap.add_argument("--batch-rows", type=int, default=256,
                     help="satirlari N'lik gruplar halinde iste (datasets satir basina donusum yukunu azaltir)")
     # metin secimi
     ap.add_argument("--text-column", default="text")
@@ -361,4 +381,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
 
