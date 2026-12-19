@@ -155,12 +155,13 @@ _(koşular tamamlandıkça doldurulur)_
 | + OpenWebMath train (ODC-By) | — | 258.332M | 258.332M |
 | + sentetik programatik v2 train (kotalı) | 26.015M | 22.777M | 48.792M |
 | + TR web: turkish-corpus-100b (Apache-2.0) | 947.451M | — | 947.451M |
-| **Yeni toplam (staging corpus'a eklenirse)** | **11.274B** | **10.697B** | **21.970B** |
+| + FineMath-3+ train (ODC-By; önceki math'lere karşı dedup) | — | 210.473M | 210.473M |
+| **Yeni toplam (staging corpus'a eklenirse)** | **11.274B** | **10.907B** | **22.181B** |
 
-Train dışı üretilenler: staging eval 38.325M + ana corpus holdout 454.977M
-(eğitime girmez). EN matematik ≈ **1,236B**; TR matematik ≈ **129.6M**.
+Train dışı üretilenler: staging eval 49.289M + ana corpus holdout 454.977M
+(eğitime girmez). EN matematik ≈ **1,447B**; TR matematik ≈ **129.6M**.
 
-**30B hedefine kalan:** ~8,0B token. Staging train üretimi toplamı 1,693B
+**30B hedefine kalan:** ~7,8B token. Staging train üretimi toplamı 1,904B
 token'dır; hedefin tamamı değildir (bkz. §7'deki gerçekçi bileşim planı).
 Kalite barajı düşürülerek sayı tamamlanmadı.
 
