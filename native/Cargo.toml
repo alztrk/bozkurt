@@ -81,15 +81,21 @@ fancy-regex = "0.14"
 zstd = "0.13"
 serde_json = "1"
 memmap2 = "0.9"
+pyo3 = { version = "0.26", features = ["extension-module", "abi3-py312"], optional = true }
 
 [lib]
 name = "bozkurt_tools"
 path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
+
+[features]
+python = ["dep:pyo3"]
 
 [profile.release]
 opt-level = 3
 lto = true
 codegen-units = 1
+
 
 
 
