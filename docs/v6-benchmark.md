@@ -61,8 +61,13 @@ Girdi: 55.7MB metin, kabul edilen 34.7MB.
 | Metrik | Değer |
 |---|---:|
 | Güvenli temizlik (finemath_test + cache + pycache) | **280.7 MB** kazanıldı |
-| Subset fazlalığı (plan; silme kimlik kanıtı sonrası) | **42.2 GB** |
-| D: boş alan (temizlik sonrası) | 148.1 GB |
+| Subset fazlalığı (300m, 500m, 750m silindi; 1b kanonik) | **42.23 GB** (39.4 GiB fiilen boşaldı) |
+| D: boş alan (subset temizliği sonrası) | ~182 GB |
+
+Subset silme kanıtı: `subset_identity.exe` her dokümanı 64-bit hash'e indirip
+kümeleri karşılaştırdı → 1b ile 300m/500m/750m için `esit: true`, 0 fark,
+38.655.194 doküman / 37.589.090 tekil. Geri alma: `subset.exe data/tokenized
+data/subsets/<ad> <boyut> 16 0` (deterministik, seed 0).
 
 ## Ölçülmemişler (henüz)
 

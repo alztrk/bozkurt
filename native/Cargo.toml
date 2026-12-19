@@ -36,6 +36,10 @@ path = "src/bin/classify_append.rs"
 name = "dedup_audit"
 path = "src/bin/dedup_audit.rs"
 
+[[bin]]
+name = "subset_identity"
+path = "src/bin/subset_identity.rs"
+
 [dependencies]
 whatlang = "0.18"
 blake2b_simd = "1.0"
