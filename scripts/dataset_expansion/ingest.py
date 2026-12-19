@@ -181,6 +181,8 @@ def main() -> int:
     ap.add_argument("--lang-field", default=None)
     ap.add_argument("--max-docs", type=int, required=True)
     ap.add_argument("--seed-skip", type=int, default=0)
+    ap.add_argument("--batch-rows", type=int, default=1,
+                    help="satirlari N'lik gruplar halinde iste (datasets satir basina donusum yukunu azaltir)")
     # metin secimi
     ap.add_argument("--text-column", default="text")
     ap.add_argument("--instruction-column", default=None)
@@ -261,8 +263,18 @@ def main() -> int:
             writers[key] = BinaryShardWriter(base)
         return writers[key]
 
+    if args.batch_rows > 1:
+        def _rows():
+            for batch in ds.batch(args.batch_rows):
+                keys = list(batch.keys())
+                for values in zip(*(batch[k] for k in keys)):
+                    yield dict(zip(keys, values))
+        row_iter = _rows()
+    else:
+        row_iter = ds
+
     skip = args.seed_skip
-    for row in ds:
+    for row in row_iter:
         if skip > 0:
             skip -= 1
             continue

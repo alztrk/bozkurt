@@ -500,6 +500,19 @@ akışı değiştiği için dokümanlar farklı. Testler: 11 passed.
   (TR 15.141B / EN 12.832B). 30B'ye kalan ≈ 2,03B; 40B'ye kalan ≈ 12,03B.
 - `tr_web_v4` hâlâ sürüyor; T4'te 150M ızgarasının FP16 tekrarı sürüyor.
 
+### Tur 2h: ingest hattı profillendi ve batch optimizasyonu eklendi
+
+- cProfile (10.097 doküman, merve/turkish_instructions): toplam 12,0 s;
+  ~2,7 s ağ (SSL read), ~2,6 s `datasets` satır başına tablo dönüşümü
+  (`cast_table_to_features`), geri kalanı Python işleme.
+- `ingest.py --batch-rows N`: satırlar N'lik gruplar halinde istenir; 10K
+  dokümanda ölçüm: batch=1 **8,2 s**, batch=256 **6,3 s (1,30×)**,
+  batch=1024 6,5 s. Önerilen değer 256.
+- Kalan maliyet büyük ölçüde ağ: anonim HF erişimi. `HF_TOKEN` yalnızca
+  kullanıcı tarafından sağlanabilir; hız sınırı onunla düzelir.
+- Dedup taraması zaten `hash_scan` önbelleğiyle sonraki koşularda hızlı
+  yüklenir (ilk tarama I/O sınırlı).
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
