@@ -526,6 +526,17 @@ akışı değiştiği için dokümanlar farklı. Testler: 11 passed.
 - Güncel havuz: **TR 16.951B / EN 12.832B / toplam 29.783B**
   (30B'ye kalan ≈ 0,22B; 40B'ye kalan ≈ 10,2B).
 
+### Tur 2j: paralel parquet ingest (2M satır) tamamlandı
+
+- `en_finemath_v4`: 4 worker × 500.000 satır (parquet motoru, dedup-meta).
+  Toplam 2.475.537.391 token (train+eval); **train 2.351.052.564 token**.
+  Süre **425 s** (~5,8M tok/s toplam). Önceki streaming 2M satır saatler
+  sürüyordu; parquet + paralel dilim ile dakikalara indi.
+- Yarış koşulu düzeltmesi stres testiyle doğrulandı (4 eşzamanlı süreç);
+  `hash_scan` stdout sızıntısı da giderildi.
+- Güncel havuz: **TR 16.951B / EN 15.183B / toplam 32.134B**
+  (40B'ye kalan ≈ 7,87B).
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
