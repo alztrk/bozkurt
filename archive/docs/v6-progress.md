@@ -679,6 +679,15 @@ ative/src/bin/btid_bench.rs ile ölçüm.
 - 40B'yi kapatacak FineMath dilimi (n_finemath_v7, 4×500K satır,
   6.000.000. satırdan) arka planda başlatıldı; tahmini +2,85B nihai token.
 
+### Tur 4e: BTID bütünlük manifesti (Rust)
+
+- 
+ative/src/bin/btid_manifest.rs: bir BTID koleksiyonu için dosya başına
+  (göreli yol, boyut, mtime, SHA-256) ve genel özet hash'i üretir; erify
+  boyut/hash uyuşmazlıklarını raporlar ve hata koduyla çıkar. 4 worker paralel.
+- Test (OpenStax calculus, 2 dosya / 75.302 token): generate → verify TAMAM;
+  bir shard 3 bayt kesilince → 2 sorun (boyut + hash); geri yüklenince → TAMAM.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
