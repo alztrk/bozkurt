@@ -171,7 +171,9 @@ _(koşular tamamlandıkça doldurulur)_
 | + TR web v4: turkish-corpus-100b (2M doküman) | 1.810B | — | 1.810B |
 | + FineMath paralel dilim (4 worker × 500K satır) | — | 2.351B | 2.351B |
 | + FineMath paralel ikinci dilim (2M satır) | — | 3.254B | 3.254B |
-| **Yeni toplam (staging corpus'a eklenirse)** | **16.951B** | **18.437B** | **35.388B** |
+| **Yeni toplam (staging corpus'a eklenirse)** | **16.821B** | **18.294B** | **35.115B** |
+
+Not: öğretmen LLM kaynakları (221,97M kesin + 55,55M şüpheli = 277,52M token) hiçbir eğitim aşamasına girmemek üzere `data/dataset_expansion/quarantine/` altına taşındı (`QUARANTINE.json`, geri alma: dizini geri taşı). Yukarıdaki toplam bunları içermez.
 
 Not: `tr_science_v1` karantinadan çıkarıldı ama doğrudan değil: bağımsız
 aritmetik denetleyici (`verify_arith.py`) 100.000 kaydı taradı; **7.670 kayıt
