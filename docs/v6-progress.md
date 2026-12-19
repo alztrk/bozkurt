@@ -330,6 +330,20 @@ Güncel havuz: **TR 13.236B / EN 12.473B / toplam 25.708B** (%51,5/%48,5).
   Boş/404 koleksiyon silindi.
 - Güncel havuz: **TR 13.236B / EN 12.473B / toplam 25.709B**.
 
+### Tur 1v: Obscura ile JS render eden scraping
+
+- Öneri üzerine `h4ckf0r0day/obscura` (Apache-2.0, Rust headless browser,
+  V8 tabanlı) incelendi. Windows x86_64 release'i geçici dizine indirildi
+  (obscura.exe 80MB + worker + runtime DLL'leri; repo'ya commit edilmedi).
+- `scrape.py`'ye opsiyonel `--browser-bin` eklendi: verilirse HTML, JS render
+  edilerek `obscura fetch <url> --dump html --quiet` ile alınır; robots.txt ve
+  host hız sınırı yine bizim tarafımızdan uygulanır.
+- Gerçek ölçüm: OpenStax chemistry-2e, 134 sayfa çekildi, 119 kaliteli doküman
+  → **1.429.030 token** (statik HTML'de bir sayfa yalnız ~3 link verirken
+  obscura 38 kitap linki çıkarıyor; JS render kısıtı çözüldü).
+- Biyoloji kitabı taraması arka planda başlatıldı.
+- Güncel havuz: **TR 13.236B / EN 12.474B / toplam 25.710B**.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
