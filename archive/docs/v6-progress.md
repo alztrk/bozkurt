@@ -157,6 +157,22 @@ Sonuç: 1b ile 300m, 500m ve 750m için **`esit: true`, yalniz_a=0, yalniz_b=0**
 1b, data50m4, holdout ve .packed dosyaları. Geri alma komutu benchmark
 dokümanında.
 
+### Tur 1i: checkpoint retention + kod SFT + yeni TR dilimi
+
+- Checkpoint retention: `v5-periodic` içindeki poll8…poll64 (8 dosya) silindi;
+  `ckpt-poll72` (son resume noktası) ve `bozkurt-150m-v5-bf16.pt` korundu.
+  **8,86 GB kazanıldı.** Aktif eğitim süreci yoktu.
+- Kod veri kaynağı araştırması tamamlandı → `docs/v6-dataset-sources-code.md`.
+- Kod SFT ingest: `bigcode/self-oss-instruct-sc2-exec-filter-50k` (ODC-By,
+  çalıştırma-doğrulamalı) 50.000 örnek = 18.719.356 token; `ise-uiuc/
+  Magicoder-OSS-Instruct-75K` (MIT) 74.517 örnek = 51.168.953 token (ilk sete
+  karşı dedup). İkisi de model üretimi olup öğretmen-kaynaklı olarak ayrı
+  koleksiyonlarda tutulur.
+- Güncel havuz: **TR 11.280B / EN 10.977B / toplam 22.257B**.
+- İkinci TR web dilimi (`tr_web_v2`, 2M doküman hedefi) arka planda başlatıldı:
+  önceki dilimin bittiği satırdan (`--seed-skip 1065216`) ve
+  `filtered/tr` + `tr_web_v1` metnine karşı dedup ile.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
