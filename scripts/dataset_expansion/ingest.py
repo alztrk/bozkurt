@@ -60,7 +60,10 @@ def load_env_file() -> None:
             if not line or line.startswith("#") or "=" not in line:
                 continue
             key, _, value = line.partition("=")
-            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+            value = value.strip().strip('"').strip("'")
+            if not value:
+                continue  # bos deger gercek bir ortam degiskenini golgelemesin
+            os.environ.setdefault(key.strip(), value)
 
 
 load_env_file()
