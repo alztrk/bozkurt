@@ -76,6 +76,10 @@ path = "src/bin/subset_view.rs"
 name = "subset_identity"
 path = "src/bin/subset_identity.rs"
 
+[[bin]]
+name = "native_bench"
+path = "src/bin/native_bench.rs"
+
 [dependencies]
 whatlang = "0.18"
 blake2b_simd = "1.0"
@@ -86,6 +90,8 @@ zstd = "0.13"
 serde_json = "1"
 memmap2 = "0.9"
 pyo3 = { version = "0.26", features = ["extension-module", "abi3-py312"], optional = true }
+numpy = { version = "0.26", optional = true }
+ndarray = { version = "0.16", optional = true }
 
 [lib]
 name = "bozkurt_tools"
@@ -93,7 +99,7 @@ path = "src/lib.rs"
 crate-type = ["rlib", "cdylib"]
 
 [features]
-python = ["dep:pyo3"]
+python = ["dep:pyo3", "dep:numpy", "dep:ndarray"]
 
 [profile.release]
 opt-level = 3
