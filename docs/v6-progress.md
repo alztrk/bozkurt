@@ -537,6 +537,14 @@ akışı değiştiği için dokümanlar farklı. Testler: 11 passed.
 - Güncel havuz: **TR 16.951B / EN 15.183B / toplam 32.134B**
   (40B'ye kalan ≈ 7,87B).
 
+### Tur 2k: ikinci paralel parquet dilimi
+
+- `en_finemath_v5` (FineMath satır 2.000.000'den, 4×500K): toplam 3.426B
+  (train+eval); **train 3.253.962.472 token**, süre **431 s** (~7,9M tok/s).
+- Güncel havuz: **TR 16.951B / EN 18.437B / toplam 35.388B**
+  (40B'ye kalan ≈ 4,61B). EN artık TR'nin önünde; denge için
+  `tr_web_v5` başlatıldı (7.462.301. satırdan, parquet motoru).
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
