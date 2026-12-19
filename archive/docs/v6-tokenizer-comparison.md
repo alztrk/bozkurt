@@ -108,7 +108,23 @@ görür; bu, "daha iyi tokenizer" avantajını kısmen dengeleyebilir.
 - Nihai karar ana eğitim ajanının VRAM/FLOP değerlendirmesiyle verilmeli; karar
   verilmeden tüm corpus'un kalıcı yeniden tokenization'ı başlatılmadı.
 
-## 9. Sınırlılıklar
+## 9. Model boyutuna göre öneri matrisi (karar desteği)
+
+Gömme parametresi = V·d_model (tied); yüzde, ilgili hedef parametre sayısına orandır.
+
+| Model | d_model | 16K | 24K | 32K |
+|---|---:|---:|---:|---:|
+| 50M | 512 | 8,4M (%16,8) | 12,3M (%24,6) | 16,4M (%32,8) |
+| 150M | 768 | 12,3M (%8,2) | 18,4M (%12,3) | 24,6M (%16,4) |
+| 300M | 1024 | 16,4M (%5,5) | 24,6M (%8,2) | 32,8M (%10,9) |
+| 1B | 2048 | 32,8M (%3,3) | 49,2M (%4,9) | 65,5M (%6,6) |
+
+Öneri: 50M → 16K; 150M → 24K (16K alt sınır); 300M → 24K–32K; 1B → 32K.
+Küçük modellerde büyük sözlük gömme bütçesini orantısız yer; büyük modellerde
+maliyet payı küçülürken token verimliliği kazancı korunur. Nihai karar VRAM,
+çıktı projeksiyonu ve cross-entropy maliyetiyle birlikte ana eğitim ajanınındır.
+
+## 10. Sınırlılıklar
 
 - Örneklemler web ağırlıklı; ölçümler tek oturum ve sıcak/soğuk önbellek
   karışıklığı içerebilir.

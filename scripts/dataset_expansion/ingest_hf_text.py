@@ -16,6 +16,7 @@ Kullanim:
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import re
 import shutil
@@ -118,6 +119,8 @@ def main() -> int:
     ap.add_argument("--score-column", default=None,
                     help="sayisal kalite sutunu (or. average_test_score)")
     ap.add_argument("--min-score", type=float, default=None)
+    ap.add_argument("--messages-column", default=None,
+                    help="cok-turlu sohbet sutunu (role/content listesi; metinse literal_eval)")
     args = ap.parse_args()
 
     free = shutil.disk_usage(args.out.anchor or ".").free
@@ -169,7 +172,26 @@ def main() -> int:
             if score < args.min_score:
                 rej("low_score")
                 continue
-        if args.instruction_column:
+        if args.messages_column:
+            msgs = row.get(args.messages_column)
+            if isinstance(msgs, str):
+                try:
+                    msgs = ast.literal_eval(msgs)
+                except (ValueError, SyntaxError):
+                    msgs = []
+            parts = []
+            for m in msgs or []:
+                role, content = m.get("role"), str(m.get("content") or "").strip()
+                if not content:
+                    continue
+                if role == "user":
+                    parts.append(f"### Instruction:\n{content}")
+                elif role == "assistant":
+                    parts.append(f"### Response:\n{content}")
+                else:
+                    parts.append(content)
+            text = "\n\n".join(parts)
+        elif args.instruction_column:
             instr = str(row.get(args.instruction_column) or "").strip()
             inp = str(row.get(args.input_column) or "").strip() if args.input_column else ""
             outp = str(row.get(args.output_column) or "").strip() if args.output_column else ""

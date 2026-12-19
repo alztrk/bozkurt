@@ -242,6 +242,18 @@ edilmeli (checkpoint uyumsuzluğu bilinçli kabul).
 - Eşit-FLOP öğrenme kalitesi **ölçülmedi** (GPU gerekir); protokol dokümanda.
 - Kalıcı tam-corpus yeniden tokenization **başlatılmadı** (karar öncesi yasak).
 
+### Tur 1o: TR bilim/STEM/talimat ingest
+
+- `DevHunterAI/turkish-science-data` (CC-BY-4.0): 100.000 örnek =
+  **13.648.330 token**; duplicate 103.127, too_short 40.328, low_alpha 7.798.
+- `veripazari/Turkish-STEM-DPO-Dataset` (Apache-2.0): `chosen_score ≥ 8`
+  filtresiyle 16.116 örnek = **19.508.761 token**.
+- `zonay/turkish-instruct-50k` (Apache-2.0): çok-turlu `messages` 50.000
+  örnek = **17.369.310 token** (`ingest_hf_text.py` çok-tur desteği eklendi).
+Güncel havuz: **TR 13.237B / EN 11.575B / toplam 24.812B**.
+Tokenizer karar matrisi (50M/150M/300M/1B × 16K/24K/32K) eklendi:
+`docs/v6-tokenizer-comparison.md` §9.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
