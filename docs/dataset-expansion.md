@@ -147,21 +147,20 @@ _(koşular tamamlandıkça doldurulur)_
 
 | Koleksiyon | TR token | EN token | Toplam |
 |---|---:|---:|---:|
-| Mevcut corpus | 10.146B | 10.101B | 20.247B |
+| Mevcut corpus | 10.169B | 10.108B | 20.277B |
 | + sentetik programatik v1 train | 53.288M | 47.770M | 101.058M |
 | + sentetik takviye train | 2.128M | 1.973M | 4.101M |
-| + FineMath train (bu oturum, ODC-By) | — | 258.005M | 258.005M |
+| + FineMath train (ODC-By) | — | 258.005M | 258.005M |
 | + TR NuminaMath çevirisi train (Apache-2.0 üst kaynak) | 75.431M | — | 75.431M |
 | + OpenWebMath train (ODC-By) | — | 258.332M | 258.332M |
 | + sentetik programatik v2 train (kotalı) | 26.015M | 22.777M | 48.792M |
-| **Yeni toplam (staging corpus'a eklenirse)** | **10.302B** | **10.690B** | **20.993B** |
+| + TR web: turkish-corpus-100b (Apache-2.0) | 947.451M | — | 947.451M |
+| **Yeni toplam (staging corpus'a eklenirse)** | **11.274B** | **10.697B** | **21.970B** |
 
-Train dışı üretilenler: sentetik eval 3.858M + synth_v2 eval 3.089M + FineMath eval 13.476M +
-TR Numina eval 4.003M + OpenWebMath eval 13.899M token (eğitime girmez).
-EN matematik ≈ **1,22B**; TR matematik ≈ **93,8M** (2,9M mevcut + 15,5M
-sentetik + 75,4M TR Numina).
+Train dışı üretilenler: staging eval 38.325M + ana corpus holdout 454.977M
+(eğitime girmez). EN matematik ≈ **1,236B**; TR matematik ≈ **129.6M**.
 
-**30B hedefine kalan:** ~9,0B token. Staging train üretimi toplamı 746M
+**30B hedefine kalan:** ~8,0B token. Staging train üretimi toplamı 1,693B
 token'dır; hedefin tamamı değildir (bkz. §7'deki gerçekçi bileşim planı).
 Kalite barajı düşürülerek sayı tamamlanmadı.
 

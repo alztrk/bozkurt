@@ -104,6 +104,25 @@ değişiklik öncesi kodundan derlendi (`native/target` ayrı, ana repo etkilenm
   robots'u botumuzu engelledi → buna uyuldu (`skipped_robots`).
 - Testler: 7 passed (scraper yardımcıları ve frontier resume testleri dahil).
 
+### Tur 1e: TR web corpus ingest tamamlandı
+
+`hasankursun/turkish-corpus-100b` (`pretrain`, Apache-2.0, FineWeb-2 tabanlı) →
+`data/dataset_expansion/tr_web_v1`. 1.065.216 satır tarandı, mevcut TR havuzuna
+karşı exact dedup sonrası **1.000.000 doküman kabul**:
+**TR 947.450.508 train token** (culture 132.369.524 · general 392.716.869 ·
+history 422.364.115). Red: too_short 58.388, encoding 954, duplicate 3.485,
+too_large 1.140, too_few_words 1.228, diğer <20.
+
+Güncel havuz (dedup öncesi):
+
+| | TR | EN | Toplam |
+|---|---:|---:|---:|
+| Ana corpus | 10.169B | 10.108B | 20.277B |
+| Staging train (7 koleksiyon) | 1.104B | 589M | 1.693B |
+| **Toplam** | **11.274B** | **10.697B** | **21.970B** |
+
+40B hedefine kalan ≈ 18.0B; 30B hedefine kalan ≈ 8.0B. TR/EN oranı %51,3/%48,7.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
