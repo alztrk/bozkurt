@@ -697,6 +697,19 @@ ative/src/bin/btid_manifest.rs: bir BTID koleksiyonu için dosya başına
   Rust sürümü eşdeğerlik aracı olarak tutulur. "Sadece dil değişikliği için
   port yapılmaz" kuralına uygun karar: devreye alma yok.
 
+### Tur 4g: PyO3 köprüsü + en_finemath_v7
+
+- `native/src/python.rs`: `bozkurt_native` abi3 uzantısı (`NativeVocab`
+  pyclass: count_tokens/encode/decode/fingerprint/total_size; `record_hash`;
+  `native_version`). Derleme `cargo build --release --features python`,
+  çıktı `bozkurt_tools.dll` → `bozkurt_native.pyd`.
+- İlk pilot her çağrıda sözlüğü diskten yüklüyordu (ölçüldü: çok yavaş).
+  `NativeVocab` bir kez yükler: 1000 metin (200 karakter) üzerinde
+  Python `Vocab.encode_document` 0,098 s → **Native 0,004 s = 23,84×**,
+  token sayıları ve fingerprint birebir aynı.
+- `en_finemath_v7` tamamlandı: nihai BPE-16K ile **2.851.555.531 token** →
+  **kesin havuz 38.158.492.733 (38,158B)**; 40B'ye kalan **1,84B**.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.

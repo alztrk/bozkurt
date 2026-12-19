@@ -21,6 +21,8 @@ pub const MAX_REPEATED_RATIO: f64 = 0.45;
 
 pub mod arith;
 pub mod btid;
+#[cfg(feature = "python")]
+pub mod python;
 pub mod text;
 pub use text::split_records;
 
@@ -2935,6 +2937,7 @@ mod tests {
         fs::remove_dir_all(&base).unwrap();
     }
 }
+
 
 
 
