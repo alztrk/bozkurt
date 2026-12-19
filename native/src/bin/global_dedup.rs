@@ -15,7 +15,7 @@ use std::sync::Mutex;
 
 use bozkurt_tools::btid::BtokMap;
 use bozkurt_tools::dedup::doc_hash;
-use bozkurt_tools::{collect_btok_files, read_vocab, split_records};
+use bozkurt_tools::{collect_btok_files, hash_permille, read_vocab, split_records};
 
 #[derive(Default, Clone, Copy)]
 struct Stats {
@@ -23,8 +23,14 @@ struct Stats {
     tokens: u64,
     dup_main_docs: u64,
     dup_main_tokens: u64,
+    dup_holdout_docs: u64,
+    dup_holdout_tokens: u64,
     dup_staging_docs: u64,
     dup_staging_tokens: u64,
+}
+
+fn get_value(args: &[String], flag: &str) -> Option<String> {
+    args.iter().position(|a| a == flag).map(|i| args[i + 1].clone())
 }
 
 fn walk_data(dir: &Path, include_eval: bool, out: &mut Vec<PathBuf>) -> Result<(), String> {
@@ -112,18 +118,52 @@ fn main() -> Result<(), String> {
     }
 
     // 1) Ana corpus hash kumesi.
+    let exclude_holdout = args.iter().any(|a| a == "--exclude-holdout");
+    let seed: u64 = get_value(&args, "--seed").and_then(|s| s.parse().ok()).unwrap_or(0);
+    let holdout_dir = get_value(&args, "--holdout");
     let mut main_set: HashSet<u128> = HashSet::new();
     let mut main_tokens = 0u64;
     let mut main_unique_tokens = 0u64;
-    for path in collect_btok_files(Path::new(&main_dir))? {
+    let mut main_holdout_docs = 0u64;
+    let mut main_holdout_tokens = 0u64;
+    let main_root = Path::new(&main_dir);
+    for path in collect_btok_files(main_root)? {
         let shard = BtokMap::open(&path)?;
         let tokens = shard.tokens();
+        let rel = path.strip_prefix(main_root).unwrap_or(&path);
+        let parts: Vec<String> = rel.components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+        let (lang, cat) = if parts.len() >= 3 {
+            (parts[0].clone(), parts[1].clone())
+        } else {
+            ("und".to_string(), "general".to_string())
+        };
+        let salt = format!("{seed}:{lang}/{cat}");
         for (start, end) in shard.document_spans()? {
             main_tokens += (end - start) as u64;
+            if exclude_holdout
+                && (hash_permille(&tokens[start..end], &salt) as f64 / 10000.0) < 0.05
+            {
+                main_holdout_docs += 1;
+                main_holdout_tokens += (end - start) as u64;
+                continue;
+            }
             if main_set.insert(doc_hash(&tokens[start..end])) {
                 main_unique_tokens += (end - start) as u64;
             }
         }
+    }
+    // Holdout kumesi (varsa): staging'in holdout ile kesisimini ayri say.
+    let mut holdout_set: HashSet<u128> = HashSet::new();
+    if let Some(dir) = &holdout_dir {
+        for path in collect_btok_files(Path::new(dir))? {
+            let shard = BtokMap::open(&path)?;
+            let tokens = shard.tokens();
+            for (start, end) in shard.document_spans()? {
+                holdout_set.insert(doc_hash(&tokens[start..end]));
+            }
+        }
+        println!("holdout: {} tekil dokuman", holdout_set.len());
     }
     let main_unique = main_set.len();
     println!("ana corpus: {main_unique} tekil dokuman, {main_unique_tokens} tekil token (toplam {main_tokens}) \\
@@ -142,6 +182,7 @@ fn main() -> Result<(), String> {
     let staging_seen: Vec<Mutex<HashSet<u128>>> =
         (0..16).map(|_| Mutex::new(HashSet::new())).collect();
     let set_ref = &main_set;
+    let holdout_ref = &holdout_set;
     let staging_ref = &staging_seen;
     let vocab_ref = &vocab;
     std::thread::scope(|scope| -> Result<(), String> {
@@ -171,8 +212,11 @@ fn main() -> Result<(), String> {
                         if set_ref.contains(&h) {
                             entry.dup_main_docs += 1;
                             entry.dup_main_tokens += len;
+                        } else if holdout_ref.contains(&h) {
+                            entry.dup_holdout_docs += 1;
+                            entry.dup_holdout_tokens += len;
                         } else {
-                            // Staging'in kendi icindeki kopyalar: 16 parcali kilit.
+                            // Staging in kendi icindeki kopyalar: 16 parcali kilit.
                             let shard = &staging_ref[(h % 16) as usize];
                             let mut set = shard.lock().unwrap();
                             if !set.insert(h) {
@@ -192,6 +236,8 @@ fn main() -> Result<(), String> {
                     e.dup_main_tokens += stats.dup_main_tokens;
                     e.dup_staging_docs += stats.dup_staging_docs;
                     e.dup_staging_tokens += stats.dup_staging_tokens;
+                    e.dup_holdout_docs += stats.dup_holdout_docs;
+                    e.dup_holdout_tokens += stats.dup_holdout_tokens;
                 }
                 Ok(())
             }));
@@ -208,22 +254,31 @@ fn main() -> Result<(), String> {
     let mut total = Stats::default();
     for (lang, s) in &results {
         println!("{lang}: staging dokuman {} token {} | ana corpus kesisimi {} dokuman {} token | \
-                  staging ici kopya {} dokuman {} token",
+                  holdout kesisimi {} dokuman {} token | staging ici kopya {} dokuman {} token",
                  s.docs, s.tokens, s.dup_main_docs, s.dup_main_tokens,
+                 s.dup_holdout_docs, s.dup_holdout_tokens,
                  s.dup_staging_docs, s.dup_staging_tokens);
         total.docs += s.docs;
         total.tokens += s.tokens;
         total.dup_main_docs += s.dup_main_docs;
         total.dup_main_tokens += s.dup_main_tokens;
+        total.dup_holdout_docs += s.dup_holdout_docs;
+        total.dup_holdout_tokens += s.dup_holdout_tokens;
         total.dup_staging_docs += s.dup_staging_docs;
         total.dup_staging_tokens += s.dup_staging_tokens;
     }
+    // Ana corpus train kumesi (holdout haric) + staging'de yalniz tek kopya kalanlar.
     let global_unique_tokens = main_unique_tokens
-        + (total.tokens - total.dup_main_tokens - total.dup_staging_tokens);
+        + (total.tokens - total.dup_main_tokens - total.dup_staging_tokens
+           - total.dup_holdout_tokens);
     println!("TOPLAM: staging {} dokuman {} token | ana corpus kesisimi {} dokuman {} token | \
-              staging ici kopya {} dokuman {} token | global tekil {} token",
+              holdout kesisimi {} dokuman {} token | staging ici kopya {} dokuman {} token | \
+              global tekil {} token",
              total.docs, total.tokens, total.dup_main_docs, total.dup_main_tokens,
+             total.dup_holdout_docs, total.dup_holdout_tokens,
              total.dup_staging_docs, total.dup_staging_tokens, global_unique_tokens);
+    println!("ana corpus: train tekil {} token, holdout {} dokuman {} token",
+             main_unique_tokens, main_holdout_docs, main_holdout_tokens);
     println!("staging tekil hash: {}", staging_set.len());
     if let Some(path) = out_json {
         let by_lang: serde_json::Value = serde_json::json!(
@@ -231,11 +286,16 @@ fn main() -> Result<(), String> {
                 "docs": v.docs, "tokens": v.tokens,
                 "dup_main_docs": v.dup_main_docs, "dup_main_tokens": v.dup_main_tokens,
                 "dup_staging_docs": v.dup_staging_docs,
-                "dup_staging_tokens": v.dup_staging_tokens}))).collect::<HashMap<_, _>>());
+                "dup_staging_tokens": v.dup_staging_tokens,
+                "dup_holdout_docs": v.dup_holdout_docs,
+                "dup_holdout_tokens": v.dup_holdout_tokens}))).collect::<HashMap<_, _>>());
         let report = serde_json::json!({
             "main_unique_docs": main_unique,
             "main_tokens": main_tokens,
             "main_unique_tokens": main_unique_tokens,
+            "main_holdout_docs": main_holdout_docs,
+            "main_holdout_tokens": main_holdout_tokens,
+            "main_train_unique_tokens": main_unique_tokens,
             "staging_docs": total.docs,
             "staging_tokens": total.tokens,
             "staging_unique_hashes": staging_set.len(),
@@ -243,7 +303,10 @@ fn main() -> Result<(), String> {
             "overlap_main_tokens": total.dup_main_tokens,
             "dup_within_staging_docs": total.dup_staging_docs,
             "dup_within_staging_tokens": total.dup_staging_tokens,
+            "overlap_holdout_docs": total.dup_holdout_docs,
+            "overlap_holdout_tokens": total.dup_holdout_tokens,
             "global_unique_tokens": global_unique_tokens,
+            "global_unique_tokens_note": "main train-only unique + staging unique; holdout ve kopyalar dusuldu, kategoriler birbirini tekrar saymaz",
             "by_lang": by_lang,
             "hash": "128-bit (two independent FNV-1a variants)",
             "tokenizer_fingerprint": bozkurt_tools::vocab_fingerprint(Path::new(&vocab_path))?,
@@ -255,5 +318,7 @@ fn main() -> Result<(), String> {
     }
     Ok(())
 }
+
+
 
 

@@ -821,6 +821,23 @@ ative/src/bin/btid_manifest.rs: bir BTID koleksiyonu için dosya başına
 - Benchmark kontaminasyon taramasi, benchmark setleri henuz bulunmadigi icin
   beklemede; BTID-native MinHash/SimHash/LSH tarayici sirada.
 
+### Tur 6d: global dedup muhasebesi düzeltildi (kesin)
+
+- Önceki 37.550.386.449 değeri, holdout dahil ana corpus tekil tokenını
+  kullanıyordu - yanlıştı. Düzeltilmiş araçla (holdout ayrı sayılır, duplicate
+  kategorileri `if/else if` ile birbirini tekrar saymaz) ölçülen kesin toplam:
+  **36.803.437.443 token**.
+- Ana corpus: train tekil **14.164.296.907**; holdout 3.139.070 doküman /
+  **835.894.456** token (indekse girmez).
+- Staging: 51.675.327 doküman / 23.324.241.141 token.
+  - Ana corpus train ile kesişim: 1.984.626 doküman / 357.767.808 token.
+  - **Holdout ile kesişim: 114.411 doküman / 18.934.306 token** (EN 114.383,
+    TR 28) - staging'deki bu dokümanlar eğitim indeksine alınmamalı.
+  - Staging içi kopya: 9.861.138 doküman / 308.398.491 token.
+- Kaynak ölçümü (düzeltilmiş koşu): duvar **822,5 s**, CPU **1.263,2 s**
+  (~1,54 çekirdek), **peak RAM 3.023 MB**.
+- Rapor: `docs/v6-global-dedup.json` (global_unique_tokens + not).
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
