@@ -82,6 +82,8 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out-json", type=Path, default=None)
     ap.add_argument("--work", type=Path, default=None)
+    ap.add_argument("--equal-text", action="store_true",
+                    help="her vocab tam 1 epoch metin gorur (adim = token/(batch*seq))")
     args = ap.parse_args()
 
     work = args.work or (Path(r"C:\Users\agnes\AppData\Local\Temp\opencode") / "equal_flop")
@@ -108,13 +110,23 @@ def main() -> int:
         eval_tokens = encode_all(vocab, eval_text)
         # Esit metin: ayni metni kapsayacak adim sayisi (tokens / (batch*seq))
         steps_for_epoch = len(train_tokens) // (args.batch * args.seq)
-        steps = min(args.max_steps, max(50, steps_for_epoch))
+        steps = max(50, steps_for_epoch) if args.equal_text else \
+            min(args.max_steps, max(50, steps_for_epoch))
         config = ModelConfig(d_model=args.d_model, n_layers=args.layers, n_heads=args.heads,
                               ffn_dim=args.ffn, vocab_size=vocab.total_size,
                               max_seq_len=args.seq, n_kv_heads=args.heads)
         torch.manual_seed(args.seed)
         model = CausalTransformer(config).to(device)
         optim = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
+        warmup = max(10, steps // 20)
+
+        def lr_factor(s: int) -> float:
+            if s < warmup:
+                return (s + 1) / warmup
+            progress = min(1.0, (s - warmup) / max(1, steps - warmup))
+            return 0.1 + 0.9 * 0.5 * (1 + np.cos(np.pi * progress))
+
+        sched = torch.optim.lr_scheduler.LambdaLR(optim, lr_factor)
         rng = random.Random(args.seed)
         t0 = time.time()
         model.train()
@@ -127,6 +139,7 @@ def main() -> int:
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optim.step()
+            sched.step()
             if step % 250 == 0:
                 print(f"  V={v} step {step}/{steps} loss {loss.item():.4f}", flush=True)
         train_time = time.time() - t0
