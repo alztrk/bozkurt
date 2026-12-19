@@ -39,10 +39,27 @@ Daha önceki pilotlarda görülen yüksek kayıp değerleri, adım bazlı batch
 varyansıdır (loss sd ~1,6 nat); gerçek bir kararsızlık kanıtı yok. Warmup+cosine
 sonrası grad norm da kontrollü.
 
+## 150M ölçeği (T4, FP16, 1 seed)
+
+Aynı protokol, `150m` model, T4 15,6GB, FP16 + GradScaler. Ham veri:
+`docs/v6-tokenizer-quality-150m.json`.
+
+| Vocab | Parametre | Adım | BPB TR | BPB EN | BPB ort. | MFU | Peak VRAM |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 8K | 143,46M | 119 | 2,9612 | 3,9444 | 3,4528 | 0,360 | 6,2 GB |
+| 12K | 146,53M | 116 | 2,8916 | 3,8751 | 3,3834 | 0,312 | 6,4 GB |
+| 16K | 149,60M | 114 | 2,9924 | 3,8111 | 3,4018 | 0,313 | 6,6 GB |
+| 24K | 155,74M | 109 | 2,7197 | 3,7607 | 3,2402 | 0,315 | 6,9 GB |
+| 32K | 161,89M | 105 | 2,6835 | 3,7247 | **3,2041** | 0,318 | 7,3 GB |
+
+Yorum: 150M'da ortalama BPB vocab ile iyileşiyor (32K en iyi; TR −9,4%,
+EN −5,6% 8K→32K). Bu, 50M'daki EN kötüleşmesiyle çelişir. Ancak bu koşu
+**tek seed ve yalnız 105–119 adım** (430–487K token) olduğundan delil zayıftır;
+BPB farkları (~0,2) seed gürültüsüyle karışabilir. MFU %31–36, VRAM 6,2–7,3GB.
+
 ## Sınırlılıklar
 
-- Yalnız 2 seed, fp32, 50M model, tek veri karışımı; BPB farkları için daha çok
-  seed gerekir.
-- 150M ölçeği T4 üzerinde FP16 ile ayrıca koşuluyor; sonuç gelince bu rapora
-  eklenecek.
+- 50M: yalnız 2 seed, fp32. 150M: 1 seed, fp16, çok kısa koşu. BPB farkları
+  için daha çok seed ve daha uzun eğitim gerekir.
+- İki ölçek farklı sonuç verdiği için vocab kararı bu verilerle kesinleştirilemez.
 - Bu rapor karar vermez; ölçümü kaydeder.
