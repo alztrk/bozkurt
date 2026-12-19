@@ -245,10 +245,15 @@ def render_row(row, args) -> str:
 
 
 def load_meta_hashes(paths) -> set[str]:
+    """ingest_meta.json (docs_meta hash'leri) veya düz hash listesi (.txt) yükler."""
     hashes: set[str] = set()
     for meta_path in paths:
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        extra = {d["hash"] for d in meta.get("docs_meta") or [] if d.get("hash")}
+        if meta_path.suffix == ".json":
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            extra = {d["hash"] for d in meta.get("docs_meta") or [] if d.get("hash")}
+        else:
+            extra = {line.strip() for line in meta_path.read_text(encoding="utf-8").splitlines()
+                     if line.strip()}
         hashes |= extra
         print(f"dedup meta {meta_path.name}: {len(extra):,} hash")
     return hashes
@@ -368,6 +373,7 @@ def main() -> int:
     else:
         row_iter = ds
 
+    accepted_hashes: list[str] = []
     skip = args.seed_skip
     raw_rows = 0
     for row in row_iter:
@@ -416,6 +422,7 @@ def main() -> int:
             rej("duplicate")
             continue
         seen.add(h)
+        accepted_hashes.append(h)
         category = classify(text, args.lang) if args.classify else "general"
         split = "eval" if holdout_mod and int(h[:8], 16) % holdout_mod == 0 else "train"
         w = writer_for(args.lang, category, split)
@@ -437,6 +444,16 @@ def main() -> int:
     for writer in writers.values():
         writer.flush()
     state_path.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+    # Gelecekteki cross-corpus dedup icin kabul edilen dokuman hash'leri.
+    meta_path = args.out / "ingest_meta.json"
+    previous_meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    docs_meta = (previous_meta.get("docs_meta") or []) + \
+        [{"hash": h} for h in accepted_hashes]
+    meta_tmp = meta_path.with_suffix(".json.tmp")
+    meta_tmp.write_text(json.dumps({"dataset": args.dataset, "config": args.config,
+                                    "lang": args.lang, "stats": state,
+                                    "docs_meta": docs_meta}, ensure_ascii=False), encoding="utf-8")
+    meta_tmp.replace(meta_path)
     print(json.dumps({k: state[k] for k in ("seen", "accepted", "rejected", "by_source")},
                      ensure_ascii=False)[:1200])
 
