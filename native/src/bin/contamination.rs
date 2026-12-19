@@ -13,6 +13,7 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -71,6 +72,7 @@ struct BenchStats {
     norm_docs: u64,
     ngram_docs: u64,
     strong_docs: u64,
+    strong_tokens: u64,
     ngram_hits: u64,
     max_hits: u64,
     max_coverage: f64,
@@ -89,6 +91,7 @@ fn main() -> Result<(), String> {
     let min_run: u32 = get("--min-run").and_then(|s| s.parse().ok()).unwrap_or(10);
     let max_docs: usize = get("--max-docs").and_then(|s| s.parse().ok()).unwrap_or(0);
     let out_json = get("--out");
+    let exclude_index = get("--exclude-index").map(std::path::PathBuf::from);
     let workers: usize = get("--workers").and_then(|s| s.parse().ok()).unwrap_or(8);
 
     let vocab = read_vocab(Path::new(&vocab_path))?;
@@ -125,11 +128,17 @@ fn main() -> Result<(), String> {
     let n_bench = names.len();
     let files = collect_btok_files(Path::new(&corpus_dir))?;
     let results: Mutex<Vec<BenchStats>> = Mutex::new(vec![BenchStats::default(); names.len()]);
+    let exclusion: Option<Mutex<BufWriter<fs::File>>> = match &exclude_index {
+        Some(path) => Some(Mutex::new(BufWriter::new(
+            fs::File::create(path).map_err(|e| format!("dislama indeksi: {e}"))?))),
+        None => None,
+    };
     let next = AtomicUsize::new(0);
     let docs_done = AtomicU64::new(0);
     let tokens_done = AtomicU64::new(0);
     std::thread::scope(|scope| -> Result<(), String> {
         let doc_sizes = &doc_sizes;
+        let exclusion_ref = &exclusion;
         let mut handles = Vec::new();
         for _ in 0..workers.max(1) {
             let next = &next;
@@ -193,6 +202,13 @@ fn main() -> Result<(), String> {
                             }
                             if max_run >= min_run && n >= strong && coverage >= min_coverage {
                                 local[id].strong_docs += 1;
+                                local[id].strong_tokens += inner.len() as u64;
+                                if let Some(w) = exclusion_ref {
+                                    let mut guard = w.lock().unwrap();
+                                    guard.write_all(&(i as u32).to_le_bytes()).map_err(|e| e.to_string())?;
+                                    guard.write_all(&(start as u32).to_le_bytes()).map_err(|e| e.to_string())?;
+                                    guard.write_all(&((end - start) as u32).to_le_bytes()).map_err(|e| e.to_string())?;
+                                }
                             }
                         }
                     }
@@ -203,6 +219,7 @@ fn main() -> Result<(), String> {
                     guard[id].norm_docs += stats.norm_docs;
                     guard[id].ngram_docs += stats.ngram_docs;
                     guard[id].strong_docs += stats.strong_docs;
+                    guard[id].strong_tokens += stats.strong_tokens;
                     guard[id].ngram_hits += stats.ngram_hits;
                     guard[id].max_hits = guard[id].max_hits.max(stats.max_hits);
                     if stats.max_coverage > guard[id].max_coverage {
@@ -234,6 +251,7 @@ fn main() -> Result<(), String> {
             "normalize_exact_docs": s.norm_docs,
             "ngram_docs": s.ngram_docs,
             "strong_ngram_docs": s.strong_docs,
+            "strong_tokens": s.strong_tokens,
             "ngram_hits": s.ngram_hits,
             "max_hits_per_doc": s.max_hits,
             "max_coverage": (s.max_coverage * 10000.0).round() / 10000.0,
@@ -258,6 +276,8 @@ fn main() -> Result<(), String> {
     }
     Ok(())
 }
+
+
 
 
 
