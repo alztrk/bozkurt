@@ -265,6 +265,19 @@ sentetik olması ve doğrulanabilir hata içermesi nedeniyle. Bağımsız aritme
 doğrulayıcı yazılırsa hatalı alt küme elenerek geri alınabilir. Kullanılabilir
 havuz bu nedenle 13,65M daha az sayılmalıdır: **~24,798B** (karantina hariç).
 
+### Tur 1q: scraping altyapısı gerçek kullanım + entegrasyon dokümanı
+
+- `scrape.py` OpenStax Calculus Volume 1 üzerinde çalıştırıldı (robots.txt
+  uyumlu, host başına 1 s hız sınırı, CC BY 4.0 lisans kaydı): 6 sayfa
+  çekildi, 172.445 bayt ana içerik, 0 karantina; ardından 16K tokenizer ile
+  tokenize edildi → **75.302 token** (`openstax_calc_v1`).
+- `docs/v6-corpus-integration.md` yazıldı: snapshot sabitleme, SHA256SUMS,
+  cross-corpus exact + MinHash near-dup, tokenizer fingerprint ve BTID
+  doğrulaması, train/eval izolasyonu, atomik indeks güncellemesi, rollback,
+  dağılım denetimi ve tokenizer değişimi prosedürü.
+- Güncel havuz: **TR 13.237B / EN 11.622B / toplam 24.859B**
+  (karantina hariç kullanılabilir ≈ 24.845B).
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
