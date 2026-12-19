@@ -43,9 +43,25 @@ havuzda eğitilmiş sözlüktür; yani karşılaştırma 16K'nın lehinedir.
 | 24K | 2.304 (−7,1%) | 2.117 (−9,7%) | 10.212.893 | **−8,6%** |
 | 32K | 2.199 (−11,4%) | 2.044 (−12,8%) | 9.809.829 | **−12,2%** |
 
-Sınırlılık: Rust sözlük eğitimi gerçek BPE değil (iteratif merge yok), 32MB
-örneklem kullanıldı. Gerçek BPE/Unigram ile kazanç farklı olabilir; bu tablo
-"ölçüldü" olarak yalnız bu kurulumu anlatır.
+Sınırlılık: Yukarıdaki tablo eski sezgisel sözlük eğiticisiyle üretildi
+(iteratif merge yok). Aşağıdaki tablo gerçek BPE ile aynı örneklemde ölçüldü.
+
+### Gerçek BPE (yeni `tokenizer train-bpe`, artımlı çift sayımı + tembel heap)
+
+Aynı 32MB train / held-out eval örneklemi. Eğitim süresi: 24K için **11,1 s**
+(32MB), 32K için 11,4 s.
+
+| Vocab | TR tok/kelime | EN tok/kelime | Toplam token | vs BPE-16K |
+|---|---:|---:|---:|---:|
+| BPE 16K | 2.025 | 1.613 | 8.322.799 | — |
+| BPE 24K | 1.885 | 1.520 | 7.796.077 | **−6,3%** |
+| BPE 32K | 1.798 | 1.463 | 7.470.985 | **−10,2%** |
+
+BPE-16K, mevcut sezgisel 16K v2'ye göre bile **−25,5%** token üretir
+(11.167.877 → 8.322.799). Yani asıl kazanç sözlük boyutundan değil,
+gerçek BPE algoritmasından gelir; 16K→24K→32K ek kazanç sırasıyla %6,3 ve
+%10,2'dir. Karşılaştırma aynı domain örnekleminde yapıldı; tam corpus
+üzerinde yeniden doğrulanmalı.
 
 ## Filtre (Rust `filter`)
 

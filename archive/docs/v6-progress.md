@@ -173,6 +173,25 @@ dokümanında.
   önceki dilimin bittiği satırdan (`--seed-skip 1065216`) ve
   `filtered/tr` + `tr_web_v1` metnine karşı dedup ile.
 
+### Tur 1j: gerçek BPE sözlük eğitimi
+
+`native/src/lib.rs`: `train_vocab_bpe` eklendi (kelime frekansları üzerinde
+iteratif BPE; artımlı çift sayımı, pair→kelime indeksi, tembel heap,
+deterministik eşitlik kırma). CLI: `tokenizer train-bpe <dir> <vocab>
+[vocab_size] [sample_kib]`. 20/20 Rust testi geçti (BPE roundtrip testi dahil).
+
+Held-out ölçüm (32MB train, ayrı eval shard'ları):
+
+| Vocab | TR tok/kelime | EN tok/kelime | Toplam | vs BPE-16K |
+|---|---:|---:|---:|---:|
+| BPE 16K | 2.025 | 1.613 | 8.322.799 | — |
+| BPE 24K | 1.885 | 1.520 | 7.796.077 | −6,3% |
+| BPE 32K | 1.798 | 1.463 | 7.470.985 | −10,2% |
+
+BPE-16K, mevcut sezgisel 16K v2'ye göre −25,5%. Eğitim: 24K için 11,1 s (32MB).
+Sonuç: asıl kazanç algoritmada; 24K/32K ek kazanç sağlıyor. Tam corpus
+üzerinde doğrulama ve eğitim altyapısına entegrasyon ana ajanla yapılmalı.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
