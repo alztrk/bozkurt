@@ -217,6 +217,14 @@ Güncel havuz: **TR 13.187B / EN 10.977B / toplam 24.164B** (TR/EN %54,6/%45,4).
   yeni sözlükle `encode-doc-dir` ile geçici dizine yazılıyor; sonuç per-dil
   token toplamı olarak raporlanacak ve geçici çıktı silinecek.
 
+### Tur 1m: tam-corpus BPE doğrulaması tamamlandı
+
+`data/filtered` (78GB) tamamı BPE-24K sözlüğüyle encode edildi (16.481 shard,
+29,19GB geçici çıktı; sonra silindi). Sonuç 16K v2'ye karşı: TR **−%24,8**,
+EN **−%20,6**, toplam **−%22,7** (20.277B → 15.671B). Ayrıntı:
+`docs/v6-benchmark.md`. Tokenizer değişimi eğitim altyapısıyla senkronize
+edilmeli (checkpoint uyumsuzluğu bilinçli kabul).
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
