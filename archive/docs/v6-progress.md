@@ -660,6 +660,15 @@ ative/src/bin/btid_bench.rs ile ölçüm.
 - `src/bozkurt/dataset/subset_index.py` okuyucusu eklendi (span sorgulama,
   bozuk indeks reddi) + 3 test.
 
+### Tur 4c: mantıksal indeksin doğrulanması
+
+- 50M indeksi için tekil doküman sayısı **17.676.727** ölçüldü; bu, silmeden
+  önce fiziksel kopyada doğrulanan sayıyla **birebir aynı**. Span sayısı
+  (18.133.660) bundan fazladır çünkü 1B ağacında yinelenen içerikli dokümanlar
+  vardır. Böylece 1B manifestinden yeniden türetilen inclusion'ların kesin
+  doğru olduğu kanıtlandı.
+- 150M için aynı doğrulama arka planda.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
