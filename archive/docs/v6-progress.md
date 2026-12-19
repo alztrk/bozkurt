@@ -778,6 +778,28 @@ ative/src/bin/btid_manifest.rs: bir BTID koleksiyonu için dosya başına
   hedef paya göre göreli çarpan, `max_repeat` sınırı, gerçekleşen pay raporu ve
   deterministik `WeightedShardSampler`. Fiziksel kopya yok. 4 test geçti.
 
+### Tur 6b: BTID üzerinde native exact dedup (Rust)
+
+- `native/src/bin/dedup_stats.rs`: BTID ağacını mmap ile okur, her dokümanı
+  128-bit hash'e indirir (iki bağımsız FNV varyantı), ilk görüleni tekil sayar;
+  `--index` ile mantıksal eğitim indeksini (shard_id, start, len) yazar.
+- Ölçüm (`data/tokenized_v6`, 16.481 shard):
+  - doküman: toplam **62.785.792** · tekil **48.304.502** · yinelenen **14.481.290**
+  - token: toplam 16.697.225.413 · tekil **14.911.245.913** · yinelenen
+    **1.785.979.500 (%10,70)**
+  - tekil dil dağılımı: TR 8.168.327.765 · EN 6.742.918.148
+- Mantıksal tekil indeks yazıldı: `data/dedup_v6/index.bin` +
+  `index_manifest.json` (48.304.502 doküman, 14.911.245.913 token).
+- Dedup sonrası havuz (staging değişmeden): 14.911B + 23.324B =
+  **~38,235B tekil train token**. Bu 40B'nin altındadır; kullanıcı talimatı
+  gereği otomatik yeni veri toplama başlatılmadı.
+- Global (ana corpus ↔ staging) exact dedup, iki tarafın farklı temsilleri
+  (BTID vs metin) nedeniyle henüz tamamlanmadı; staging'i nihai tokenizer ile
+  BTID'e kodlayıp tek hash uzayında karşılaştırmak gerekir (doküman: aynı iş
+  mantıksal; fiziksel yeniden yazım yok).
+- Near-dup: tam corpus BTID üzerinde henüz yok; `dedup_audit` metin bekliyor
+  (örnek: TR web 1,03M kayıtta %2,33 doğrulanmış).
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
