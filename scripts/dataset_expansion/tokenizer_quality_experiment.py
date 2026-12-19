@@ -42,7 +42,7 @@ from bozkurt.dataset.vocab import Vocab  # noqa: E402
 from bozkurt.model.transformer import CausalTransformer  # noqa: E402
 
 TOKENIZER = Path(r"D:\projects\bozkurt-dataset\native\target\release\tokenizer.exe")
-PEAK_TFLOPS = {"fp32": 12.74, "bf16": 25.6}  # RTX 3060 (GA106) yaklasik tepe
+PEAK_TFLOPS = {"fp32": 12.74, "bf16": 25.6, "fp16": 65.0}  # 3060 fp32/bf16; T4 fp16 yaklasik tepe
 
 
 def read_text(directory: Path) -> str:
@@ -119,7 +119,7 @@ def main() -> int:
     ap.add_argument("--seq", type=int, default=256)
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--lr", type=float, default=2e-4)
-    ap.add_argument("--precision", choices=("fp32", "bf16"), default="fp32")
+    ap.add_argument("--precision", choices=("fp32", "bf16", "fp16"), default="fp32")
     ap.add_argument("--ce-mode", choices=("naive", "chunked"), default="naive",
                     help="chunked: LM basini parca parca hesaplar (logit matrisi materialize edilmez)")
     ap.add_argument("--out-json", type=Path, default=None)
@@ -142,7 +142,8 @@ def main() -> int:
     eval_bytes = {k: len(v.encode("utf-8")) for k, v in eval_sets.items()}
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    autocast_dtype = torch.bfloat16 if (args.precision == "bf16" and device.type == "cuda") else None
+    autocast_dtype = (torch.bfloat16 if args.precision == "bf16" else torch.float16) \
+        if (args.precision in ("bf16", "fp16") and device.type == "cuda") else None
     print(f"device {device} precision {args.precision} model {args.model_size} regime {args.regime}")
 
     results = []
@@ -184,6 +185,8 @@ def main() -> int:
                 return 0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * progress))
 
             sched = torch.optim.lr_scheduler.LambdaLR(optim, lr_factor)
+            scaler = torch.amp.GradScaler("cuda", enabled=(autocast_dtype == torch.float16)) \
+                if device.type == "cuda" else None
             rng = random.Random(seed)
             model.train()
             if device.type == "cuda":
@@ -201,9 +204,16 @@ def main() -> int:
                         logits = model(x)
                         loss = F.cross_entropy(logits.reshape(-1, config.vocab_size), y.reshape(-1))
                 optim.zero_grad(set_to_none=True)
-                loss.backward()
-                gnorm = float(torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0))
-                optim.step()
+                if scaler is not None:
+                    scaler.scale(loss).backward()
+                    scaler.unscale_(optim)
+                    gnorm = float(torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0))
+                    scaler.step(optim)
+                    scaler.update()
+                else:
+                    loss.backward()
+                    gnorm = float(torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0))
+                    optim.step()
                 sched.step()
                 if args.spike_log:
                     spike_rows.append((step, float(loss), gnorm, optim.param_groups[0]["lr"],
@@ -250,4 +260,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
 
