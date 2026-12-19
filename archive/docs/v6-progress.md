@@ -145,6 +145,18 @@ koleksiyonda tutuldu ve ana pretraining havuzuna karıştırılmadı.
 
 Güncel havuz: **TR 11.280B / EN 10.907B / toplam 22.187B**.
 
+### Tur 1h: subset fazlalığının silinmesi (42.23 GB)
+
+Uzun süren Python kimlik taraması (disk I/O'da saatler) durduruldu; yerine
+`native/src/bin/subset_identity.rs` yazıldı: BTID ağacını sıralı okur, her
+dokümanı (BOS..EOS) 64-bit hash'e indirir ve iki ağacın kümelerini karşılaştırır.
+Sonuç: 1b ile 300m, 500m ve 750m için **`esit: true`, yalniz_a=0, yalniz_b=0**
+(38.655.194 doküman, 37.589.090 tekil). Ardından
+`logical_subset.py --plan --keep 1b --apply-delete` ile üç dizin silindi:
+**42.23 GB mantıksal, 39.4 GiB fiilen boşaldı**. Kalan subsetler: 50m, 150m,
+1b, data50m4, holdout ve .packed dosyaları. Geri alma komutu benchmark
+dokümanında.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
