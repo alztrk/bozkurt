@@ -65,6 +65,8 @@ def main() -> int:
     ap.add_argument("--tokenizer-bin", type=Path, required=True)
     ap.add_argument("--dedup-math-dir", type=Path, default=None,
                     help="mevcut filtreli math dizinine karsi exact dedup")
+    ap.add_argument("--dedup-meta", type=Path, nargs="*", default=[],
+                    help="ingest_meta.json dosyalari: daha once islenmis dokumanlara karsi dedup")
     ap.add_argument("--shard-records", type=int, default=2000)
     ap.add_argument("--seed-skip", type=int, default=0, help="atlanan ham satir sayisi")
     ap.add_argument("--vocab", type=Path, default=None)
@@ -73,7 +75,12 @@ def main() -> int:
     from datasets import load_dataset
 
     forbidden = scan_existing_hashes(args.dedup_math_dir) if args.dedup_math_dir else set()
-    print(f"mevcut math havuzu hash'leri: {len(forbidden)}")
+    for meta_path in args.dedup_meta:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        extra = {d["hash"] for d in meta.get("docs_meta") or [] if d.get("hash")}
+        forbidden |= extra
+        print(f"dedup meta {meta_path.name}: {len(extra):,} hash")
+    print(f"mevcut math havuzu hash'leri: {len(forbidden):,}")
 
     ds = load_dataset("HuggingFaceTB/finemath", args.config, split="train", streaming=True)
     train_dir = args.out / "text" / "en" / "math"
