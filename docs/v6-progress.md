@@ -71,6 +71,24 @@ doğrulandıktan sonra silme yapılacak.
   başlatıldı: 1.000.000 doküman hedefi (~1B token), mevcut TR havuzuna karşı
   dedup ile. Sonuç `tr_web_v1.log`.
 
+### Tur 1c: tokenizer trie optimizasyonu (native/src/lib.rs)
+
+Değişiklik: `Vocab` içindeki `HashMap<Vec<u8>,u16>` + 11'e kadar hash araması yapan
+`longest_match`, düz dizili trie ile değiştirildi (sıralı kenar dizisi + kök için
+256 girişli yoğun tablo). `encode_into` eklendi, `encode`/`encode_document`
+kapasite ayırıyor. Token ID'leri ve çıktı birebir korunur.
+
+Ölçüm (111.8 MB, 12 FineMath shard'ı, 43.912.880 token):
+
+| Yol | Önce | Sonra | Kazanç |
+|---|---:|---:|---:|
+| 1 worker | 9.63M tok/s (4.56 s) | **26.68M tok/s (1.65 s)** | **2.77×** |
+| 8 worker | 49.86M tok/s (0.88 s) | **118.76M tok/s (0.37 s)** | **2.38×** |
+
+Doğruluk: `cargo test --release` → 19/19 geçti; eski ve yeni binary'nin 12 çıktı
+shard'ı sha256 ile karşılaştırıldı → **0 fark**. "Önce" binary'si aynı dalın
+değişiklik öncesi kodundan derlendi (`native/target` ayrı, ana repo etkilenmedi).
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
