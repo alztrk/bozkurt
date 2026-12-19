@@ -70,6 +70,28 @@ def test_spatial_coordinates_match_moves():
     assert checked > 50
 
 
+def test_logical_subset_plan_groups_equivalent_manifests(tmp_path):
+    import json
+
+    from dataset_expansion.logical_subset import plan, scan
+
+    base = {"pool_tokens": 1000, "seed": 0, "vocab_fingerprint": 7,
+            "unique_fraction_of_pool": 1.0, "unique_tokens": 1000, "holdout_tokens": 10}
+    for name, epochs in (("a", 1), ("b", 2), ("c", 3)):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "manifest.json").write_text(json.dumps({**base, "recommended_epochs": epochs}))
+    half = tmp_path / "half"
+    half.mkdir()
+    (half / "manifest.json").write_text(json.dumps({**base, "unique_fraction_of_pool": 0.5,
+                                                     "unique_tokens": 500}))
+    entries = scan(tmp_path)
+    p = plan(entries, {"c"})
+    assert {r["name"] for r in p["redundant"]} == {"a", "b"}
+    assert all(r["canonical"] == "c" for r in p["redundant"])
+    assert "half" not in {r["name"] for r in p["redundant"]}
+
+
 def test_skeleton_ignores_numbers():
     assert skeleton("x = 42 ve 7") == skeleton("x = 5 ve 99")
 
