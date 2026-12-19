@@ -137,6 +137,37 @@ def test_verify_arith_catches_bad_chains_and_units():
     assert verify_record("Bu metinde hesap yok.")[0] == "unchecked"
 
 
+def test_fetch_rendered_invokes_browser_and_handles_errors(monkeypatch):
+    import subprocess as sp
+
+    from dataset_expansion import scrape as sc
+
+    calls = {}
+
+    class Fake:
+        def __init__(self, rc, stdout, stderr=b""):
+            self.returncode, self.stdout, self.stderr = rc, stdout, stderr
+
+    def fake_run(argv, capture_output, timeout):
+        calls["argv"], calls["timeout"] = argv, timeout
+        return Fake(0, b"<html>rendered</html>")
+
+    monkeypatch.setattr(sc.subprocess, "run", fake_run)
+    data, ctype, status = sc.fetch_rendered("obscura.exe", "https://a.example/x", 7)
+    assert data == b"<html>rendered</html>" and ctype == "text/html" and status == 200
+    assert calls["argv"] == ["obscura.exe", "fetch", "https://a.example/x", "--dump", "html", "--quiet"]
+    assert calls["timeout"] == 37
+
+    monkeypatch.setattr(sc.subprocess, "run", lambda *a, **k: Fake(1, b"", b"boom"))
+    assert sc.fetch_rendered("obscura.exe", "https://a.example/y", 5) == (b"", "boom", 0)
+
+    def timeout_run(*a, **k):
+        raise sp.TimeoutExpired(cmd="obscura", timeout=1)
+
+    monkeypatch.setattr(sc.subprocess, "run", timeout_run)
+    assert sc.fetch_rendered("obscura.exe", "https://a.example/z", 5) == (b"", "timeout", 0)
+
+
 def test_skeleton_ignores_numbers():
     assert skeleton("x = 42 ve 7") == skeleton("x = 5 ve 99")
 
