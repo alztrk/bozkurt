@@ -108,6 +108,22 @@ Girdi: 55.7MB metin, kabul edilen 34.7MB.
 Not: ilk dedup koşusu soğuk disk önbelleğiyle 9,67 s sürdü; ikincisi 4,74 s.
 Disk IOPS henüz ölçülmedi.
 
+## Depolama sıkıştırma (BTID + zstd)
+
+`compress_btid.py`, OpenWebMath tokenized koleksiyonu (58 shard):
+
+| Metrik | Değer |
+|---|---:|
+| Girdi | 516,66 MB |
+| Çıktı (zstd seviye 12) | 256,05 MB |
+| Oran | **2,02×** |
+| Süre | 27,4 s (18,9 MB/s) |
+| Roundtrip doğrulama | **58/58 kayıpsız** |
+
+Karşılaştırma: `pack` formatı 6,30× sıkıştırıyor (doküman bazlı paketleme) ama
+rastgele erişim BTID kadar kolay değil. Öneri: uzun vadeli arşivde yüksek oran
+için `pack`; shard bazında rastgele erişim gerekiyorsa BTID+zstd (2,02×).
+
 ## Disk
 
 | Metrik | Değer |
