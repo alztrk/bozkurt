@@ -1,0 +1,385 @@
+"""Birlesik Hugging Face veri ingest'i (metin, matematik, SFT, cok-tur).
+
+Tek giris noktasi; eski `ingest_hf_text/finemath/openwebmath/tr_numina`
+betiklerinin tum yeteneklerini kapsar:
+
+- streaming (`datasets`), `--seed-skip` ile atlama
+- dil (`--lang-field/--lang`), skor (`--score-column/--min-score`,
+  `--max-score-column/--max-score`), deger (`--match-column/--match-values`),
+  zorunlu alan (`--require alan=deger`, tekrarlanabilir) filtreleri
+- metin secimi: `--text-column`, `--instruction-column/--input-column/
+  --output-column`, `--messages-column` (cok-tur) veya `--render-template`
+- kalite kapisi (`--min-chars/--max-chars/--min-words/--min-alpha`)
+- exact dedup: kosu icinde + `--dedup-dirs` (metin) + `--dedup-meta`
+  (ingest_meta.json hash'leri)
+- %5 holdout (eval) ayrimi, `--classify` ile history/culture/general yonlendirme
+- uzunluk-onekli ikili kayitlar + Rust `encode_docs` ile BTID ve kayit basina sayim
+- resume (`state.json`), disk guard (15GB), atomik yazim
+
+Kullanim ornekleri:
+  python scripts/dataset_expansion/ingest.py --out <dir> --dataset finemath \\
+    --config finemath-3plus --lang en --max-docs 100000 \\
+    --dedup-meta <dir>/ingest_meta.json --dedup-dirs data/filtered/en/math \\
+    --tokenizer-bin <native>/tokenizer.exe --vocab data/tokenizer_16k_v2.vocab
+  python scripts/dataset_expansion/ingest.py --out <dir> --dataset merve/turkish_instructions \\
+    --lang tr --instruction-column talimat --output-column "çıktı" --min-chars 80 --min-words 8 ...
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "src"))
+
+from dataset_expansion.pack import norm_hash, scan_existing_hashes  # noqa: E402
+
+MIN_FREE_BYTES = 15 * 1024 ** 3
+
+
+def load_env_file() -> None:
+    """.env dosyasini ortama yukler (HF_TOKEN vb.); mevcut degiskenleri ezmez.
+
+    Aranan yerler: repo koku ve calisma dizini. `.env` git'e girmez.
+    """
+    for candidate in (ROOT / ".env", Path.cwd() / ".env"):
+        if not candidate.exists():
+            continue
+        for line in candidate.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+load_env_file()
+BANNED = ["gsm8k", "hendrycks", "math-500", "math500", "minerva_math",
+          "svamp", "mathqa", "putnam bench", "aime 202", "amc 202"]
+
+
+# ------------------------------------------------------------------ kalite
+
+def quality_text(text: str, min_chars: int, max_chars: int, min_words: int,
+                 min_alpha: float = 0.45) -> tuple[bool, str]:
+    if len(text) < min_chars:
+        return False, "too_short"
+    if len(text) > max_chars:
+        return False, "too_large"
+    if len(text.split()) < min_words:
+        return False, "too_few_words"
+    alpha = sum(c.isalpha() for c in text) / max(1, len(text))
+    if alpha < min_alpha:
+        return False, "low_alpha"
+    lines = [line for line in text.splitlines() if line.strip()]
+    if lines and len(set(lines)) / len(lines) < 0.5:
+        return False, "repeated_lines"
+    low = text.lower()
+    if any(b in low for b in BANNED):
+        return False, "benchmark_marker"
+    if "\x00" in text or "\ufffd" in text:
+        return False, "encoding"
+    return True, "ok"
+
+
+# ------------------------------------------------------------------ yazim
+
+class BinaryShardWriter:
+    """Uzunluk-onekli ikili shard yazari: [u32 LE uzunluk][UTF-8 metin]."""
+
+    def __init__(self, directory: Path, max_bytes: int = 4 * 1024 * 1024):
+        self.directory = directory
+        self.directory.mkdir(parents=True, exist_ok=True)
+        idxs = [int(m.group(1)) for p in directory.glob("shard_*.bin")
+                if (m := re.search(r"(\d+)", p.stem))]
+        self.index = (max(idxs) + 1) if idxs else 0
+        self.max_bytes = max_bytes
+        self.buf = bytearray()
+
+    def add(self, text: str) -> int:
+        data = text.encode("utf-8")
+        self.buf += struct.pack("<I", len(data))
+        self.buf += data
+        return self.index
+
+    def maybe_flush(self) -> None:
+        if len(self.buf) >= self.max_bytes:
+            self.flush()
+
+    def flush(self) -> None:
+        if not self.buf:
+            return
+        path = self.directory / f"shard_{self.index:05d}.bin"
+        tmp = path.with_suffix(".bin.tmp")
+        tmp.write_bytes(bytes(self.buf))
+        tmp.replace(path)
+        self.index += 1
+        self.buf = bytearray()
+
+
+def find_native(name: str) -> Path | None:
+    for candidate_name in (name + ".exe", name):
+        candidate = ROOT / "native" / "target" / "release" / candidate_name
+        if candidate.exists():
+            return candidate
+    return None
+
+
+# ------------------------------------------------------------------ ana akis
+
+def classify(text: str, lang: str) -> str:
+    from download_corpus import CULTURE_KEYWORDS, HISTORY_KEYWORDS, contains_keyword
+
+    head = text[:4000]
+    if contains_keyword(head, HISTORY_KEYWORDS.get(lang, [])):
+        return "history"
+    if contains_keyword(head, CULTURE_KEYWORDS.get(lang, [])):
+        return "culture"
+    return "general"
+
+
+def render_row(row, args) -> str:
+    if args.render_template:
+        return args.render_template.format(**row).strip()
+    if args.messages_column:
+        msgs = row.get(args.messages_column)
+        if isinstance(msgs, str):
+            try:
+                msgs = ast.literal_eval(msgs)
+            except (ValueError, SyntaxError):
+                msgs = []
+        parts = []
+        for m in msgs or []:
+            role, content = m.get("role"), str(m.get("content") or "").strip()
+            if not content:
+                continue
+            if role == "user":
+                parts.append(f"### Instruction:\n{content}")
+            elif role == "assistant":
+                parts.append(f"### Response:\n{content}")
+            else:
+                parts.append(content)
+        return "\n\n".join(parts)
+    if args.instruction_column:
+        instr = str(row.get(args.instruction_column) or "").strip()
+        inp = str(row.get(args.input_column) or "").strip() if args.input_column else ""
+        outp = str(row.get(args.output_column) or "").strip() if args.output_column else ""
+        if inp in ("None", "nan"):
+            inp = ""
+        return f"### Instruction:\n{instr}" + (f"\n\n{inp}" if inp else "") + \
+               f"\n\n### Response:\n{outp}"
+    return str(row.get(args.text_column) or "").strip()
+
+
+def load_meta_hashes(paths) -> set[str]:
+    hashes: set[str] = set()
+    for meta_path in paths:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        extra = {d["hash"] for d in meta.get("docs_meta") or [] if d.get("hash")}
+        hashes |= extra
+        print(f"dedup meta {meta_path.name}: {len(extra):,} hash")
+    return hashes
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Birlesik HF veri ingest'i")
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--dataset", required=True)
+    ap.add_argument("--config", default=None)
+    ap.add_argument("--split", default="train")
+    ap.add_argument("--lang", required=True, choices=("tr", "en"))
+    ap.add_argument("--lang-field", default=None)
+    ap.add_argument("--max-docs", type=int, required=True)
+    ap.add_argument("--seed-skip", type=int, default=0)
+    ap.add_argument("--batch-rows", type=int, default=256,
+                    help="satirlari N'lik gruplar halinde iste (datasets satir basina donusum yukunu azaltir)")
+    # metin secimi
+    ap.add_argument("--text-column", default="text")
+    ap.add_argument("--instruction-column", default=None)
+    ap.add_argument("--input-column", default=None)
+    ap.add_argument("--output-column", default=None)
+    ap.add_argument("--messages-column", default=None)
+    ap.add_argument("--render-template", default=None,
+                    help="satir alanlariyla Python format sablonu (or. '{problem}\\n\\nCozum: {solution}')")
+    # filtreler
+    ap.add_argument("--require", action="append", default=[],
+                    help="alan=deger (tekrarlanabilir; or. problem_is_valid=Evet)")
+    ap.add_argument("--score-column", default=None)
+    ap.add_argument("--min-score", type=float, default=None)
+    ap.add_argument("--max-score-column", default=None)
+    ap.add_argument("--max-score", type=float, default=None)
+    ap.add_argument("--match-column", default=None)
+    ap.add_argument("--match-values", nargs="*", default=None)
+    # kalite
+    ap.add_argument("--min-chars", type=int, default=500)
+    ap.add_argument("--max-chars", type=int, default=60000)
+    ap.add_argument("--min-words", type=int, default=60)
+    ap.add_argument("--min-alpha", type=float, default=0.45)
+    # dedup / cikti
+    ap.add_argument("--dedup-dirs", nargs="*", type=Path, default=[])
+    ap.add_argument("--dedup-meta", nargs="*", type=Path, default=[])
+    ap.add_argument("--classify", action="store_true")
+    ap.add_argument("--holdout-percent", type=float, default=5.0)
+    ap.add_argument("--shard-records", type=int, default=2000)
+    ap.add_argument("--tokenizer-bin", type=Path, required=True)
+    ap.add_argument("--vocab", type=Path, required=True)
+    ap.add_argument("--seed", type=int, default=0)
+    args = ap.parse_args()
+
+    free = shutil.disk_usage(args.out.anchor or ".").free
+    if free < MIN_FREE_BYTES:
+        raise SystemExit(f"disk guard: {free/1e9:.1f}GB < 15GB")
+    if not args.vocab.exists():
+        raise SystemExit(f"vocab yok: {args.vocab}")
+    encoder = find_native("encode_docs")
+    if encoder is None:
+        raise SystemExit("native encode_docs bulunamadi (cargo build --release)")
+
+    state_path = args.out / "state.json"
+    state = {"accepted": 0, "seen": 0, "rejected": {}, "by_source": {}}
+    if state_path.exists():
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        print(f"resume: kabul edilmis {state['accepted']} dokuman")
+
+    forbidden: set[str] = set()
+    for d in args.dedup_dirs:
+        h = scan_existing_hashes(d)
+        print(f"dedup {d}: {len(h):,} hash")
+        forbidden |= h
+    forbidden |= load_meta_hashes(args.dedup_meta)
+
+    from datasets import load_dataset
+
+    ds = load_dataset(args.dataset, args.config, split=args.split, streaming=True) \
+        if args.config else load_dataset(args.dataset, split=args.split, streaming=True)
+
+    writers: dict[tuple[str, str], BinaryShardWriter] = {}
+    seen: set[str] = set(forbidden)
+    start_accepted = state["accepted"]
+    target = start_accepted + args.max_docs
+    requires = []
+    for item in args.require:
+        key, _, value = item.partition("=")
+        requires.append((key.strip(), value.strip()))
+    holdout_mod = max(1, int(round(100 / args.holdout_percent))) if args.holdout_percent > 0 else 0
+
+    def rej(key: str) -> None:
+        state["rejected"][key] = state["rejected"].get(key, 0) + 1
+
+    def writer_for(lang: str, category: str, split: str) -> BinaryShardWriter:
+        key = (category, split)
+        if key not in writers:
+            base = args.out / ("eval_text" if split == "eval" else "text") / lang / category
+            writers[key] = BinaryShardWriter(base)
+        return writers[key]
+
+    if args.batch_rows > 1:
+        def _rows():
+            for batch in ds.batch(args.batch_rows):
+                keys = list(batch.keys())
+                for values in zip(*(batch[k] for k in keys)):
+                    yield dict(zip(keys, values))
+        row_iter = _rows()
+    else:
+        row_iter = ds
+
+    skip = args.seed_skip
+    for row in row_iter:
+        if skip > 0:
+            skip -= 1
+            continue
+        state["seen"] += 1
+        if args.lang_field and row.get(args.lang_field) not in (None, args.lang):
+            rej(f"lang:{row.get(args.lang_field)}")
+            continue
+        if any(str(row.get(k)) != v for k, v in requires):
+            rej("require_failed")
+            continue
+        if args.score_column and args.min_score is not None:
+            try:
+                if float(row.get(args.score_column)) < args.min_score:
+                    rej("low_score")
+                    continue
+            except (TypeError, ValueError):
+                rej("score_missing")
+                continue
+        if args.max_score_column and args.max_score is not None:
+            try:
+                if float(row.get(args.max_score_column)) > args.max_score:
+                    rej("high_score")
+                    continue
+            except (TypeError, ValueError):
+                rej("score_missing")
+                continue
+        if args.match_column and args.match_values:
+            value = str(row.get(args.match_column))
+            if value not in args.match_values:
+                rej(f"match:{value[:40]}")
+                continue
+        text = render_row(row, args)
+        ok, reason = quality_text(text, args.min_chars, args.max_chars,
+                                  args.min_words, args.min_alpha)
+        if not ok:
+            rej(reason)
+            continue
+        h = norm_hash(text)
+        if h in seen:
+            rej("duplicate")
+            continue
+        seen.add(h)
+        category = classify(text, args.lang) if args.classify else "general"
+        split = "eval" if holdout_mod and int(h[:8], 16) % holdout_mod == 0 else "train"
+        w = writer_for(args.lang, category, split)
+        w.add(text)
+        w.maybe_flush()
+        src = str(row.get("source") or "?")
+        state["by_source"][src] = state["by_source"].get(src, 0) + 1
+        state["accepted"] += 1
+        if state["accepted"] % 5000 == 0:
+            for writer in writers.values():
+                writer.flush()
+            tmp = state_path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+            tmp.replace(state_path)
+            print(f"  {state['accepted']:,} kabul (bu kosu: "
+                  f"{state['accepted']-start_accepted:,}/{args.max_docs})", flush=True)
+        if state["accepted"] >= target:
+            break
+    for writer in writers.values():
+        writer.flush()
+    state_path.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps({k: state[k] for k in ("seen", "accepted", "rejected", "by_source")},
+                     ensure_ascii=False)[:1200])
+
+    # Rust encode_docs: her .bin -> .btok + sayim
+    for (category, split), _ in sorted(writers.items()):
+        tdir = args.out / ("eval_text" if split == "eval" else "text") / args.lang / category
+        bdir = args.out / ("eval" if split == "eval" else "tokenized") / args.lang / category
+        bdir.mkdir(parents=True, exist_ok=True)
+        for bin_path in sorted(tdir.glob("*.bin")):
+            csvp = tdir / f"{bin_path.stem}.counts.csv"
+            proc = subprocess.run([str(encoder), str(args.vocab), str(bin_path),
+                                   str(bdir / f"{bin_path.stem}.btok"), str(csvp)],
+                                  capture_output=True, text=True)
+            if proc.returncode:
+                print(proc.stderr[-800:])
+                return proc.returncode
+        toks = sum((p.stat().st_size - 20) // 2 for p in bdir.glob("*.btok"))
+        print(f"{split}/{category}: {toks:,} token -> {bdir}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
+

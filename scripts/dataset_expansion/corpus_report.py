@@ -1,9 +1,12 @@
-"""Staging koleksiyonlari icin kalite + kaynak raporu (manifest + BTID boyutu).
+"""Corpus raporlari: BTID token ozeti ve staging koleksiyon kalitesi.
 
 Kullanim:
-  python scripts/dataset_expansion/quality_report.py <koleksiyon_dizini> [...]
-Her dizinde manifest.csv (sentetik) veya ingest_meta.json + tokenized/ (dogal)
-aranir; BTID token sayisi dosya boyutundan dogrulanir.
+  python scripts/dataset_expansion/corpus_report.py tokenized <btok_dizini> [...]
+  python scripts/dataset_expansion/corpus_report.py collections <koleksiyon_dizini> [...]
+
+`tokenized`: (dil,kategori) bazinda token sayilari (BTID dosya boyutundan).
+`collections`: manifest.csv varsa sentetik ozet, yoksa ingest_meta.json +
+tokenized/eval BTID toplamlari.
 """
 
 from __future__ import annotations
@@ -12,7 +15,22 @@ import argparse
 import collections
 import csv
 import json
+from collections import Counter
 from pathlib import Path
+
+
+def audit(root: Path) -> Counter:
+    """BTID agacindaki (dil,kategori) token sayilari."""
+    totals: Counter = Counter()
+    for p in sorted(root.rglob("*.btok")):
+        rel = p.relative_to(root)
+        lang = rel.parts[0] if len(rel.parts) >= 3 else "und"
+        cat = rel.parts[1] if len(rel.parts) >= 3 else "general"
+        toks = (p.stat().st_size - 20) // 2
+        totals[(lang, cat)] += toks
+        totals[(lang, "ALL")] += toks
+        totals[("ALL", "ALL")] += toks
+    return totals
 
 
 def btid_tokens(root: Path) -> int:
@@ -23,7 +41,7 @@ def disk_bytes(root: Path) -> int:
     return sum(p.stat().st_size for p in root.rglob("*") if p.is_file())
 
 
-def report(root: Path) -> dict:
+def collection_report(root: Path) -> dict:
     out = {"collection": str(root), "disk_bytes": disk_bytes(root)}
     man = root / "manifest.csv"
     if man.exists():
@@ -54,11 +72,23 @@ def report(root: Path) -> dict:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Staging kalite raporu")
-    ap.add_argument("collections", nargs="+", type=Path)
+    ap = argparse.ArgumentParser(description="Corpus raporlari")
+    sub = ap.add_subparsers(dest="command", required=True)
+    p1 = sub.add_parser("tokenized", help="BTID token ozeti")
+    p1.add_argument("directories", nargs="+", type=Path)
+    p2 = sub.add_parser("collections", help="staging koleksiyon kalitesi")
+    p2.add_argument("directories", nargs="+", type=Path)
     args = ap.parse_args()
-    for c in args.collections:
-        print(json.dumps(report(c), ensure_ascii=False, indent=1))
+
+    if args.command == "tokenized":
+        for root in args.directories:
+            print(f"## {root}")
+            totals = audit(root)
+            for (lang, cat) in sorted(totals):
+                print(f"| {lang} | {cat} | {totals[(lang, cat)]:,} | {totals[(lang, cat)] / 1e9:.3f}B |")
+    else:
+        for c in args.directories:
+            print(json.dumps(collection_report(c), ensure_ascii=False, indent=1))
     return 0
 
 

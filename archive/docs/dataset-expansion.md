@@ -167,7 +167,8 @@ _(koşular tamamlandıkça doldurulur)_
 | + OpenStax scraping (CC BY 4.0; obscura JS render; ~315 sayfa) | — | 3.069M | 3.069M |
 | + OpenWebMath devam dilimi (ODC-By) | — | 326.022M | 326.022M |
 | + FineMath-3+ üçüncü dilim (ODC-By) | — | 524.996M | 524.996M |
-| **Yeni toplam (staging corpus'a eklenirse)** | **15.141B** | **12.476B** | **27.617B** |
+| + OpenWebMath üçüncü dilim (ODC-By) | — | 356.148M | 356.148M |
+| **Yeni toplam (staging corpus'a eklenirse)** | **15.141B** | **12.832B** | **27.973B** |
 
 Not: `tr_science_v1` karantinadan çıkarıldı ama doğrudan değil: bağımsız
 aritmetik denetleyici (`verify_arith.py`) 100.000 kaydı taradı; **7.670 kayıt
