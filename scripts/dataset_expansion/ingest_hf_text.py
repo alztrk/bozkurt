@@ -115,6 +115,9 @@ def main() -> int:
                     help="SFT: talimat sutunu (verilirse text sutunu yerine kullanilir)")
     ap.add_argument("--input-column", default=None)
     ap.add_argument("--output-column", default=None)
+    ap.add_argument("--score-column", default=None,
+                    help="sayisal kalite sutunu (or. average_test_score)")
+    ap.add_argument("--min-score", type=float, default=None)
     args = ap.parse_args()
 
     free = shutil.disk_usage(args.out.anchor or ".").free
@@ -157,6 +160,15 @@ def main() -> int:
         if args.lang_field and row.get(args.lang_field) not in (None, args.lang):
             rej(f"lang:{row.get(args.lang_field)}")
             continue
+        if args.score_column and args.min_score is not None:
+            try:
+                score = float(row.get(args.score_column))
+            except (TypeError, ValueError):
+                rej("score_missing")
+                continue
+            if score < args.min_score:
+                rej("low_score")
+                continue
         if args.instruction_column:
             instr = str(row.get(args.instruction_column) or "").strip()
             inp = str(row.get(args.input_column) or "").strip() if args.input_column else ""

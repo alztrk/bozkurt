@@ -225,6 +225,23 @@ EN **−%20,6**, toplam **−%22,7** (20.277B → 15.671B). Ayrıntı:
 `docs/v6-benchmark.md`. Tokenizer değişimi eğitim altyapısıyla senkronize
 edilmeli (checkpoint uyumsuzluğu bilinçli kabul).
 
+### Tur 1n: 8K–32K tokenizer karşılaştırması + kod talimat ingest
+
+- `nvidia/OpenCodeInstruct` (CC-BY-4.0) ingest: 150.000 örnek =
+  **72.647.330 token**; `average_test_score < 0,8` olan 93.805 örnek elendi.
+  Güncel havuz: **TR 13.187B / EN 11.575B / toplam 24.761B**.
+- Beş gerçek BPE sözlüğü (8K/12K/16K/24K/32K) aynı 128MB dengeli örneklemde
+  eğitildi; TR/EN genel, TR/EN matematik, kod, talimat alanlarında held-out
+  ölçüm; ayrıca Unicode roundtrip ve Türkçe morfoloji testi yapıldı.
+  Sonuçlar: `docs/v6-tokenizer-comparison.md`.
+  Özet: 8K→32K arasında TR genel 2,385→1,850 (−%22), EN genel 1,863→1,487,
+  TR matematik 2,031→1,650, morfoloji 46→38 token; Unicode beşinde de doğru;
+  eğitim süresi ~40–52 s, peak RAM 485–596MB, sözlük ≤0,22MB.
+  150M model için 24K ön öneri (logit belleği 786MB bf16 @ 8×2048); nihai
+  karar ana eğitim ajanının VRAM/FLOP değerlendirmesiyle.
+- Eşit-FLOP öğrenme kalitesi **ölçülmedi** (GPU gerekir); protokol dokümanda.
+- Kalıcı tam-corpus yeniden tokenization **başlatılmadı** (karar öncesi yasak).
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
