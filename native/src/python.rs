@@ -7,10 +7,13 @@
 //! `NativeVocab` sozlugu BIR KEZ yukler; her cagrida diskten okumak
 //! (ilk pilot) FFI maliyetinden kat kat pahaliydi - olculdu ve duzeltildi.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use numpy::{IntoPyArray, PyArray2};
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
 
+use crate::batcher::{Batcher, BatcherConfig, BatcherState, Mode};
 use crate::{read_vocab, Vocab};
 
 /// Python tarafinda tutulan, bir kez yuklenmis sozluk.
@@ -137,6 +140,121 @@ impl NativeSubsetIndex {
     }
 }
 
+/// Rust veri motorunun Python koprusu: on-bellegeli pencere ornekleyici.
+///
+/// Ornekleme (mmap okuma + tampon doldurma) GIL serbestken calisir; donen
+/// numpy dizileri Rust tamponlarinin sahipligini devralir (ekstra kopya yok).
+#[pyclass]
+struct NativeBatcher {
+    batcher: Batcher<i32>,
+}
+
+#[pymethods]
+impl NativeBatcher {
+    #[new]
+    #[pyo3(signature = (shard_paths, seq_len, batch_size, mode = "stream", seed = 0, prefetch = 0))]
+    fn new(
+        shard_paths: Vec<String>,
+        seq_len: usize,
+        batch_size: usize,
+        mode: &str,
+        seed: u64,
+        prefetch: usize,
+    ) -> PyResult<Self> {
+        let config = BatcherConfig {
+            shard_paths: shard_paths.into_iter().map(PathBuf::from).collect(),
+            seq_len,
+            batch_size,
+            mode: Mode::parse(mode).map_err(pyo3::exceptions::PyValueError::new_err)?,
+            seed,
+            prefetch,
+        };
+        let batcher =
+            Batcher::<i32>::new(config).map_err(pyo3::exceptions::PyValueError::new_err)?;
+        Ok(Self { batcher })
+    }
+
+    /// (inputs, targets): her biri numpy int32 (B, T).
+    fn next_batch<'py>(
+        &mut self,
+        py: Python<'py>,
+    ) -> PyResult<(Bound<'py, PyArray2<i32>>, Bound<'py, PyArray2<i32>>)> {
+        // Ornekleme boyunca GIL serbest birakilir.
+        let batch = py
+            .detach(|| self.batcher.next_batch())
+            .map_err(pyo3::exceptions::PyRuntimeError::new_err)?;
+        let (rows, cols) = (batch.rows(), batch.seq_len());
+        let (inputs, targets, _, _) = batch.into_parts();
+        let inputs = ndarray::Array2::from_shape_vec((rows, cols), inputs)
+            .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?
+            .into_pyarray(py);
+        let targets = ndarray::Array2::from_shape_vec((rows, cols), targets)
+            .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?
+            .into_pyarray(py);
+        Ok((inputs, targets))
+    }
+
+    /// RNG durumu + sayaclar (kaydetmeye hazir Python sozlugu).
+    fn state_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let state = self.batcher.state();
+        let dict = PyDict::new(py);
+        dict.set_item("rng_state", state.rng_state)?;
+        dict.set_item("rng_inc", state.rng_inc)?;
+        dict.set_item("epoch", state.epoch)?;
+        dict.set_item("batches_consumed", state.batches_consumed)?;
+        dict.set_item("weights_version", state.weights_version)?;
+        Ok(dict)
+    }
+
+    fn load_state_dict(&mut self, state: &Bound<'_, PyDict>) -> PyResult<()> {
+        let get = |key: &str| -> PyResult<u64> {
+            state
+                .get_item(key)?
+                .ok_or_else(|| {
+                    pyo3::exceptions::PyValueError::new_err(format!(
+                        "state_dict '{key}' anahtari eksik"
+                    ))
+                })?
+                .extract()
+        };
+        let restored = BatcherState {
+            rng_state: get("rng_state")?,
+            rng_inc: get("rng_inc")?,
+            epoch: get("epoch")?,
+            batches_consumed: get("batches_consumed")?,
+            weights_version: get("weights_version")?,
+        };
+        self.batcher
+            .restore(&restored)
+            .map_err(pyo3::exceptions::PyValueError::new_err)
+    }
+
+    fn weights_version(&self) -> u64 {
+        self.batcher.weights_version()
+    }
+
+    fn batches_consumed(&self) -> u64 {
+        self.batcher.batches_consumed()
+    }
+
+    fn batches_per_epoch(&self) -> u64 {
+        self.batcher.batches_per_epoch()
+    }
+
+    fn epoch(&self) -> u64 {
+        self.batcher.epoch()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "NativeBatcher(batches_consumed={}, epoch={}, weights_version={})",
+            self.batcher.batches_consumed(),
+            self.batcher.epoch(),
+            self.batcher.weights_version()
+        )
+    }
+}
+
 /// Normalize edilmiş metnin SHA-256 hex ozeti (Python `norm_hash` ile ayni).
 #[pyfunction]
 fn record_hash(text: &str) -> String {
@@ -152,6 +270,7 @@ fn native_version() -> &'static str {
 fn bozkurt_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<NativeVocab>()?;
     m.add_class::<NativeSubsetIndex>()?;
+    m.add_class::<NativeBatcher>()?;
     m.add_function(wrap_pyfunction!(record_hash, m)?)?;
     m.add_function(wrap_pyfunction!(native_version, m)?)?;
     m.add("__doc__", "Bozkurt veri hatti native cekirdegi (PyO3/abi3)")?;

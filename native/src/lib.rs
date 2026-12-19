@@ -20,8 +20,10 @@ pub const MAX_CONTROL_RATIO: f64 = 0.01;
 pub const MAX_REPEATED_RATIO: f64 = 0.45;
 
 pub mod arith;
+pub mod batcher;
 pub mod dedup;
 pub mod btid;
+pub mod packer;
 #[cfg(feature = "python")]
 pub mod python;
 pub mod text;
