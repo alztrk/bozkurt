@@ -203,6 +203,8 @@ def main() -> int:
     ap.add_argument("--lang", required=True, choices=("tr", "en"))
     ap.add_argument("--lang-field", default=None)
     ap.add_argument("--max-docs", type=int, required=True)
+    ap.add_argument("--max-rows", type=int, default=0,
+                    help="bu kadar ham satir islendikten sonra dur (paralel dilimler icin)")
     ap.add_argument("--seed-skip", type=int, default=0)
     ap.add_argument("--batch-rows", type=int, default=256,
                     help="satirlari N'lik gruplar halinde iste (datasets satir basina donusum yukunu azaltir)")
@@ -297,10 +299,14 @@ def main() -> int:
         row_iter = ds
 
     skip = args.seed_skip
+    raw_rows = 0
     for row in row_iter:
         if skip > 0:
             skip -= 1
             continue
+        raw_rows += 1
+        if args.max_rows and raw_rows > args.max_rows:
+            break
         state["seen"] += 1
         if args.lang_field and row.get(args.lang_field) not in (None, args.lang):
             rej(f"lang:{row.get(args.lang_field)}")
