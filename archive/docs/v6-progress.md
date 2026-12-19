@@ -591,6 +591,16 @@ akışı değiştiği için dokümanlar farklı. Testler: 11 passed.
 - Eski `data/tokenized` doğrulama için korunuyor; ana ajan yeni snapshot'a
   geçtikten sonra disk için kaldırılabilir.
 
+### Tur 3e: TR web v5 tamamlandı
+
+- `tr_web_v5` (2M doküman, parquet motoru, 7.462.301. satırdan): **train
+  1.878.569.394 TR token**.
+- Eski tokenizer havuzu: **TR 18.699B / EN 18.294B / toplam 36.993B**.
+- Nihai tokenizer (BPE-16K) eşdeğeri, ölçülen 0,8234 oranıyla **tahmini
+  ~30,46B token** → 30B hedefi nihai tokenizer ölçeğinde de aşıldı;
+  40B'ye kalan ≈ 9,54B. (Oran tam corpus retokenization ölçümünden gelir;
+  koleksiyon bazında küçük sapma olabilir.)
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
