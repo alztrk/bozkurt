@@ -163,10 +163,10 @@ _(koşular tamamlandıkça doldurulur)_
 | + EN kod talimat (OpenCodeInstruct CC-BY-4.0, skor≥0,8) | — | 72.647M | 72.647M |
 | + TR bilim (doğrulanmış)/STEM/talimat (CC-BY-4.0, Apache-2.0) | 49.187M | — | 49.187M |
 | + EN kod: CodeSearchNet-Python (Apache-2.0) | — | 46.597M | 46.597M |
-| + OpenStax scraping (CC BY 4.0; obscura JS render; ~165 sayfa) | — | 1.712M | 1.712M |
+| + OpenStax scraping (CC BY 4.0; obscura JS render; ~315 sayfa) | — | 3.069M | 3.069M |
 | + OpenWebMath devam dilimi (ODC-By) | — | 326.022M | 326.022M |
 | + FineMath-3+ üçüncü dilim (ODC-By) | — | 524.996M | 524.996M |
-| **Yeni toplam (staging corpus'a eklenirse)** | **13.236B** | **12.474B** | **25.710B** |
+| **Yeni toplam (staging corpus'a eklenirse)** | **13.236B** | **12.476B** | **25.711B** |
 
 Not: `tr_science_v1` karantinadan çıkarıldı ama doğrudan değil: bağımsız
 aritmetik denetleyici (`verify_arith.py`) 100.000 kaydı taradı; **7.670 kayıt

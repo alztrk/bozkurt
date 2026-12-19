@@ -168,6 +168,31 @@ def test_fetch_rendered_invokes_browser_and_handles_errors(monkeypatch):
     assert sc.fetch_rendered("obscura.exe", "https://a.example/z", 5) == (b"", "timeout", 0)
 
 
+def test_validate_collection_accepts_valid_and_rejects_corrupt(tmp_path):
+    import subprocess
+
+    vocab = ROOT / "data" / "tokenizer_16k_v2.vocab"
+    if not vocab.exists():
+        import pytest
+        pytest.skip("vocab yok")
+    from dataset_expansion.pack import generate_pack
+
+    out = tmp_path / "coll"
+    generate_pack(out, vocab, count_per_lang=20, seed=3, langs=("tr",))
+    cmd = [sys.executable, str(ROOT / "scripts" / "dataset_expansion" / "validate_collection.py"),
+           "--collection", str(out), "--vocab", str(vocab)]
+    ok = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+    assert ok.returncode == 0, ok.stdout + ok.stderr
+    assert "DOĞRULAMA TAMAM" in ok.stdout
+
+    shard = next(out.rglob("*.btok"))
+    data = shard.read_bytes()
+    shard.write_bytes(data[:-3])  # tek baytli/kesik -> reddedilmeli
+    bad = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+    assert bad.returncode == 1
+    assert "HATA" in bad.stdout
+
+
 def test_skeleton_ignores_numbers():
     assert skeleton("x = 42 ve 7") == skeleton("x = 5 ve 99")
 
@@ -201,3 +226,4 @@ def test_pack_roundtrip(tmp_path):
     p = next((tmp_path / "out" / "tokenized").rglob("*.btok"))
     magic, version, _res, vocab_size, _fp = struct.Struct("<4sHHIQ").unpack(p.read_bytes()[:HEADER_SIZE])
     assert magic == b"BTID" and version == 2 and vocab_size > 0
+
