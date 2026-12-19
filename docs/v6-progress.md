@@ -306,6 +306,17 @@ değerlendirir, yuvarlama toleransı %1; ayrıca J→kWh birim kontrolü) yazıl
 
 Güncel havuz: **TR 13.236B / EN 11.948B / toplam 25.183B**.
 
+### Tur 1t: FineMath-3+ üçüncü dilim tamamlandı
+
+`finemath3_v3`: 742.354 satır tarandı; **train 285.090 doküman =
+524.995.759 token**, eval 14.910 doküman = 28.121.312 token. Duplicate 328.262
+(önceki tüm math koleksiyonlarına karşı dedup), repeated_lines 55.546,
+too_short 30.637, low_alpha 21.568, too_large 3.722, encoding 1.240,
+digit_heavy 655, benchmark_marker 9.
+
+Güncel havuz: **TR 13.236B / EN 12.473B / toplam 25.708B** (%51,5/%48,5).
+30B'ye kalan ≈ 4,29B; 40B'ye kalan ≈ 14,29B.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.

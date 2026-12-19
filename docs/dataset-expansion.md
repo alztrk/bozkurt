@@ -165,7 +165,8 @@ _(koşular tamamlandıkça doldurulur)_
 | + EN kod: CodeSearchNet-Python (Apache-2.0) | — | 46.597M | 46.597M |
 | + OpenStax Calculus scraping (CC BY 4.0, 6 sayfa) | — | 0.075M | 0.075M |
 | + OpenWebMath devam dilimi (ODC-By) | — | 326.022M | 326.022M |
-| **Yeni toplam (staging corpus'a eklenirse)** | **13.236B** | **11.948B** | **25.183B** |
+| + FineMath-3+ üçüncü dilim (ODC-By) | — | 524.996M | 524.996M |
+| **Yeni toplam (staging corpus'a eklenirse)** | **13.236B** | **12.473B** | **25.708B** |
 
 Not: `tr_science_v1` karantinadan çıkarıldı ama doğrudan değil: bağımsız
 aritmetik denetleyici (`verify_arith.py`) 100.000 kaydı taradı; **7.670 kayıt
