@@ -895,6 +895,24 @@ ative/src/bin/btid_manifest.rs: bir BTID koleksiyonu için dosya başına
   tokenize eden mod gerekli), BTID-native MinHash/SimHash/LSH, keep-list ve
   birleşik final indeks.
 
+### Tur 7a: native veri motoru (Ajan 3)
+
+- `native/src/batcher.rs`: BTID memmap okuyucu, ağırlıklı sampler (pencere
+  sayısı), stream/document modları, sınırlı prefetch (sync_channel + thread),
+  `BufferPool`, kendi SplitMix64 + PCG-XSH-RR RNG'si, `state()/restore()`
+  (RNG, epoch, batches_consumed, shard ağırlık sürümü). 9 test.
+- `native/src/packer.rs`: sequence packing (EOS ayırıcı, sınır koruma, PAD/drop
+  dolgu, maske, document_starts). 7 test.
+- `native/src/python.rs`: `NativeBatcher` (numpy int32 (B,T), GIL bırakılmış,
+  `into_parts` ile sahiplik devri - ekstra kopya yok), `state_dict/load_state_dict`.
+- Ölçüm (128 shard, seq 512, batch 8, prefetch 2):
+  - stream: native 135–210M tok/s vs Python 31–59M → **3,0–5,0×**, tepe RSS 7,3MB
+  - document: native 1038M vs Python 81M → **12,75×**
+  - Not: Python tabanı int64 torch tensörü üretir (ek astype kopyası); karşılaştırma
+    pencere kopyalama işi üzerinden adildir ama birebir aynı çıktı yolu değildir.
+- `cargo test --release --lib`: **48 passed**. PyO3 uzantısı derlendi ve 64 shard
+  üzerinde stream/document + state_dict/load_state_dict birebir eşliği doğrulandı.
+
 ### Sonraki adımlar
 
 1. Subset kimlik kanıtı → 42.2 GB fazlalık dizinin silinmesi ve raporu.
