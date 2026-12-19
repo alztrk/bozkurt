@@ -162,6 +162,55 @@ class ShardWriter:
         return self.index
 
 
+class BinaryShardWriter:
+    """Doküman başına uzunluk-önekli ikili shard yazar (Rust `encode_docs` için).
+
+    Bicim: [u32 LE bayt uzunlugu][UTF-8 metin] tekrari. Bos satir ayiricisi
+    kullanilmadigindan cok paragrafli dokumanlar bolunmez. `add` arayuzu
+    ShardWriter ile aynidir: (mantiksal shard adi, kayit no) dondurur.
+    """
+
+    def __init__(self, directory: Path, max_bytes: int = 4 * 1024 * 1024):
+        self.directory = directory
+        self.directory.mkdir(parents=True, exist_ok=True)
+        idxs = [int(m.group(1)) for p in directory.glob("shard_*.bin")
+                if (m := re.search(r"(\d+)", p.stem))]
+        self.index = (max(idxs) + 1) if idxs else 0
+        self.max_bytes = max_bytes
+        self.buf = bytearray()
+        self.records = 0
+
+    def add(self, text: str) -> tuple[str, int]:
+        data = text.encode("utf-8")
+        self.buf += struct.pack("<I", len(data))
+        self.buf += data
+        self.records += 1
+        return f"shard_{self.index:05d}.btok", self.records
+
+    def maybe_flush(self) -> None:
+        if len(self.buf) >= self.max_bytes:
+            self.flush()
+
+    def flush(self) -> None:
+        if not self.buf:
+            return
+        path = self.directory / f"shard_{self.index:05d}.bin"
+        tmp = path.with_suffix(".bin.tmp")
+        tmp.write_bytes(bytes(self.buf))
+        tmp.replace(path)
+        self.index += 1
+        self.buf = bytearray()
+        self.records = 0
+
+
+def _native_bin(name: str) -> Path | None:
+    for candidate_name in (name + ".exe", name):
+        candidate = ROOT / "native" / "target" / "release" / candidate_name
+        if candidate.exists():
+            return candidate
+    return None
+
+
 MANIFEST_FIELDS = ["doc_hash", "split", "lang", "category", "staging_category", "subcategory",
                    "family", "variant", "difficulty", "fmt", "source", "chars", "tokens", "shard", "record"]
 
@@ -182,13 +231,49 @@ def load_vocab(vocab_path: Path):
     return vocab, fnv1a64(vocab_path.read_bytes())
 
 
+def _finalize_rust_tokenize(out: Path, rows: list[dict],
+                            text_dirs: dict[tuple[str, str, str], Path],
+                            vocab_path: Path) -> dict[str, int]:
+    """Metin shard'larini Rust tokenizer ile BTID'e cevirir ve kayit basina
+    token sayilarini manifest satirlarina isler. Toplamlari dondurur."""
+    import subprocess as _sp
+
+    encoder = _native_bin("encode_docs")
+    if encoder is None:
+        raise SystemExit("rust-tokenize icin native encode_docs gerekli")
+    counts_by_dir: dict[tuple[str, str, str], dict[tuple[str, int], int]] = {}
+    for (split, lang, staging), tdir in sorted(text_dirs.items()):
+        bdir = out / ("eval" if split == "eval" else "tokenized") / lang / staging
+        bdir.mkdir(parents=True, exist_ok=True)
+        counts: dict[tuple[str, int], int] = {}
+        for bin_path in sorted(tdir.glob("*.bin")):
+            stem = bin_path.stem
+            csvp = tdir / f"{stem}.counts.csv"
+            _sp.run([str(encoder), str(vocab_path), str(bin_path),
+                     str(bdir / f"{stem}.btok"), str(csvp)], check=True)
+            with open(csvp, encoding="utf-8") as fh:
+                for rec in csv.reader(fh):
+                    counts[(stem, int(rec[0]))] = int(rec[1])
+        counts_by_dir[(split, lang, staging)] = counts
+    totals: dict[str, int] = {}
+    for row in rows:
+        key = (row["split"], row["lang"], row["staging_category"])
+        stem = Path(row["shard"].split("/", 1)[1]).stem
+        row["tokens"] = counts_by_dir[key][(stem, int(row["record"]))]
+        totals[row["lang"]] = totals.get(row["lang"], 0) + row["tokens"]
+    return totals
+
+
 def generate_pack(out: Path, vocab_path: Path, count_per_lang: int, seed: int,
                   langs=("tr", "en"), min_bytes: int = 180, min_words: int = 25,
                   resume: bool = False, dedup_dirs: dict[str, Path] | None = None,
                   only_categories: tuple[str, ...] | None = None,
                   skeleton_cap: int | None = None,
                   quotas: dict[str, int] | None = None,
-                  uniform_limits: bool = False) -> dict:
+                  uniform_limits: bool = False,
+                  rust_tokenize: bool = False) -> dict:
+    if rust_tokenize and resume:
+        raise ValueError("rust-tokenize resume ile birlikte desteklenmiyor")
     vocab, fingerprint = load_vocab(vocab_path)
     manifest_path = out / "manifest.csv"
     existing_hashes: set[str] = set()
@@ -207,7 +292,8 @@ def generate_pack(out: Path, vocab_path: Path, count_per_lang: int, seed: int,
             print(f"dedup karsilastirma {lang}: {len(extra)} mevcut hash")
             existing_hashes |= extra
 
-    writers: dict[tuple[str, str, str], ShardWriter] = {}
+    writers: dict[tuple[str, str, str], ShardWriter | BinaryShardWriter] = {}
+    text_dirs: dict[tuple[str, str, str], Path] = {}
     skeleton_counts: dict[str, int] = {}
     total_tokens = {l: 0 for l in langs}
     total_docs = {l: 0 for l in langs}
@@ -216,6 +302,12 @@ def generate_pack(out: Path, vocab_path: Path, count_per_lang: int, seed: int,
     def writer_for(lang, staging, split):
         key = (lang, staging, split)
         if key not in writers:
+            if rust_tokenize:
+                # Ara metin: text/ (train) veya eval_text/ (eval)
+                base = out / ("eval_text" if split == "eval" else "text") / lang / staging
+                text_dirs[(split, lang, staging)] = base
+                writers[key] = BinaryShardWriter(base)
+                return writers[key]
             base = out / ("eval" if split == "eval" else "tokenized") / lang / staging
             # resume: mevcut BTID index'inden devam (dosya ezme yok)
             start = 0
@@ -291,20 +383,25 @@ def generate_pack(out: Path, vocab_path: Path, count_per_lang: int, seed: int,
             seen.add(h)
             skeleton_counts[sk] = skeleton_counts.get(sk, 0) + 1
             split = "eval" if is_holdout(holdout_key(ex)) else "train"
-            token_ids = vocab.encode_document(ex.text)
-            assert token_ids[0] == 256 and token_ids[-1] == 257
             w = writer_for(lang, ex.staging_category, split)
-            shard_name, rec_no = w.add(token_ids)
+            if rust_tokenize:
+                shard_name, rec_no = w.add(ex.text)
+                n_tokens = 0
+            else:
+                token_ids = vocab.encode_document(ex.text)
+                assert token_ids[0] == 256 and token_ids[-1] == 257
+                shard_name, rec_no = w.add(token_ids)
+                n_tokens = len(token_ids)
             w.maybe_flush()
             new_rows.append({
                 "doc_hash": h, "split": split, "lang": lang,
                 "category": ex.category, "staging_category": ex.staging_category,
                 "subcategory": ex.subcategory, "family": ex.family, "variant": ex.variant,
                 "difficulty": ex.difficulty, "fmt": ex.fmt, "source": ex.source,
-                "chars": len(ex.text), "tokens": len(token_ids),
+                "chars": len(ex.text), "tokens": n_tokens,
                 "shard": f"{ex.staging_category}/{shard_name}", "record": rec_no,
             })
-            total_tokens[lang] += len(token_ids)
+            total_tokens[lang] += n_tokens
             total_docs[lang] += 1
             accepted_by_cat[lang][ex.category] = accepted_by_cat[lang].get(ex.category, 0) + 1
             accepted += 1
@@ -317,6 +414,8 @@ def generate_pack(out: Path, vocab_path: Path, count_per_lang: int, seed: int,
 
     for w in writers.values():
         w.flush()
+    if rust_tokenize:
+        total_tokens = _finalize_rust_tokenize(out, new_rows, text_dirs, vocab_path)
 
     all_rows = existing_rows + new_rows
     _write_manifest(all_rows, manifest_path)
@@ -371,6 +470,8 @@ def main() -> int:
                     help="kategori=kota (dil basina), or. --quota math=100000 (tekrarlanabilir)")
     ap.add_argument("--uniform-limits", action="store_true",
                     help="kategori esiklerini yok say, --min-bytes/--min-words her yerde")
+    ap.add_argument("--rust-tokenize", action="store_true",
+                    help="metni Rust tokenizer ile kodla (hizli; resume desteklemez)")
     args = ap.parse_args()
 
     dedup_dirs = {}
@@ -389,10 +490,13 @@ def main() -> int:
                             tuple(args.langs), args.min_bytes, args.min_words,
                             args.resume, dedup_dirs or None,
                             tuple(args.only_categories) if args.only_categories else None,
-                            args.skeleton_cap, quotas or None, args.uniform_limits)
+                            args.skeleton_cap, quotas or None, args.uniform_limits, args.rust_tokenize)
     print(json.dumps(summary["tokens_new"], ensure_ascii=False))
     return 0
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+
