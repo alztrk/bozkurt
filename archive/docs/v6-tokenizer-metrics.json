@@ -1,0 +1,68 @@
+{
+  "measured_at": "2026-12-19",
+  "tokenizer_binary": "native/src/lib.rs (real BPE trainer + trie encoder)",
+  "baseline": {
+    "name": "16K v2 (heuristic trainer, full corpus)",
+    "vocab_entries": 16116,
+    "full_corpus_tokens": {"tr": 10169410868, "en": 10107851250, "total": 20277262118},
+    "full_corpus_token_per_word": {"tr": 2.443, "en": 2.077},
+    "chars_per_token": {"tr": 3.19, "en": 3.01}
+  },
+  "real_bpe_heldout_32mb_train": {
+    "eval": "separate shards, 4 per language per domain",
+    "totals": {"bpe_16k": 8322799, "bpe_24k": 7796077, "bpe_32k": 7470985},
+    "token_per_word": {
+      "bpe_16k": {"tr": 2.025, "en": 1.613},
+      "bpe_24k": {"tr": 1.885, "en": 1.520},
+      "bpe_32k": {"tr": 1.798, "en": 1.463}
+    },
+    "relative_to_bpe16k": {"bpe_24k": -0.063, "bpe_32k": -0.102},
+    "relative_to_baseline_16k_v2": {"bpe_16k": -0.255}
+  },
+  "real_bpe_vocab_scan_128mb_balanced": {
+    "domains": ["tr_general", "en_general", "tr_math", "en_math", "code", "instruction"],
+    "token_per_word": {
+      "8k": {"tr_general": 2.385, "en_general": 1.863, "tr_math": 2.031, "en_math": 1.949, "code": 6.955, "instruction": 2.161},
+      "12k": {"tr_general": 2.203, "en_general": 1.727, "tr_math": 1.873, "en_math": 1.814, "code": 6.691, "instruction": 2.004},
+      "16k": {"tr_general": 2.085, "en_general": 1.644, "tr_math": 1.772, "en_math": 1.731, "code": 6.537, "instruction": 1.912},
+      "24k": {"tr_general": 1.938, "en_general": 1.547, "tr_math": 1.700, "en_math": 1.632, "code": 6.333, "instruction": 1.789},
+      "32k": {"tr_general": 1.850, "en_general": 1.487, "tr_math": 1.650, "en_math": 1.572, "code": 6.203, "instruction": 1.710}
+    },
+    "training": {
+      "8k": {"seconds": 52.3, "peak_mb": 485, "vocab_bytes": 45067},
+      "12k": {"seconds": 40.6, "peak_mb": 487, "vocab_bytes": 72360},
+      "16k": {"seconds": 42.0, "peak_mb": 558, "vocab_bytes": 100920},
+      "24k": {"seconds": 44.2, "peak_mb": 596, "vocab_bytes": 161075},
+      "32k": {"seconds": 45.8, "peak_mb": 586, "vocab_bytes": 223743}
+    },
+    "unicode_roundtrip": {"8k": "ok", "12k": "ok", "16k": "ok", "24k": "ok", "32k": "ok"},
+    "turkish_morphology_tokens": {"8k": 46, "12k": 46, "16k": 45, "24k": 43, "32k": 38}
+  },
+  "full_corpus_bpe_24k": {
+    "vocab": "data/dataset_expansion/v6_tokenizer/bpe_24k_256mb.vocab",
+    "input": "data/filtered (78GB text), 8 workers",
+    "tokens": {"tr": 7646197719, "en": 8024304989, "total": 15670502708},
+    "relative_to_baseline": {"tr": -0.248, "en": -0.206, "total": -0.227},
+    "temporary_output_gb": 29.19
+  },
+  "performance": {
+    "tokenizer_encode_tok_s": {"pre_trie_1w": 9626967, "trie_1w": 26675343, "trie_8w": 118755933, "post_buffer_1w": 28311910, "post_buffer_8w": 125631600},
+    "tokenizer_encode_speedup": {"trie_vs_pre": 2.77, "buffer_vs_trie_1w": 1.05, "buffer_vs_trie_8w": 1.09},
+    "tokenizer_decode_tok_s": {"rust": 76000000, "python": 8750000},
+    "tokenizer_cpu_percent_8w_16cores": 45,
+    "tokenizer_peak_ram_mb": 241,
+    "filter_mb_s": {"1w": 9.1, "8w": 43.1},
+    "packing": {"tok_s": 141598219, "compression_ratio": 6.30, "peak_ram_mb": 25},
+    "dedup_exact": {"mb_s": 138.5, "peak_ram_mb": 68, "duplicate_ratio": 0.2348},
+    "dedup_minhash_300k": {"seconds": 1.04, "peak_ram_mb": 86, "candidate_pairs": 11487, "verified_pairs": 9067},
+    "loader_tok_s": 179200000,
+    "btid_zstd": {"level": 12, "ratio": 2.018, "mb_s": 18.9, "roundtrip_verified": 58}
+  },
+  "cost_150m_d_model_768_tied": {
+    "embedding_params": {"8k": 6144000, "12k": 9216000, "16k": 12288000, "24k": 18432000, "32k": 24576000},
+    "logit_flops_per_token_forward": {"8k": 12288000, "12k": 18432000, "16k": 24576000, "24k": 36864000, "32k": 49152000},
+    "logit_memory_bf16_8x2048_mb": {"8k": 262.1, "12k": 393.2, "16k": 524.3, "24k": 786.4, "32k": 1048.6},
+    "non_embedding_capacity_relative_to_16k": {"24k": -0.047, "32k": -0.095}
+  },
+  "not_measured": ["equal-FLOP learning quality", "downstream benchmark accuracy per vocab", "VRAM during training per vocab"]
+}
