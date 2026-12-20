@@ -146,6 +146,84 @@ Mikrobenchmark kazanci uctan uca egitim kazanci DEGILDIR; RMSNorm orneginde
 mikro 2,86x'e ragmen uctan uca fark ~0 cikti. SwiGLU'nun uctan uca etkisi
 henuz olculmedi.
 
+## Blok duzeyi profil (50m/150m, fwd/bwd ayrimi, Amdahl)
+
+`scripts/block_profile.py`: torch.profiler (CPU+CUDA, `record_shapes`), en hizli
+mevcut ayar (native veri motoru, fused RMSNorm, RoPE cache, bf16 autocast, fused
+AdamW, batch 8, seq 512), 20 isinma + 10 profil adimi, eszamanli GPU isi yok.
+Cekirdekler baslatan CPU op'una gore gruplanir: fwd'te `record_function` bolgeleri,
+bwd'de `fwdbwd` akis olaylari (geri dugumu ileri op'un grubunu miras alir),
+optimizer'da bolge. Degerler adim basina ortalama self-CUDA (ms); pay toplam
+cekirdek suresine gore; Amdahl = 1/(1-s).
+
+### 50m - cekirdek toplami 121,7 ms/adim (fwd %28,3 / bwd %64,6 / optim %5,4)
+
+| Islem grubu | fwd | bwd | optim | diger | toplam | pay | Amdahl |
+|---|---|---|---|---|---|---|---|
+| QKV projection | 3,8 | 13,9 | 0,0 | 0,0 | 17,6 | %14,5 | 1,17x |
+| Attention cekirdegi | 1,9 | 9,2 | 0,0 | 0,0 | 11,0 | %9,1 | 1,10x |
+| RoPE | 5,9 | 5,2 | 0,0 | 0,0 | 11,1 | %9,2 | 1,10x |
+| Output projection | 1,4 | 2,9 | 0,0 | 0,0 | 4,3 | %3,5 | 1,04x |
+| RMSNorm | 1,0 | 3,5 | 0,0 | 0,0 | 4,5 | %3,7 | 1,04x |
+| Residual | 1,0 | 0,0 | 0,0 | 0,0 | 1,0 | %0,8 | 1,01x |
+| Gate/Up projection | 6,9 | 13,9 | 0,0 | 0,0 | 20,8 | %17,1 | 1,21x |
+| SwiGLU | 2,7 | 6,7 | 0,0 | 0,0 | 9,4 | %7,7 | 1,08x |
+| Down projection | 3,7 | 7,2 | 0,0 | 0,0 | 10,9 | %8,9 | 1,10x |
+| Embedding | 0,0 | 0,2 | 0,0 | 0,0 | 0,2 | %0,2 | 1,00x |
+| Logits projection | 3,1 | 5,6 | 0,0 | 0,0 | 8,7 | %7,2 | 1,08x |
+| Cross entropy | 3,3 | 10,4 | 0,0 | 0,0 | 13,7 | %11,2 | 1,13x |
+| Optimizer (+grad clip) | 0,0 | 0,0 | 7,1 | 0,0 | 7,1 | %5,8 | 1,06x |
+| Grad accumulation | 0,0 | 1,2 | 0,0 | 0,0 | 1,2 | %1,0 | 1,01x |
+| Alloc/copy/dtype | 0,0 | 0,0 | 0,0 | 0,0 | 0,1 | %0,1 | 1,00x |
+
+### 150m - cekirdek toplami 436,9 ms/adim (fwd %28,9 / bwd %64,0 / optim %7,0)
+
+| Islem grubu | fwd | bwd | optim | diger | toplam | pay | Amdahl |
+|---|---|---|---|---|---|---|---|
+| QKV projection | 18,9 | 53,8 | 0,0 | 0,0 | 72,7 | %16,6 | 1,20x |
+| Attention cekirdegi | 4,1 | 29,8 | 0,0 | 0,0 | 33,9 | %7,8 | 1,08x |
+| RoPE | 16,1 | 14,3 | 0,0 | 0,0 | 30,4 | %7,0 | 1,07x |
+| Output projection | 6,8 | 12,1 | 0,0 | 0,0 | 18,9 | %4,3 | 1,05x |
+| RMSNorm | 2,2 | 10,3 | 0,0 | 0,0 | 12,5 | %2,9 | 1,03x |
+| Residual | 4,1 | 0,0 | 0,0 | 0,0 | 4,1 | %0,9 | 1,01x |
+| Gate/Up projection | 33,0 | 69,5 | 0,0 | 0,0 | 102,5 | %23,5 | 1,31x |
+| SwiGLU | 8,8 | 21,0 | 0,0 | 0,0 | 29,8 | %6,8 | 1,07x |
+| Down projection | 19,2 | 35,5 | 0,0 | 0,0 | 54,7 | %12,5 | 1,14x |
+| Embedding | 0,0 | 0,2 | 0,0 | 0,0 | 0,3 | %0,1 | 1,00x |
+| Logits projection | 7,4 | 13,1 | 0,0 | 0,0 | 20,5 | %4,7 | 1,05x |
+| Cross entropy | 5,9 | 16,5 | 0,0 | 0,0 | 22,3 | %5,1 | 1,05x |
+| Optimizer (+grad clip) | 0,0 | 0,0 | 30,3 | 0,0 | 30,3 | %6,9 | 1,07x |
+| Grad accumulation | 0,0 | 3,9 | 0,0 | 0,0 | 3,9 | %0,9 | 1,01x |
+| Alloc/copy/dtype | 0,1 | 0,1 | 0,0 | 0,0 | 0,2 | %0,0 | 1,00x |
+
+### Amdahl oncelik sirasi (pay -> ust sinir)
+- 50m: Gate/Up projection 1,21x > QKV projection 1,17x > Cross entropy 1,13x > RoPE 1,10x > Attention cekirdegi 1,10x > Down projection 1,10x
+- 150m: Gate/Up projection 1,31x > QKV projection 1,20x > Down projection 1,14x > Attention cekirdegi 1,08x > RoPE 1,07x > Optimizer (+grad clip) 1,07x
+- LM head + cross entropy birlikte: 50m %18,4 -> 1,23x; 150m %9,8 -> 1,11x
+- Attention + RoPE birlikte: 50m %18,2 -> 1,22x; 150m %14,7 -> 1,17x
+- Tum projeksiyon GEMM'leri (qkv+out+gate/up+down): 50m %44,1 -> 1,79x; 150m %56,9 -> 2,32x (olcekle projeksiyon payi buyuyor).
+
+### GPU bos zamani (cekirdek toplami != duvar zamani)
+- 50m: GPU adim araligi 125,5 ms, mesgul 122,0 ms, bos 3,7 ms (%3,0); CPU tarafi enqueue 56,3 ms/adim, veri bekleme 0,1 ms.
+- 150m: aralik 460,9 ms, mesgul 434,9 ms, bos 26,7 ms (%5,8); enqueue 92,0 ms, veri bekleme 0,1 ms.
+- Bos zamani kapatmanin Amdahl siniri: 50m 1,03x, 150m 1,06x. CPU enqueue GPU mesgulden
+  kucuk oldugu icin adimlar GPU'ya bagli; bosluklar kisa launch/kuyruk araliklari.
+
+### Olcumun sinirlari
+- Tek GPU, tek kosu; paylar tutarli ama mutlak ms degerleri profiler ek yuku tasir
+  ve eszamanli GPU yukune duyarlidir (ayni ayarla iki kosu arasinda ~1,7x fark goruldu;
+  nihai kosular bos GPU'da, masaustu uygulamalari disinda eszamanli is yokken alindi).
+- Kernel toplami ile duvar zamani ayridir: tek akista cekirdek toplami ~ mesgul
+  (union); adim araligi (span) - mesgul = bos/bekleme. Fark CPU kuyrugu ve launch
+  araliklaridir; pencere sinirlarinda cekirdekler komsu adima tasabildigi icin
+  toplam ile span birebir kapanmaz.
+- Atif: fwd modul bolgelerinden, bwd akis olaylarindan gelir; gorunum op.'larina
+  baglanan akislar sekil kuraliyla cozulur. Checkpoint'li CE'nin bwd yeniden hesabi
+  CE grubuna sayilir. 'Diger' 50m ve 150m'de %0,0 (tum cekirdekler atfedildi);
+  atif hatalari buyuk ihtimalle kucuk gruplar arasinda kalir.
+- Veri: v7 korpusundan 128 shard alt kumesi (ayni sozluk/fingerprint); tam tarama
+  33 GB'in dogrulama okumasini gerektirir ve profil icin gereksizdir.
+
 ## Sonraki deneyler
 
 1. CUDA Graphs (adım başına yüzlerce launch'ı tek grafa indirmek en büyük kaldıraç).
