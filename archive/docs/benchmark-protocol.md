@@ -310,3 +310,22 @@ seq128/1024/2048 fazlari CPU'da gercekten daha hizliydi; GPU'da tersi. (2)
 %4-5 uzerinde olcuyor. Sonuc: progressive context'in hiz kazanci baglama
 degil, olcum yontemine ve CPU overhead amortizasyonuna bagliydi. Kalite:
 A her validasyon uzunlugunda biraz daha iyi (tek seed, fark ~0,03 nat).
+
+## A-F baglam elemesi (Tesla T4, 50M, 4M token/kol, tek seed 17)
+
+| Kol | Seq plani | Durust tok/s | Steady-state | Zirve VRAM | Son val |
+|---|---|---:|---:|---:|---:|
+| A | 512 | **5153** | 5486 | 2,45 GiB | 6,3469 |
+| B | 1024 | 4503 | 4763 | 2,86 GiB | 6,3854 |
+| C | 2048 | 3672 | 3829 | 3,68 GiB | 6,6636 |
+| D | 512:60/1024:25/2048:15 | 4713 | 4966 | 3,68 GiB | 6,3734 |
+| E | 256:20/512:40/1024:25/2048:15 | 4802 | 5030 | 3,69 GiB | **6,3220** |
+| F | 512:80/2048:20 | 4770 | 5042 | 3,68 GiB | 6,3551 |
+
+- Kalite sirasi: E < A < F < D < B < C. Yalniz 2048 (C) belirgin en kotu
+  (+0,32 nat); E ile A arasi 0,025 nat - tek seed'de gurultu olabilir,
+  protokol geregi A ve E 3 seed'e tasinir.
+- Figurlerde durust tok/s her zaman pilot-AM'in altinda; 2048 fazinda
+  tok/s ~3975'e duser (baglam maliyeti GPU'da gercek).
+- Not: T4 SM75'tir; tok/s degerleri RTX 3060'a tasinamaz. Kalite
+  karsilastirmalari ogrenme egrisi olarak yorumlanir, sinirli tek seed.
