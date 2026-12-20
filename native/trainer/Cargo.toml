@@ -1,0 +1,17 @@
+[package]
+name = "bozkurt-trainer"
+version = "0.1.0"
+edition = "2021"
+description = "Bozkurt native egitim motoru temeli: CPU'da dogrulanabilir parcaciklar (batcher, plan, workspace, checkpoint, AdamW)"
+license = "Apache-2.0"
+
+[lib]
+name = "bozkurt_trainer"
+path = "src/lib.rs"
+
+[dependencies]
+memmap2 = "0.9"
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
