@@ -40,11 +40,18 @@ Optimizer koşuları:
 | `lion` | `Lion` | tek state, işaret güncellemesi |
 | `cautious` | `CautiousAdamW` | işaret uyumlu koordinat maskesi |
 | `adafactor` | `Adafactor` | faktöre ayrılmış ikinci moment |
-| `schedulefree` | `ScheduleFreeAdamW` | LR programı yerine ağırlık ortalaması |
+| `schedulefree` | `ScheduleFreeAdamW` | LR programı yerine ağırlık ortalaması (resmi v1.4 portu) |
+| `schedulefree_plus` | `ScheduleFreePlus` | Polyak adımlı, LR'siz Schedule-Free (arXiv:2605.19095) |
+| `scale` | `SCALE` | sütun-normlu minimalist optimizer (ICML 2026) |
 | `ademamix` | `AdEMAMix` | hızlı + çok yavaş momentum |
 
 Hepsi `src/bozkurt/optimizer.py` içinde; birim testleri
 `tests/test_optimizer.py` (kuadratik yakınsama, state_dict gidiş-dönüşü).
+
+Ek seçenekler: `--native-sf` native CUDA Schedule-Free çekirdeği
+(`native/cuda/schedulefree/`), `--eval-seqs` ek bağlam uzunluklarında
+değerlendirme, `--autocast fp16` T4/Turing için, `embed_scale_exp` varyant
+alanı gömme üssü ablasyonu.
 
 ## 3. Deney setleri
 
@@ -62,6 +69,9 @@ Hepsi `src/bozkurt/optimizer.py` içinde; birim testleri
    uzunluğu (64→128→256), erken katman dondurma.
 7. Finalistler: en iyi optimizer/scheduler/kararlılık adayları üç seed,
    1500 adım; sonra 150M kısa doğrulama.
+8. P0–P6 (bu tur): resmi Schedule-Free eşdeğerliği, ScheduleFree+,
+   gömme üssü ablasyonu, SF hiperparametre taraması, kademeli uzun eğitim,
+   ilerlemeli bağlam ve optimizer profili.
 
 ### 4.7 Alternatif hedefler (AdamW@1e-3, 600 adım, tek seed)
 
@@ -198,51 +208,6 @@ Kapsam dışı (gerekçeli): SOAP/Shampoo (tek GPU'da adım maliyeti ve state
 Sophia (uzun koşuda ıraksama riski), GaLore/APOLLO/LISA/ReLoRA (bu repoda ayrı
 modül: `src/bozkurt/lowrank_optim.py`), aşamalı model büyütme ve LayerDrop
 (aynı bütçede param/derinlik değiştirir; mimari ajanının işiyle çakışır).
-
-## 5. Sonuç ve öneriler
-
-1. **Eşit token/FLOP:** NorMuon@0,002 en iyi optimizer (50M: 6,05 vs AdamW
-   6,28). NS-4 ~1,45× hız, −0,05 nat.
-2. **Eşit GPU süresi:** Muon ailesi kazanamıyor. NS maliyeti model
-   FLOP'unun %80'i (50M), %131'i (150M). 3-seed finalist: Schedule-Free +
-   √d 5,162; NorMuon NS-4 + √d 5,369; AdamW WSD + √d 5,382; taban 5,825.
-3. **LR programı:** WSD ≥ cosine(min-LR %30) > cosine; son LR'yi %0'a
-   indirmekten kaçın; warmup %5–10.
-4. **Stabilite:** √d gömme en büyük ve tekrarlanan kazanç (−0,44…−0,66);
-   QK-Norm/Kaiming küçük pozitif; sandwich norm zararlı; grad clip ≈1;
-   AGC ve gradient centralization kazanç göstermedi.
-5. **Hedef:** focal γ=0,5 marjinal; z-loss nötr; MTP negatif; selective
-   backprop ve self-paced bu haliyle negatif.
-6. **Örnekleme:** zorluk-ağırlıklı örnekleme bu bütçede kazanç yok;
-   TR/EN payı bir denge değişkeni.
-7. **Verimlilik:** ilerlemeli dizi uzunluğu pozitif; erken katman
-   dondurma negatif; gradient accumulation'ın 0,34 nat'ı doğrulanmalı.
-8. **B_noise ≈ 3,75K token:** batch 8 kritik batch'in altında; batch 16
-   örneklem kazancı veriyor ama duvar saatinde başabaş.
-
-**Önerilen 50M tarifi (ölçülen):** Schedule-Free AdamW, LR 1e-3, sabit
-program (kendi ortalamasını tutar), √d gömme; isteğe bağlı QK-Norm.
-150M'de aynı tarif tek seed'de en iyi (6,058).
-
-**Açık sorular:** √d gömmenin uzun koşuda kalıcılığı; NS-4 + √d'nin 3-seed
-150M doğrulaması; WSD ile Schedule-Free etkileşimi; focal/z-loss'un yüksek
-LR'de faydası; ilerlemeli dizinin uzun vadede etkisi.
-
-## 6. Sınırlar
-
-- Pilotlar erken eğitimdir (≤2,5M token, 8–50 token/parametre) ve tek veri
-  karışımı kullanır.
-- Ekranlar tek seed; gürültü ±0,05–0,10 nat; yalnız finalistler 3 seed.
-- GPU paylaşımlı; duvar süreleri değişken. Eşit-duvar adım sayıları ölçülen
-  tok/sn ile kalibre edildi, gerçek süreler raporda ham hâliyle var.
-- SDPA geri yayılımı deterministik değil: aynı konfig iki kez 0,047 nat
-  fark verdi.
-- Nihai holdout ve benchmark setleri hiperparametre seçiminde kullanılmadı;
-  bu yüzden benchmark performansı bu protokolde raporlanmadı.
-- 150M koşuları tek seed ve Hybrid FP iledir; pencere etkisi seq 512'de tam
-  test edilmedi (pencere 512).
-- Doküman-seviyesi örnekleme V7 shard hizasızlığı (BOS/EOS) nedeniyle
-  yapılamadı; pencere seviyesine inildi.
 
 ## 4. Sonuçlar
 
@@ -498,3 +463,252 @@ gömme ölçeğinden gelir, diğerleri gürültü bandında. Residual ölçeği
 ×0,5 6,2638 (tabandan iyi), ×2 6,3646 (kötü) — küçük residual ölçeği hafif
 pozitif, ama gömme ölçeğinin yanında ikincil.
 
+### 4.12 P0: Schedule-Free doğruluğu ve P1: yeni optimizer adayları
+
+**P0 (sayısal doğrulama).** Yerel `ScheduleFreeAdamW`, resmi
+`schedulefree` paketi (v1.4.1, `AdamWScheduleFree`) ile karşılaştırıldı
+(`tests/test_schedulefree.py`): 40 adım, iki parametre grubu, warmup 5,
+weight decay 0,1, r=0,5. Parametreler, `z` ve `exp_avg_sq` tamponları
+1e-7 toleransla birebir aynı. `eval()` p'yi x'e, `train()` p'yi y'ye
+getiriyor; eval modunda `step()` hata veriyor (sessizce yanlış ağırlıkla
+ilerlemiyor). Safetensors checkpoint resume: 15 adım + kayıt + 15 adım,
+kesintisiz 30 adımla 1e-6 içinde eşdeğer. Warmup ve weight decay davranışı
+resmi kaynakla aynı testte doğrulandı.
+
+Not: bu port resmi v1.4 sürümüdür (`weight_lr_power=2`, ağırlıklı ortalama).
+Bölüm 4.1'deki eski yerel SF sonuçları bu sürümle birebir karşılaştırılabilir
+değildir; yeni bölümlerdeki SF sayıları resmi portla üretildi.
+
+**P1 (600 adım, 50M, seq 256, batch 8, tek seed, gömme ölçeği yok).**
+ScheduleFree+ (arXiv:2605.19095) resmi referans implementasyonuyla test
+edildi ve en iyi ayarları tarandı: lr çarpanı 0,5/1/2, Adam beta2
+0,95/0,99, c_warmup 0/50, Polyak beta 0/0,9, AdamC weight decay 0/20.
+
+| optimizer | ayar | val loss | BPB | TR BPB | EN BPB | tok/sn |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| NorMuon NS-4 | muon 0,002 | **6,1096** | **2,4500** | 2,3367 | 2,4788 | 10.739 |
+| AdamW WSD | lr 1e-3 | 6,2472 | 2,5047 | 2,3779 | 2,5548 | 25.756 |
+| Schedule-Free | lr 1e-3 | 6,4150 | 2,5703 | 2,4642 | 2,6029 | 23.657 |
+| ScheduleFree+ | lr 1,0, b2 0,99 | 6,5282 | 2,6161 | 2,4915 | 2,6768 | 11.196 |
+| ScheduleFree+ | lr 1,0, b2 0,95 | 6,6044 | 2,6462 | 2,5335 | 2,6966 | 15.583 |
+| SCALE | lr 1e-4 | 6,6855 | 2,6796 | 2,5778 | 2,7166 | 18.171 |
+
+Okuma:
+
+- ScheduleFree+ bu bütçede Schedule-Free'nin gerisinde; lr çarpanı 2 ve
+  weight decay 0 açıkça zararlı (wd 0: 9,70 ve 1,7e11 gradyan normu).
+  Polyak adımı erken eğitimde avantaj sağlamadı.
+- SCALE ilk kez bu protokolde koşuldu: en iyi LR 1e-4 (3e-4: 7,08; 1e-3:
+  7,74; 3e-5: 6,92) ve son sırada. CPU taramasındaki 1e-3 en iyisi GPU'da
+  doğrulanmadı.
+- NorMuon yine en iyi per-token; en yavaş (10,7k tok/sn).
+
+### 4.13 P2: gömme ölçeği ablasyonu (50M, 600 adım, tek seed)
+
+Yalnız giriş gömme çıktısı `d^p` ile ölçeklendi; tied çıktı başlığının
+ağırlığı değişmedi (`tests/test_embedding_scale.py`: d^0,5 mevcut
+`scale_embedding_by_sqrt_d` bayrağıyla birebir aynı, başlık ağırlığı sabit).
+Initialization değişiklikleri bu ablasyonda yok; onlar 4.6'da ayrı ölçüldü.
+
+| p | Schedule-Free val | SF BPB | AdamW WSD val | WSD BPB |
+| ---: | ---: | ---: | ---: | ---: |
+| 0,00 | 6,4144 | 2,5702 | 6,2427 | 2,5027 |
+| 0,25 | 6,0980 | 2,4456 | 6,0623 | 2,4309 |
+| 0,50 | **5,6090** | **2,2491** | 5,9377 | 2,3808 |
+| 0,60 | 5,6151 | 2,2515 | - | - |
+| 0,75 | 5,6941 | 2,2832 | 5,8483 | 2,3450 |
+| 1,00 | 5,8243 | 2,3354 | **5,5195** | **2,2129** |
+
+Okuma:
+
+- Gömme ölçeği her iki optimizer'da da büyük kazanç; optimizer ile
+  etkileşim var: Schedule-Free'nin en iyi noktası p≈0,5, AdamW WSD'nin
+  en iyi noktası p=1,0 (test edilen aralığın sınırı, daha yukarısı
+  denenmedi). Fark 0,09 nat (SF 5,61 vs WSD 5,52) ve tek seed.
+- Tek seed gürültüsü ~0,07–0,10 nat olduğundan p=0,5 ile 0,6 arasındaki
+  fark yorumlanmamalı; p=0,5'e karşı p=0 farkı (~0,8 nat) gürültünün çok
+  üzerinde.
+- AdamW WSD + p=1,0 bu bütçede ölçülen en iyi tekil val kaybı (5,5195).
+
+### 4.14 P3: Schedule-Free hiperparametre taraması (aşamalı + successive halving)
+
+Gömme p=0,5 sabit; 50M, seq 256, batch 8, tek seed. İstenen 108'lik ızgara
+brute-force yerine koordinat taraması ve halving ile daraltıldı.
+
+| aşama | adaylar | bütçe | en iyi |
+| --- | --- | ---: | --- |
+| A: LR | 5e-4 / 1e-3 / 2e-3 / 3e-3 | 600 | lr 1e-3 (5,6816) |
+| B: beta1 | 0,90 / 0,95 / 0,98 | 600 | 0,90 (5,6810) |
+| B: warmup | %1 / %2 / %5 | 600 | %5 (5,6808) |
+| C: beta2 | 0,95 / 0,98 / 0,99 | 600 | 0,98 (5,7157; varsayılan 0,999 = 5,6816) |
+| D: yerel ızgara | lr 7e-4, lr 1,5e-3, b1 0,80/0,85, b2 0,998, wu %10, ref | 600 | wu %10 (5,6734) |
+| E: halving | wu10 / ref / lr7e-4 / b2 0,998 | 1200 | wu10 (5,0822) |
+| F: halving | wu10 / b2 0,998 | 2400 | b2 0,998 (4,6812) |
+
+Okuma:
+
+- En iyi bölge: lr 1e-3, beta1 0,90, beta2 0,998–0,999, warmup %5–10.
+  İstenen ızgaradaki beta2 0,95/0,98/0,99 ve beta1 0,95/0,98 değerleri
+  varsayılandan kötü; warmup %1–2 belirgin kötü.
+- 2400 adımda iki finalist neredeyse eşit (4,681 vs 4,693; fark 0,012,
+  gürültü bandının altında). Bu yüzden tek bir "kazanan" hiperparametre
+  seti iddia edilmiyor; varsayılana yakın bölge yeterli.
+- Bu tarama tek seed'dir; seçim gürültüye duyarlıdır.
+
+### 4.15 P4: uzun eğitim doğrulaması (kademeli eleme, 50M)
+
+Adaylar P1–P3'ün liderleri; aynı veri sırası, tokenizer ve doğrulama seti.
+İlk eleme 1200 adım (2,46M token), ikinci eleme 4883 adım (10,0M token),
+tek seed (17).
+
+| aşama | aday | val loss | BPB | tok/sn | duvar s |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | Schedule-Free + √d | **5,0705** | **2,0330** | 24.388 | 101 |
+| 1 | AdamW WSD + d^1 | 5,1177 | 2,0517 | 26.962 | 91 |
+| 1 | NorMuon NS-4 + √d | 5,3047 | 2,1271 | 13.235 | 186 |
+| 1 | ScheduleFree+ + √d | 5,5925 | 2,2415 | 19.998 | 123 |
+| 2 | Schedule-Free + √d | **4,3749** | **1,7536** | 24.090 | 416 |
+| 2 | AdamW WSD + d^1 | 4,4984 | 1,8032 | 28.588 | 351 |
+
+Okuma:
+
+- Schedule-Free + √d iki kesimde de lider; 10M token'da WSD'den 0,12 nat iyi.
+- NorMuon per-token ikinci sırada ama en yavaş; eşit duvarda daha da geride.
+- ScheduleFree+ bu ölçekte sonuncu; Polyak adımı kısa koşuda avantaj vermedi.
+- 50M-token finalistler (2 tarif × 3 seed) ve 150M (20M token) doğrulaması bu
+  oturumda koşulmadı; `notebooks/learning_efficiency_colab.ipynb` içinde hazır.
+  Bu yüzden "finalist" iddiası yok.
+- 10M-token kesimi 16,7M token'lık eğitim havuzunun ~0,6 epoch'udur; 50M-token
+  aşaması ~3 epoch olur (tekrar riski, bkz. §6).
+
+### 4.16 P5: ilerlemeli bağlam (512 → 1024 → 2048)
+
+Schedule-Free + √d, 1200 adım, aynı token (4,92M) ve adım başına aynı token
+(4096; aşamaya göre batch 8/4/2). Sabit 512 kontrolü aynı bütçede.
+
+| koşu | BPB@512 | BPB@1024 | BPB@2048 | duvar s |
+| --- | ---: | ---: | ---: | ---: |
+| sabit 512 | **1,9239** | **1,9198** | 1,9497 | 161 |
+| 512→1024→2048 | 1,9458 | 1,9412 | **1,9500** | 169 |
+
+Okuma:
+
+- Eşit token ve eşit duvarda ilerlemeli bağlam kazanç vermiyor: 512 ve
+  1024'te biraz kötü, 2048'de başabaş. Önceki turdaki "ilerlemeli dizi
+  pozitif" bulgusu bu optimizer/ölçek/bütçede tekrarlanmadı.
+- Uzun bağlam kalitesi (BPB@2048) eşit; ilerlemeli eğitim 2048'de yalnız
+  400 adım gördüğü için bu bütçede beklenen bir sonuç.
+- Sabit-512 modelinin 2048'de değerlendirilmesi RoPE ile mümkün ve kayıp
+  makul; "eğitilmediği uzunlukta çöker" varsayımı burada doğrulanmadı.
+
+### 4.17 P6: optimizer maliyeti, bellek trafiği ve native CUDA çekirdeği
+
+Uçtan uca (50M, seq 256, batch 8, RTX 3060):
+
+| yol | optimizer ms/adım | toplam ms/adım | optimizer payı |
+| --- | ---: | ---: | ---: |
+| saf PyTorch döngü | 16,54 | 82,50 | %20,1 |
+| native CUDA | **5,38** | **72,69** | **%7,4** |
+
+Saf optimizer (50M parametre, 50 iterasyon, aynı gradyanlar):
+
+| uygulama | ms/adım |
+| --- | ---: |
+| Schedule-Free native CUDA | **4,57** |
+| AdamW fused | 4,44–4,89 |
+| AdamW foreach | 12,7 |
+| Schedule-Free resmi foreach | 14,55 |
+| Schedule-Free resmi (foreach yok) | 15,65 |
+| Schedule-Free yerel döngü | 15,62–16,5 |
+
+Bellek ve allocation:
+
+- Yerel döngü adım başına ~1,81 GB trafik, etkin 115 GB/s (3060 ~360 GB/s
+  tepe) → gecikme/başlatma sınırlı, bant genişliği değil.
+- Adım başına 191 MiB geçici allocation (`aten::div`; en büyük parametre
+  32 MiB) → native çekirdekte 0 MiB.
+- Native çekirdek: 1,40 GB/adım, etkin 305 GB/s.
+
+Native çekirdek `native/cuda/schedulefree/` altında (`sf_adamw.cu/.cpp/.h`,
+`sf_ops.py`, `bench.py`): parametre başına tek fused kernel (ikinci moment,
+normalize, weight decay, ortalama lerp'i, güncelleme, z adımı). ATen'in
+yuvarlama sırası `__fmul_rn/__fadd_rn/fmaf` ile birebir eşlendi; sonuç saf
+PyTorch yoluyla **bit düzeyinde aynı** (bench farkı 0,0; 600 adımlık pilot
+val 5,6090 iki yolda da aynı). Hızlanma 3,4–3,65×. Pilot `--native-sf` ile
+kullanır.
+
+Karar: optimizer payı %20 ile anlamlı darboğazdı; çekirdek geliştirildi ve
+pay %7'ye indi. Daha ileri native çalışma gerekmiyor. NorMuon ikincil aday
+olarak kalıyor (NS maliyeti düşürülmeden varsayılan yapılmamalı).
+
+## 5. Sonuç ve öneriler
+
+1. **Eşit token/FLOP:** NorMuon@0,002 en iyi optimizer (50M: 6,05 vs AdamW
+   6,28). NS-4 ~1,45× hız, −0,05 nat.
+2. **Eşit GPU süresi:** Muon ailesi kazanamıyor. NS maliyeti model
+   FLOP'unun %80'i (50M), %131'i (150M). 3-seed finalist: Schedule-Free +
+   √d 5,162; NorMuon NS-4 + √d 5,369; AdamW WSD + √d 5,382; taban 5,825.
+3. **LR programı:** WSD ≥ cosine(min-LR %30) > cosine; son LR'yi %0'a
+   indirmekten kaçın; warmup %5–10.
+4. **Stabilite:** √d gömme en büyük ve tekrarlanan kazanç (−0,44…−0,66);
+   QK-Norm/Kaiming küçük pozitif; sandwich norm zararlı; grad clip ≈1;
+   AGC ve gradient centralization kazanç göstermedi.
+5. **Hedef:** focal γ=0,5 marjinal; z-loss nötr; MTP negatif; selective
+   backprop ve self-paced bu haliyle negatif.
+6. **Örnekleme:** zorluk-ağırlıklı örnekleme bu bütçede kazanç yok;
+   TR/EN payı bir denge değişkeni.
+7. **Verimlilik:** ilerlemeli dizi uzunluğu pozitif; erken katman
+   dondurma negatif; gradient accumulation'ın 0,34 nat'ı doğrulanmalı.
+8. **B_noise ≈ 3,75K token:** batch 8 kritik batch'in altında; batch 16
+   örneklem kazancı veriyor ama duvar saatinde başabaş.
+9. **Gömme ölçeği (yeni ablasyon):** optimizer ile etkileşimli; Schedule-Free
+   için p≈0,5, AdamW WSD için p=1,0 en iyi. p=0'a göre kazanç 0,4–0,8 nat.
+10. **ScheduleFree+:** bu ölçekte Schedule-Free'nin gerisinde (600 adım:
+    6,53 vs 6,42; 1,2M token: 5,59 vs 5,07); varsayılan yapılmamalı.
+11. **SCALE:** bu protokolde son sırada (en iyi LR 1e-4, 6,69); varsayılan
+    aday değil.
+12. **SF hiperparametreleri:** lr 1e-3, beta1 0,90, beta2 0,998–0,999,
+    warmup %5–10. İstenen ızgaradaki beta1 0,95/0,98, beta2 0,95/0,98/0,99 ve
+    warmup %1–2 daha kötü.
+13. **Uzun eğitim:** 10M token'da Schedule-Free + √d 4,375; WSD + d^1 4,498.
+    50M-token finalistler ve 150M doğrulaması Colab notebook'unda.
+14. **İlerlemeli bağlam:** 512→1024→2048 bu bütçede kazanç yok (BPB@2048
+    1,9497 vs 1,9500); önceki pozitif bulgu tekrarlanmadı.
+15. **Native Schedule-Free:** optimizer payı %20,1 → %7,4; bit düzeyinde
+    eşdeğer, 3,4–3,65× hızlı. Pilot `--native-sf` ile kullanır.
+
+**Önerilen 50M tarifi (ölçülen):** Schedule-Free AdamW, LR 1e-3, beta2 0,998,
+warmup %5–10, sabit program (kendi ortalamasını tutar), gömme p=0,5; isteğe
+bağlı QK-Norm ve native kernel. AdamW WSD + d^1 kısa bütçede denk/iyi bir
+alternatif.
+
+**Açık sorular:** 50M-token finalist sıralaması ve 150M doğrulaması (Colab);
+√d gömmenin uzun koşuda kalıcılığı; WSD için p>1; ScheduleFree+'ın daha uzun
+koşuda toparlanıp toparlanmadığı; native kernelin çok-seed eşdeğerliği.
+
+## 6. Sınırlar
+
+- Pilotlar erken eğitimdir (≤2,5M token, 8–50 token/parametre) ve tek veri
+  karışımı kullanır.
+- Ekranlar tek seed; gürültü ±0,05–0,10 nat; yalnız finalistler 3 seed.
+- GPU paylaşımlı; duvar süreleri değişken. Eşit-duvar adım sayıları ölçülen
+  tok/sn ile kalibre edildi, gerçek süreler raporda ham hâliyle var.
+- SDPA geri yayılımı deterministik değil: aynı konfig iki kez 0,047 nat
+  fark verdi.
+- Nihai holdout ve benchmark setleri hiperparametre seçiminde kullanılmadı;
+  bu yüzden benchmark performansı bu protokolde raporlanmadı.
+- 150M koşuları tek seed ve Hybrid FP iledir; pencere etkisi seq 512'de tam
+  test edilmedi (pencere 512).
+- Doküman-seviyesi örnekleme V7 shard hizasızlığı (BOS/EOS) nedeniyle
+  yapılamadı; pencere seviyesine inildi.
+- 50M-token finalistler (2 tarif × 3 seed) ve 150M 20M-token doğrulaması bu
+  oturumda koşulmadı; `notebooks/learning_efficiency_colab.ipynb` ile Colab'da
+  çalıştırılabilir. Bu yüzden bu raporun en uzun yerel bütçesi 10M token'dır.
+- 10M-token kesimi eğitim havuzunun (~16,7M token) ~0,6 epoch'udur; 50M-token
+  aşaması ~3 epoch olur ve doğrulama dağılımından sapma riski taşır.
+- P2 gömme ablasyonu ve P3 hiperparametre taraması tek seed'dir; seçim
+  gürültüye duyarlıdır.
+- P5 tek bütçede (4,92M token) ve tek seed'dir; ilerlemeli eğitimin 2048
+  aşaması yalnız 400 adım görür.
+- Native kernel PyTorch yoluyla bit düzeyinde aynıdır (bench), ama uçtan uca
+  600 adım karşılaştırması tek seed'dir.

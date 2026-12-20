@@ -22,6 +22,7 @@ Sonuclar varsayilan olarak checkpoints/learn_eff/results.jsonl dosyasina eklenir
 import argparse
 import json
 import math
+import os
 import sys
 import time
 from dataclasses import asdict, dataclass, replace
@@ -50,13 +51,18 @@ from bozkurt.optimizer import (  # noqa: E402
     CautiousAdamW,
     HybridMuonAdamW,
     Lion,
+    SCALE,
     ScheduleFreeAdamW,
+    ScheduleFreePlus,
     adaptive_gradient_clipping_,
     centralize_gradients_,
+    set_native_step,
 )
 
-VOCAB_PATH = ROOT / "data" / "v6_tokenizer" / "final_bpe_16k.vocab"
-DATA_ROOT = ROOT / "data" / "tokenized_v7"
+VOCAB_PATH = Path(os.environ.get(
+    "BOZKURT_VOCAB", ROOT / "data" / "v6_tokenizer" / "final_bpe_16k.vocab"))
+DATA_ROOT = Path(os.environ.get(
+    "BOZKURT_DATA_ROOT", ROOT / "data" / "tokenized_v7"))
 RESULTS_DIR = ROOT / "checkpoints" / "learn_eff"
 DEFAULT_DOMAINS = (
     "tr/general", "en/general", "tr/culture", "en/culture", "tr/history",
@@ -92,6 +98,7 @@ class Variant:
     sandwich_norm: bool = False
     subln: bool = False
     scale_embedding: bool = False
+    embed_scale_exp: float | None = None
     objective: str = "ce"
     z_loss: float = 0.0
     focal_gamma: float = 0.0
@@ -105,6 +112,12 @@ class Variant:
     doc_difficulty_alpha: float | None = None
     seq_curriculum: str | None = None
     grad_accum: int = 1
+    inner_momentum: float = 0.0
+    sf_beta1: float = 0.9
+    sf_beta1_max: float = 0.965
+    sf_anneal_steps: int = 0
+    c_warmup: int = 0
+    polyak_beta: float = 0.0
     freeze_layers_frac: float = 0.0
     freeze_until_frac: float = 0.0
     steps: int | None = None
@@ -402,6 +415,13 @@ def newton_schulz_flops(model: CausalTransformer, iterations: int = 5) -> float:
     return 2.0 * iterations * total_macs
 
 
+def make_autocast_ctx(args):
+    """bf16 (Ampere+) veya fp16 (T4 gibi Turing) otomatik karisik hassasiyet."""
+    dtype = (torch.float16 if getattr(args, "autocast", "bf16") == "fp16"
+             else torch.bfloat16)
+    return lambda: torch.autocast("cuda", dtype=dtype)
+
+
 # --- LR programi ----------------------------------------------------------------
 
 def lr_at(step: int, steps: int, base_lr: float, warmup: int,
@@ -503,8 +523,31 @@ def build_optimizer(variant: Variant, model: CausalTransformer):
     elif opt_name == "schedulefree":
         optimizer = ScheduleFreeAdamW(model.parameters(), lr=variant.lr,
                                       betas=variant.betas,
-                                      weight_decay=variant.weight_decay)
+                                      weight_decay=variant.weight_decay,
+                                      inner_momentum=variant.inner_momentum)
         scales = [1.0]
+    elif opt_name == "schedulefree_plus":
+        optimizer = ScheduleFreePlus(
+            model.parameters(), lr=variant.lr, betas=variant.betas,
+            sf_beta1=variant.sf_beta1, weight_decay=variant.weight_decay,
+            c_warmup=variant.c_warmup, polyak_beta=variant.polyak_beta,
+            sf_beta1_anneal_steps=variant.sf_anneal_steps,
+            sf_beta1_max=variant.sf_beta1_max)
+        scales = [1.0]
+    elif opt_name == "scale":
+        groups = [{"params": matrix, "role": "main", "col_dim": 1}]
+        if embed:
+            groups.append({"params": embed, "role": "main", "col_dim": 0,
+                           "weight_decay": 0.0})
+        if nowd:
+            groups.append({"params": nowd, "role": "oned",
+                           "weight_decay": 0.0})
+        optimizer = SCALE(
+            groups, lr=variant.lr, momentum=variant.betas[0],
+            betas=variant.betas, weight_decay=variant.weight_decay,
+            adam_lr=variant.lr,
+        )
+        scales = [1.0] * len(groups)
     else:
         raise ValueError(f"bilinmeyen optimizer: {opt_name}")
     for group, scale in zip(optimizer.param_groups, scales):
@@ -513,6 +556,13 @@ def build_optimizer(variant: Variant, model: CausalTransformer):
 
 
 # --- Init varyantlari -----------------------------------------------------------
+
+def apply_embed_scale(model: CausalTransformer, exponent: float) -> None:
+    """Gomme CIKTISINI d**exponent ile olcekle; tied cikti basligi degismez."""
+    factor = float(model.config.d_model) ** exponent
+    model.token_embedding.register_forward_hook(
+        lambda _module, _inputs, output: output * factor)
+
 
 def apply_init(model: CausalTransformer, variant: str) -> None:
     if variant == "default":
@@ -663,7 +713,7 @@ def run_noise_scale(data: PilotData, args: argparse.Namespace) -> dict:
                   rope_cache=True)
     model = CausalTransformer(cfg).cuda()
     variant = Variant("noise_scale")
-    autocast_ctx = lambda: torch.autocast("cuda", dtype=torch.bfloat16)  # noqa: E731
+    autocast_ctx = make_autocast_ctx(args)
     micro_batcher = TokenBatcher(data.train_shards, args.seq, 1, mode="stream",
                                  seed=args.seed)
     at_init = measure_gradient_noise_scale(model, variant, micro_batcher,
@@ -812,6 +862,11 @@ def run_variant(variant: Variant, data: PilotData, args: argparse.Namespace,
     torch.manual_seed(seed)
     np.random.seed(seed)
     torch.cuda.manual_seed_all(seed)
+    stage_seqs = (
+        [int(x) for x in variant.seq_curriculum.split(",")]
+        if variant.seq_curriculum else [args.seq])
+    max_needed_seq = max(
+        [args.seq, *stage_seqs, *(args.eval_seqs or [])])
     if args.arch == "hybrid_fp":
         cfg = get_hybrid_fp_config(args.model_size, window_size=512,
                                    global_layer_interval=3,
@@ -821,17 +876,22 @@ def run_variant(variant: Variant, data: PilotData, args: argparse.Namespace,
         cfg = get_model_config(args.model_size)
     cfg = replace(
         cfg,
-        max_seq_len=max(cfg.max_seq_len, args.seq),
+        max_seq_len=max(cfg.max_seq_len, max_needed_seq),
         qk_norm=variant.qk_norm,
         sandwich_norm=variant.sandwich_norm,
         subln=variant.subln,
-        scale_embedding_by_sqrt_d=variant.scale_embedding,
+        scale_embedding_by_sqrt_d=(
+            variant.scale_embedding and variant.embed_scale_exp is None),
         mtp_depth=variant.mtp_depth,
         fused_rms_norm=True,
         rope_cache=True,
     )
     model = CausalTransformer(cfg).cuda()
     apply_init(model, variant.init)
+    if variant.embed_scale_exp is not None:
+        # Yalniz gomme CIKTISI olceklenir; tied cikti basligi (agirlik)
+        # dokunulmaz kalir. d**0,5 mevcut bayrakla ayni islevi verir.
+        apply_embed_scale(model, variant.embed_scale_exp)
     optimizer = build_optimizer(variant, model)
 
     if variant.freeze_layers_frac > 0:
@@ -843,10 +903,7 @@ def run_variant(variant: Variant, data: PilotData, args: argparse.Namespace,
 
     seq_len = args.seq
     batch = variant.batch if variant.batch is not None else args.batch
-    if variant.seq_curriculum:
-        stages = [int(x) for x in variant.seq_curriculum.split(",")]
-    else:
-        stages = [seq_len]
+    stages = stage_seqs
     shard_weights = None
     if variant.tr_share is not None:
         tr_tokens = sum(len(s) for s in data.train_shards
@@ -870,7 +927,7 @@ def run_variant(variant: Variant, data: PilotData, args: argparse.Namespace,
             seed=seed + seed_offset, shard_weights=shard_weights,
         )
 
-    autocast_ctx = lambda: torch.autocast("cuda", dtype=torch.bfloat16)  # noqa: E731
+    autocast_ctx = make_autocast_ctx(args)
     steps = variant.steps if variant.steps is not None else args.steps
     warmup = max(1, int(steps * variant.warmup_frac))
     flops_step = estimate_flops_per_step(cfg, seq_len, batch)
@@ -905,7 +962,7 @@ def run_variant(variant: Variant, data: PilotData, args: argparse.Namespace,
                    variant.min_lr_ratio)
         for group in optimizer.param_groups:
             group["lr"] = lr * group.get("_lr_scale", 1.0)
-        if isinstance(optimizer, ScheduleFreeAdamW):
+        if isinstance(optimizer, (ScheduleFreeAdamW, ScheduleFreePlus)):
             optimizer.train()
         if (frozen_params and variant.freeze_until_frac > 0
                 and step == int(steps * variant.freeze_until_frac)):
@@ -936,21 +993,32 @@ def run_variant(variant: Variant, data: PilotData, args: argparse.Namespace,
             break
         grad_norms.append(grad_value)
         losses.append(step_loss)
-        optimizer.step()
+        if isinstance(optimizer, ScheduleFreePlus):
+            optimizer.step(function_value=step_loss)
+        else:
+            optimizer.step()
         train_seconds += time.perf_counter() - step_started
         if args.eval_every > 0 and (step + 1) % args.eval_every == 0:
+            # Ara degerlendirme ortalama (x) agirliklariyla yapilir; aksi
+            # halde gradyan noktasi (y) olculur ve egri yaniltici olur.
+            schedule_free = isinstance(
+                optimizer, (ScheduleFreeAdamW, ScheduleFreePlus))
+            if schedule_free:
+                optimizer.eval()
             eval_started = time.perf_counter()
             val_loss, val_bpb, _ = evaluate(
                 model, data.val_shards["tr"] + data.val_shards["en"],
                 args.seq, batch, 2, seed + 1, data.bytes_lut, autocast_ctx)
             eval_seconds += time.perf_counter() - eval_started
+            if schedule_free:
+                optimizer.train()
             val_curve.append({"step": step + 1, "tokens": tokens,
                               "val_loss": round(val_loss, 4),
                               "bpb": round(val_bpb, 4)})
 
     wall = time.perf_counter() - started
-    if isinstance(optimizer, ScheduleFreeAdamW):
-        optimizer.eval()
+    if isinstance(optimizer, (ScheduleFreeAdamW, ScheduleFreePlus)):
+        optimizer.eval()  # dogrulama/cikarim/checkpoint: ortalama x
     eval_started = time.perf_counter()
     all_val_shards = data.val_shards["tr"] + data.val_shards["en"]
     val_loss, val_bpb, val_tokens = evaluate(
@@ -962,6 +1030,26 @@ def run_variant(variant: Variant, data: PilotData, args: argparse.Namespace,
     en_loss, en_bpb, _ = evaluate(
         model, data.val_shards["en"], args.seq, batch, args.val_batches,
         seed + 3000, data.bytes_lut, autocast_ctx)
+    # Farkli baglam uzunluklarinda ayri degerlendirme (P5 uzun baglam kalitesi).
+    seq_evals = []
+    for eval_seq in args.eval_seqs or []:
+        if eval_seq == seq_len:
+            continue
+        extra_loss, extra_bpb, _ = evaluate(
+            model, all_val_shards, eval_seq, batch, args.val_batches,
+            seed + 4000 + eval_seq, data.bytes_lut, autocast_ctx)
+        extra_tr_loss, extra_tr_bpb, _ = evaluate(
+            model, data.val_shards["tr"], eval_seq, batch, args.val_batches,
+            seed + 5000 + eval_seq, data.bytes_lut, autocast_ctx)
+        extra_en_loss, extra_en_bpb, _ = evaluate(
+            model, data.val_shards["en"], eval_seq, batch, args.val_batches,
+            seed + 6000 + eval_seq, data.bytes_lut, autocast_ctx)
+        seq_evals.append({
+            "seq": eval_seq, "val_loss": round(extra_loss, 4),
+            "bpb": round(extra_bpb, 4),
+            "tr_bpb": round(extra_tr_bpb, 4),
+            "en_bpb": round(extra_en_bpb, 4),
+        })
     eval_seconds += time.perf_counter() - eval_started
 
     # Kararlilik ozetleri
@@ -1010,6 +1098,7 @@ def run_variant(variant: Variant, data: PilotData, args: argparse.Namespace,
         "nonfinite": nonfinite,
         "loss_curve": losses[::max(1, len(losses) // 40)] if losses else [],
         "val_curve": val_curve,
+        "seq_evals": seq_evals,
     }
     if args.save_model:
         RESULTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -1038,6 +1127,12 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--val-batches", type=int, default=8)
     parser.add_argument("--eval-every", type=int, default=0)
+    parser.add_argument("--autocast", choices=("bf16", "fp16"),
+                        default="bf16", help="T4 icin fp16 kullanin")
+    parser.add_argument("--native-sf", action="store_true",
+                        help="native CUDA Schedule-Free adimini kullan")
+    parser.add_argument("--eval-seqs", nargs="+", type=int, default=None,
+                        help="egitimden sonra ek baglam uzunluklari")
     parser.add_argument("--domains", nargs="+", default=list(DEFAULT_DOMAINS))
     parser.add_argument("--shards-per-domain", type=int, default=2)
     parser.add_argument("--val-tokens", type=int, default=131072)
@@ -1058,6 +1153,15 @@ def parse_args(argv=None) -> argparse.Namespace:
 
 def main(argv=None) -> int:
     args = parse_args(argv)
+    if args.native_sf:
+        sys.path.insert(0, str(ROOT / "native" / "cuda" / "schedulefree"))
+        import sf_ops  # noqa: E402
+
+        if not sf_ops.available():
+            raise SystemExit(
+                f"native SF uzantisi yuklenemedi: {sf_ops.load_error()}")
+        set_native_step(sf_ops.native_step)
+        print("native Schedule-Free adimi etkin", flush=True)
     if args.noise_scale:
         if not torch.cuda.is_available():
             raise SystemExit("GPU gerekli (CUDA bulunamadi)")
@@ -1110,7 +1214,7 @@ def main(argv=None) -> int:
             cfg = ModelConfig(**payload["config"])
             reference = CausalTransformer(cfg).cuda()
             reference.load_state_dict(payload["model"])
-            autocast_ctx = lambda: torch.autocast("cuda", dtype=torch.bfloat16)  # noqa: E731
+            autocast_ctx = make_autocast_ctx(args)
             windows = build_window_pool(data.train_shards, args.seq,
                                         args.difficulty_windows, args.seed)
             print(f"pencere zorluk skorlari hesaplaniyor ({len(windows)} pencere)...",

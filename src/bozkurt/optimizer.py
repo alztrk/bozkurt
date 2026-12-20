@@ -8,8 +8,20 @@ Muon/NorMuon NS butcesi `ns_steps` ile secilir; 3 ve 5 adim varyantlari
 desteklenir (varsayilan 5).
 """
 
+import math
+
 import torch
 from torch import Tensor
+
+# Opsiyonel native CUDA Schedule-Free adimi (native/cuda/schedulefree).
+# Imza: (p, grad, z, v, ckp1, lr, b1, b2, bias_correction2, wd, eps) -> bool.
+_NATIVE_STEP = None
+
+
+def set_native_step(fn) -> None:
+    """Native Schedule-Free adimini ac/kapat (None = saf PyTorch)."""
+    global _NATIVE_STEP
+    _NATIVE_STEP = fn
 
 
 def _ns5(x: Tensor, steps: int = 5) -> Tensor:
@@ -516,74 +528,295 @@ class AdEMAMix(torch.optim.Optimizer):
 
 
 class ScheduleFreeAdamW(torch.optim.Optimizer):
-    """Schedule-Free AdamW (Defazio et al. 2024), yerel uygulama.
+    """Schedule-Free AdamW (Defazio et al. 2024) - resmi uygulamanin portu.
 
-    Iki yineleme tutulur: z (taban) ve x (agirlik ortalamasi). Ileri/geri
-    gecis y = (1-b1)*z + b1*x noktasinda yapilir; adimdan sonra
-    x <- (1-c)*x + c*z (c = 1/(t+1)). Egitim oncesi `train()`, dogrulama
-    oncesi `eval()` cagrilmalidir; `eval()` parametreleri x'e kopyalar.
+    Kaynak: https://github.com/facebookresearch/schedule_free
+    (`schedulefree/adamw_schedulefree.py`, v1.4, Apache-2.0). Parametre
+    tamponu egitimde y, degerlendirmede x noktasini tutar:
+    y = (1-b1) z + b1 x. Adimda z guncellenir, x ortalamaya karisir.
+    `train()`/`eval()` gecisleri zorunludur; checkpoint eval modunda
+    (p = x) kaydedilmelidir.
+
+    Ek olarak resmi `r` (polinom ortalama agirligi), `weight_lr_power`,
+    `warmup_steps`, `inner_momentum` desteklenir.
     """
 
-    def __init__(self, params, lr: float = 1e-3,
+    def __init__(self, params, lr: float = 2.5e-3,
                  betas: tuple[float, float] = (0.9, 0.999),
-                 eps: float = 1e-8, weight_decay: float = 0.0) -> None:
-        defaults = dict(lr=lr, betas=betas, eps=eps, weight_decay=weight_decay)
+                 eps: float = 1e-8, weight_decay: float = 0.0,
+                 warmup_steps: int = 0, r: float = 0.0,
+                 weight_lr_power: float = 2.0,
+                 inner_momentum: float = 0.0) -> None:
+        defaults = dict(lr=lr, betas=betas, eps=eps, r=r, k=0,
+                        warmup_steps=warmup_steps, train_mode=False,
+                        weight_sum=0.0, lr_max=-1.0, scheduled_lr=0.0,
+                        weight_lr_power=weight_lr_power,
+                        weight_decay=weight_decay,
+                        inner_momentum=inner_momentum)
         super().__init__(params, defaults)
-        self._training_mode = True
 
     def _ensure_state(self, p) -> dict:
         state = self.state[p]
         if "z" not in state:
-            state["z"] = p.detach().clone()
-            state["x"] = p.detach().clone()
-            state["v"] = torch.zeros_like(p)
-            state["step_count"] = 0
+            state["z"] = torch.clone(p.detach(), memory_format=torch.preserve_format)
+            state["exp_avg_sq"] = torch.zeros_like(
+                p, memory_format=torch.preserve_format)
+            if p.requires_grad and self.defaults.get("inner_momentum", 0.0) != 0:
+                state["exp_avg"] = torch.zeros_like(
+                    p, memory_format=torch.preserve_format)
         return state
 
-    def train(self) -> None:
-        """Parametreleri y = (1-b1)*z + b1*x noktasina getir (ileri gecis icin)."""
+    @torch.no_grad()
+    def eval(self) -> None:
+        """p'yi x'e cevir (degerlendirme, cikarim, checkpoint)."""
         for group in self.param_groups:
+            if not group["train_mode"]:
+                continue
             b1 = group["betas"][0]
             for p in group["params"]:
-                state = self._ensure_state(p)
-                p.detach().lerp_(state["z"], 1.0 - b1)
-        self._training_mode = True
+                state = self.state[p]
+                if "z" in state:
+                    p.lerp_(end=state["z"], weight=1.0 - 1.0 / b1)
+            group["train_mode"] = False
 
-    def eval(self) -> None:
-        """Parametreleri ortalamaya (x) kopyala (dogrulama/cikarim icin)."""
+    @torch.no_grad()
+    def train(self) -> None:
+        """p'yi y'ye cevir (gradyan noktasi)."""
         for group in self.param_groups:
+            if group["train_mode"]:
+                continue
+            b1 = group["betas"][0]
             for p in group["params"]:
                 state = self.state[p]
-                if "x" in state:
-                    p.detach().copy_(state["x"])
-        self._training_mode = False
+                if "z" in state:
+                    p.lerp_(end=state["z"], weight=1.0 - b1)
+            group["train_mode"] = True
 
     @torch.no_grad()
     def step(self, closure=None):
+        if not self.param_groups[0]["train_mode"]:
+            raise RuntimeError(
+                "ScheduleFreeAdamW: step oncesi optimizer.train() gerekli")
         loss = None
         if closure is not None:
             with torch.enable_grad():
                 loss = closure()
         for group in self.param_groups:
-            b1, b2 = group["betas"]
-            lr, eps, wd = group["lr"], group["eps"], group["weight_decay"]
+            eps = group["eps"]
+            beta1, beta2 = group["betas"]
+            decay = group["weight_decay"]
+            k = group["k"]
+            r = group["r"]
+            warmup_steps = group["warmup_steps"]
+            weight_lr_power = group["weight_lr_power"]
+            inner_momentum = group["inner_momentum"]
+            sched = (k + 1) / warmup_steps if k < warmup_steps else 1.0
+            bias_correction2 = 1 - beta2 ** (k + 1)
+            bias_correction1 = 1 - inner_momentum ** (k + 1)
+            lr = group["lr"] * sched
+            group["scheduled_lr"] = lr
+            lr_max = group["lr_max"] = max(lr, group["lr_max"])
+            weight = ((k + 1) ** r) * (lr_max ** weight_lr_power)
+            group["weight_sum"] = group["weight_sum"] + weight
+            weight_sum = group["weight_sum"]
+            ckp1 = weight / weight_sum if weight_sum else 0.0
+            for p in group["params"]:
+                if p.grad is None:
+                    continue
+                y = p
+                grad = p.grad
+                state = self._ensure_state(p)
+                z = state["z"]
+                exp_avg_sq = state["exp_avg_sq"]
+                if (_NATIVE_STEP is not None and inner_momentum == 0
+                        and _NATIVE_STEP(
+                            p, grad, z, exp_avg_sq, ckp1, lr, beta1, beta2,
+                            bias_correction2, decay, eps)):
+                    continue
+                exp_avg_sq.mul_(beta2).addcmul_(grad, grad, value=1 - beta2)
+                denom = exp_avg_sq.div(bias_correction2).sqrt_().add_(eps)
+                if inner_momentum != 0:
+                    exp_avg = state["exp_avg"]
+                    exp_avg.mul_(inner_momentum).add_(
+                        grad, alpha=1 - inner_momentum)
+                    grad_normalized = exp_avg.div(bias_correction1).div_(denom)
+                else:
+                    grad_normalized = grad.div_(denom)
+                if decay != 0:
+                    grad_normalized.add_(y, alpha=decay)
+                y.lerp_(end=z, weight=ckp1)
+                y.add_(grad_normalized, alpha=lr * (beta1 * (1 - ckp1) - 1))
+                z.sub_(grad_normalized, alpha=lr)
+            group["k"] = k + 1
+        return loss
+
+
+class ScheduleFreePlus(torch.optim.Optimizer):
+    """ScheduleFree+ (Defazio 2026, arXiv:2605.19095) - resmi referans portu.
+
+    Kaynak: facebookresearch/schedule_free,
+    `schedulefree/adamc_schedulefree_plus_paper.py` (Apache-2.0).
+
+    Bilesenler:
+    1. AdamC: weight decay z'ye y noktasinda ve lr^2 ile olcekli uygulanir
+       (bu yuzden wd degerleri AdamW'den buyuktur, orn. 20-50).
+    2. Schedule-Free: x (ortalama/degerlendirme), y (gradyan noktasi),
+       z (ortalamasiz) dizileri; ckp1 agirligi `r` ve `weight_lr_power` ile.
+       sf_beta1 dis momentumu istege bagli olarak sf_beta1_max'a anneal edilir.
+    3. Polyak adim boyu: `step(function_value=...)` ile o adimin kaybi
+       verilir; polyak_lr = max(0, f + ip) / grad_l1_ema_corr,
+       ip = sf_beta1_k * <g, z - x>.
+
+    `train()`/`eval()` gecisleri zorunludur. Tek surec (DTensor yok).
+    """
+
+    def __init__(self, params, lr: float = 1.0,
+                 betas: tuple[float, float] = (0.9, 0.95),
+                 sf_beta1: float = 0.9, eps: float = 1e-8,
+                 weight_decay: float = 0.0, r: float = 0.0,
+                 polyak_beta: float = 0.0, c_warmup: int = 0,
+                 sf_beta1_anneal_steps: int = 0,
+                 sf_beta1_max: float = 0.965,
+                 weight_lr_power: float = 2.0) -> None:
+        defaults = dict(lr=lr, betas=betas, sf_beta1=sf_beta1, eps=eps, r=r,
+                        k=0, train_mode=False, weight_sum=0.0, lr_max=eps,
+                        scheduled_lr=0.0, polyak_beta=polyak_beta,
+                        sf_beta1_anneal_steps=sf_beta1_anneal_steps,
+                        sf_beta1_max=sf_beta1_max, grad_l1_ema=0.0,
+                        polyak_denom_ema=0.0, c_warmup=c_warmup,
+                        weight_lr_power=weight_lr_power,
+                        weight_decay=weight_decay)
+        super().__init__(params, defaults)
+
+    @torch.no_grad()
+    def eval(self) -> None:
+        for group in self.param_groups:
+            if not group["train_mode"]:
+                continue
+            for p in group["params"]:
+                state = self.state[p]
+                if "x" in state:
+                    p.detach().copy_(state["x"])
+            group["train_mode"] = False
+
+    @torch.no_grad()
+    def train(self) -> None:
+        for group in self.param_groups:
+            if group["train_mode"]:
+                continue
+            for p in group["params"]:
+                state = self.state[p]
+                if "y" in state:
+                    p.detach().copy_(state["y"])
+            group["train_mode"] = True
+
+    @torch.no_grad()
+    def step(self, closure=None, function_value: float | None = None):
+        if not self.param_groups[0]["train_mode"]:
+            raise RuntimeError(
+                "ScheduleFreePlus: step oncesi optimizer.train() gerekli")
+        if function_value is None:
+            if closure is None:
+                raise ValueError(
+                    "ScheduleFreePlus Polyak adimi icin function_value gerekli")
+            with torch.enable_grad():
+                function_value = closure()
+        first = self.param_groups[0]
+        grad_l1_ema = first["grad_l1_ema"]
+        k = first["k"]
+        sf_beta1 = first["sf_beta1"]
+        sf_beta1_max = first["sf_beta1_max"]
+        anneal_steps = first["sf_beta1_anneal_steps"]
+        if anneal_steps > 0:
+            progress = min(k / anneal_steps, 1.0)
+            sf_beta1_k = 1 - math.exp(
+                math.log(1 - sf_beta1) * (1 - progress)
+                + math.log(1 - sf_beta1_max) * progress)
+        else:
+            sf_beta1_k = sf_beta1
+
+        grad_l1_list = []
+        ip_list = []
+        for group in self.param_groups:
+            for p in group["params"]:
+                if p.grad is None:
+                    continue
+                grad = p.grad.data
+                grad_l1_list.append(torch.linalg.vector_norm(grad, ord=1))
+                state = self.state[p]
+                if "z" in state:
+                    ip_list.append(
+                        sf_beta1_k * (grad * (state["z"] - state["x"])).sum())
+        device = self.param_groups[0]["params"][0].device
+        grad_l1 = float(torch.stack(grad_l1_list).sum()) if grad_l1_list else 0.0
+        ip_term = float(torch.stack(ip_list).sum()) if ip_list else 0.0
+        polyak_beta = first["polyak_beta"]
+        grad_l1_ema = (polyak_beta * grad_l1_ema
+                       + (1 - polyak_beta) * grad_l1 * math.sqrt(math.pi / 2))
+        grad_l1_ema_corr = grad_l1_ema / (1 - polyak_beta ** (k + 1))
+        global_function_value = float(function_value)
+        # Resmi referansla birebir: payda kucukken koruma disinda kisitlama yok.
+        polyak_lr = max(0.0, global_function_value + ip_term) / max(
+            grad_l1_ema_corr, 1e-30)
+
+        for group in self.param_groups:
+            eps = group["eps"]
+            lr = max(group["lr"], eps)
+            decay = group["weight_decay"]
+            beta1, beta2 = group["betas"]
+            k = group["k"]
+            r = group["r"]
+            weight_lr_power = group["weight_lr_power"]
+            c_warmup = group["c_warmup"]
+            bias_correction1 = 1 - beta1 ** (k + 1)
+            bias_correction2 = 1 - beta2 ** (k + 1)
+            group_lr = lr * polyak_lr
+            # Resmi kaynakta her iki anahtar da duzeltilmis degerle yazilir ve
+            # bir sonraki adimin EMA'si bu degerden devam eder (birebir port).
+            group["grad_l1_ema"] = grad_l1_ema_corr
+            group["grad_l1_ema_corr"] = grad_l1_ema_corr
+            group["function_value_ema"] = global_function_value + ip_term
+            group["ip_term"] = ip_term
+            group["scheduled_lr"] = group_lr
+            group["lr_max"] = max(group_lr, group["lr_max"])
+            lr_max = group["lr_max"]
+            if k < c_warmup:
+                ckp1 = 1.0
+            else:
+                weight = ((k + 1) ** r) * (lr_max ** weight_lr_power)
+                group["weight_sum"] = group["weight_sum"] + weight
+                ckp1 = weight / group["weight_sum"]
             for p in group["params"]:
                 if p.grad is None:
                     continue
                 grad = p.grad
-                state = self._ensure_state(p)
-                state["step_count"] += 1
-                t = state["step_count"]
-                z, x, v = state["z"], state["x"], state["v"]
-                v.mul_(b2).addcmul_(grad, grad, value=1.0 - b2)
-                denom = (v.sqrt() / (1.0 - b2**t) ** 0.5).add_(eps)
-                if wd != 0.0:
-                    z.mul_(1.0 - lr * wd)
-                z.addcdiv_(grad, denom, value=-lr)
-                c = 1.0 / (t + 1)
-                x.lerp_(z, c)
-                p.detach().copy_(x)
-        return loss
+                state = self.state[p]
+                if "z" not in state:
+                    state["z"] = torch.clone(p.detach(), memory_format=torch.preserve_format)
+                    state["x"] = torch.clone(p.detach(), memory_format=torch.preserve_format)
+                    state["y"] = torch.clone(p.detach(), memory_format=torch.preserve_format)
+                    state["exp_avg_sq"] = torch.zeros_like(
+                        p.detach(), memory_format=torch.preserve_format)
+                    state["exp_avg"] = torch.zeros_like(
+                        p.data, memory_format=torch.preserve_format)
+                exp_avg_sq = state["exp_avg_sq"]
+                exp_avg = state["exp_avg"]
+                z, x, y = state["z"], state["x"], state["y"]
+                z.sub_(y, alpha=group_lr * group_lr * decay)
+                exp_avg.mul_(beta1).add_(grad, alpha=1 - beta1)
+                exp_avg_corr = exp_avg.div(bias_correction1)
+                exp_avg_sq.mul_(beta2).addcmul_(grad, grad, value=1 - beta2)
+                denom = exp_avg_sq.div(bias_correction2).sqrt_().add_(eps)
+                z.addcdiv_(exp_avg_corr, denom, value=-group_lr)
+                x.mul_(1 - ckp1).add_(z, alpha=ckp1)
+                y.copy_(x.mul(sf_beta1_k).add_(z, alpha=1 - sf_beta1_k))
+                p.detach().copy_(y)
+            group["k"] = k + 1
+        return function_value
+
+    def step_func(self, function_value: float):
+        """Resmi kaynaktaki adla ayni arayuz (step(function_value=...))."""
+        return self.step(function_value=function_value)
 
 
 class SCALE(torch.optim.Optimizer):
