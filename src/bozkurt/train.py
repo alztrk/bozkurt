@@ -81,6 +81,16 @@ class TrainSettings:
     resume: Path | None = None
     init_from: Path | None = None
     metrics_path: Path | None = None
+    # LR zamanlamasi (varsayilan mevcut davranis: cosine).
+    lr_schedule: str = "cosine"
+    lr_min_ratio: float = 0.1
+    wsd_warmup_frac: float = 0.02
+    wsd_stable_frac: float = 0.78
+    wsd_decay: str = "exponential"
+    # Progressive context (varsayilan kapali).
+    seq_schedule: str | None = None
+    seq_batch_mode: str = "constant-tokens"
+    seq_eval_lengths: tuple[int, ...] | None = None
 
 
 def _ce_chunk(logits_chunk: torch.Tensor, targets_chunk: torch.Tensor) -> torch.Tensor:
@@ -201,14 +211,166 @@ def apply_completion_mask_targets(targets: torch.Tensor, mask: torch.Tensor) -> 
     return torch.where(mask.to(torch.bool), targets, torch.full_like(targets, -100))
 
 
+LR_SCHEDULES = ("cosine", "linear", "wsd")
+WSD_DECAYS = ("exponential", "linear")
+SEQ_BATCH_MODES = ("constant-tokens", "constant-batch")
+
+
+def _linear_warmup(step: int, settings: TrainSettings) -> float:
+    return settings.learning_rate * (step + 1) / max(1, settings.warmup_steps)
+
+
+def _wsd_boundaries(settings: TrainSettings) -> tuple[int, int]:
+    """(warmup adimi, decay baslangici) - 0 tabanli adim sinirlari."""
+    total = max(1, settings.steps)
+    warmup = int(round(total * settings.wsd_warmup_frac))
+    decay_start = int(round(total * (settings.wsd_warmup_frac + settings.wsd_stable_frac)))
+    warmup = max(0, min(warmup, total))
+    decay_start = max(warmup, min(decay_start, total))
+    return warmup, decay_start
+
+
 def _lr_at(step: int, settings: TrainSettings) -> float:
-    if step < settings.warmup_steps:
-        return settings.learning_rate * (step + 1) / max(1, settings.warmup_steps)
-    progress = (step - settings.warmup_steps) / max(1, settings.steps - settings.warmup_steps)
-    progress = min(progress, 1.0)
-    cosine = 0.5 * (1.0 + math.cos(math.pi * progress))
-    min_lr = settings.learning_rate * 0.1
-    return min_lr + (settings.learning_rate - min_lr) * cosine
+    """0 tabanli `step` icin ogrenme orani.
+
+    cosine: mevcut davranis (degismedi).
+    linear: warmup sonrasi lineer dusus, son adimda min_lr'a iner.
+    wsd: %2 warmup, %78 sabit, %20 decay (varsayilan ustel; --wsd-decay lineer).
+    min_lr = learning_rate * lr_min_ratio.
+    """
+    schedule = settings.lr_schedule
+    if schedule not in LR_SCHEDULES:
+        raise ValueError(f"bilinmeyen lr_schedule: {schedule}")
+    peak = settings.learning_rate
+    min_lr = peak * settings.lr_min_ratio
+    total = max(1, settings.steps)
+    if schedule == "cosine":
+        if step < settings.warmup_steps:
+            return _linear_warmup(step, settings)
+        progress = (step - settings.warmup_steps) / max(1, total - settings.warmup_steps)
+        progress = min(progress, 1.0)
+        cosine = 0.5 * (1.0 + math.cos(math.pi * progress))
+        return min_lr + (peak - min_lr) * cosine
+    if schedule == "linear":
+        if step < settings.warmup_steps:
+            return _linear_warmup(step, settings)
+        # Son adimda tam min_lr: payda son adimi da kapsar.
+        progress = (step - settings.warmup_steps) / max(1, total - 1 - settings.warmup_steps)
+        progress = min(max(progress, 0.0), 1.0)
+        return peak - (peak - min_lr) * progress
+    # WSD
+    warmup, decay_start = _wsd_boundaries(settings)
+    if step < warmup:
+        return peak * (step + 1) / warmup
+    if step < decay_start:
+        return peak
+    progress = (step - decay_start + 1) / max(1, total - decay_start)
+    progress = min(max(progress, 0.0), 1.0)
+    if settings.wsd_decay not in WSD_DECAYS:
+        raise ValueError(f"bilinmeyen wsd_decay: {settings.wsd_decay}")
+    if settings.wsd_decay == "linear":
+        return peak - (peak - min_lr) * progress
+    # Ustel: peak -> min_lr (MiniCPM WSD decay fazi).
+    return peak * (settings.lr_min_ratio ** progress)
+
+
+@dataclass(frozen=True, slots=True)
+class SeqPhase:
+    """Progressive context fazi: [start_step, end_step] (1 tabanli, dahil)."""
+
+    seq_len: int
+    batch_size: int
+    token_fraction: float
+    start_step: int
+    end_step: int
+
+    @property
+    def step_count(self) -> int:
+        return self.end_step - self.start_step + 1
+
+
+def parse_seq_schedule(text: str) -> tuple[tuple[int, float], ...]:
+    """'512:0.6,1024:0.25,2048:0.15' -> ((512, .6), (1024, .25), (2048, .15))."""
+    entries: list[tuple[int, float]] = []
+    for part in text.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if ":" not in part:
+            raise ValueError(f"seq-schedule girdisi 'uzunluk:oran' olmali: {part!r}")
+        raw_len, raw_frac = part.split(":", 1)
+        try:
+            seq_len = int(raw_len)
+            fraction = float(raw_frac)
+        except ValueError as error:
+            raise ValueError(f"seq-schedule girdisi sayisal degil: {part!r}") from error
+        if seq_len < 1:
+            raise ValueError(f"seq uzunlugu pozitif olmali: {part!r}")
+        if not math.isfinite(fraction) or fraction <= 0:
+            raise ValueError(f"seq orani pozitif ve sonlu olmali: {part!r}")
+        if any(existing == seq_len for existing, _ in entries):
+            raise ValueError(f"seq-schedule'de yinelenen uzunluk: {seq_len}")
+        entries.append((seq_len, fraction))
+    if not entries:
+        raise ValueError("seq-schedule bos")
+    total = sum(fraction for _, fraction in entries)
+    if abs(total - 1.0) > 1e-6:
+        raise ValueError(f"seq-schedule oranlari 1.0'a toplanmali (toplam {total})")
+    return tuple(entries)
+
+
+def build_seq_phases(
+    steps: int,
+    schedule: tuple[tuple[int, float], ...],
+    base_batch_size: int,
+    gradient_accumulation: int = 1,
+    batch_mode: str = "constant-tokens",
+) -> list[SeqPhase]:
+    """Token butcesi oranlarini adim fazlarina cevirir.
+
+    constant-tokens: batch, ilk fazin token/adim sayisi sabit kalacak sekilde
+    olceklenir (seq x2 -> batch /2, min 1); token oranlari adim oranlarina esit.
+    constant-batch: batch sabit; daha uzun seq daha cok token/adim tuketir, bu
+    yuzden token oranlarini tutturmak icin fazlarin adim sayilari agirliklanir.
+    """
+    if steps < 1:
+        raise ValueError("steps pozitif olmali")
+    if batch_mode not in SEQ_BATCH_MODES:
+        raise ValueError(f"bilinmeyen seq batch modu: {batch_mode}")
+    if not schedule:
+        raise ValueError("seq schedule bos")
+    grad = max(1, gradient_accumulation)
+    reference_seq = schedule[0][0]
+    entries = []
+    for seq_len, fraction in schedule:
+        if batch_mode == "constant-tokens":
+            batch = max(1, int(round(base_batch_size * reference_seq / seq_len)))
+        else:
+            batch = base_batch_size
+        entries.append((seq_len, batch, fraction, batch * seq_len * grad))
+    weights = [fraction / tokens_per_step for _, _, fraction, tokens_per_step in entries]
+    weight_sum = sum(weights)
+    raw = [steps * weight / weight_sum for weight in weights]
+    counts = [int(math.floor(value)) for value in raw]
+    remaining = steps - sum(counts)
+    order = sorted(range(len(raw)), key=lambda index: (-(raw[index] - counts[index]), index))
+    for offset in range(remaining):
+        counts[order[offset % len(order)]] += 1
+    phases: list[SeqPhase] = []
+    start = 1
+    for (seq_len, batch, fraction, _tokens), count in zip(entries, counts):
+        if count <= 0:
+            continue
+        phases.append(SeqPhase(seq_len, batch, fraction, start, start + count - 1))
+        start += count
+    return phases
+
+
+def _phase_index_for_step(phases: list[SeqPhase], step: int) -> int:
+    for index, phase in enumerate(phases):
+        if phase.start_step <= step <= phase.end_step:
+            return index
+    return len(phases) - 1
 
 
 class MetricsWriter:
@@ -384,6 +546,30 @@ def train(settings: TrainSettings) -> Path:
                 settings = replace(settings, resume=settings.output)
     if settings.steps < 1 or settings.batch_size < 1:
         raise ValueError("steps/batch_size pozitif olmali")
+    if settings.lr_schedule not in LR_SCHEDULES:
+        raise ValueError(f"bilinmeyen lr_schedule: {settings.lr_schedule}")
+    if settings.wsd_decay not in WSD_DECAYS:
+        raise ValueError(f"bilinmeyen wsd_decay: {settings.wsd_decay}")
+    if settings.seq_batch_mode not in SEQ_BATCH_MODES:
+        raise ValueError(f"bilinmeyen seq_batch_mode: {settings.seq_batch_mode}")
+    if settings.lr_min_ratio < 0:
+        raise ValueError("lr_min_ratio negatif olamaz")
+    if settings.wsd_warmup_frac < 0 or settings.wsd_stable_frac < 0:
+        raise ValueError("wsd oranlari negatif olamaz")
+    if settings.wsd_warmup_frac + settings.wsd_stable_frac > 1.0 + 1e-9:
+        raise ValueError("wsd warmup + stable orani 1.0'i asamaz")
+    seq_entries = (
+        parse_seq_schedule(settings.seq_schedule)
+        if settings.seq_schedule is not None
+        else None
+    )
+    if settings.seq_eval_lengths is not None:
+        if any(int(length) < 1 for length in settings.seq_eval_lengths):
+            raise ValueError("seq_eval_lengths pozitif olmali")
+        settings = replace(
+            settings,
+            seq_eval_lengths=tuple(dict.fromkeys(int(x) for x in settings.seq_eval_lengths)),
+        )
     random.seed(settings.seed)
     np.random.seed(settings.seed)
     torch.manual_seed(settings.seed)
@@ -437,6 +623,21 @@ def train(settings: TrainSettings) -> Path:
         )
     seq_len = settings.sequence_length if settings.sequence_length is not None else config.max_seq_len
 
+    seq_phases: list[SeqPhase] | None = None
+    if seq_entries is not None:
+        for phase_seq, _fraction in seq_entries:
+            if phase_seq > config.max_seq_len:
+                raise ValueError(
+                    f"seq-schedule uzunlugu {phase_seq} modelin azami baglamini "
+                    f"({config.max_seq_len}) asiyor"
+                )
+        seq_phases = build_seq_phases(
+            settings.steps,
+            seq_entries,
+            settings.batch_size,
+            settings.gradient_accumulation,
+            settings.seq_batch_mode,
+        )
     model = CausalTransformer(config).to(device)
     lr_scales = [1.0]
     if settings.optimizer_name == "normuon":
@@ -496,6 +697,7 @@ def train(settings: TrainSettings) -> Path:
     start_step = 0
     tokens_processed = 0
     restored_batcher_state = None
+    restored_phase_index = 0
     if settings.resume is not None:
         payload = _load_checkpoint(settings.resume, device)
         saved_config = ModelConfig(**payload["config"])
@@ -507,10 +709,11 @@ def train(settings: TrainSettings) -> Path:
         saved_settings = payload.get("train_settings") or {}
         for field in ("batch_size", "gradient_accumulation", "warmup_steps",
                       "learning_rate", "seed", "optimizer_name", "muon_ns",
-                      "weight_decay"):
+                      "weight_decay", "lr_schedule", "seq_schedule", "seq_batch_mode"):
             if field in saved_settings and saved_settings[field] != getattr(settings, field):
                 raise ValueError(f"resume ayar uyumsuzlugu: {field}")
         restored_batcher_state = payload.get("batcher_rng_state")
+        restored_phase_index = int(saved_settings.get("seq_phase_index", 0))
         model.load_state_dict(payload["model"])
         optimizer.load_state_dict(payload["optimizer"])
         start_step = int(payload["step"])
@@ -654,38 +857,47 @@ def train(settings: TrainSettings) -> Path:
         token_bytes = [loaded_vocab.decode_bytes([tid])
                        for tid in range(loaded_vocab.total_size)]
         separator_newline_ids, separator_colon_ids = build_separator_sets(token_bytes)
+    initial_phase_index = (
+        _phase_index_for_step(seq_phases, start_step + 1) if seq_phases else 0
+    )
+    current_phase_index = initial_phase_index
+    current_seq_len = seq_phases[initial_phase_index].seq_len if seq_phases else seq_len
+    current_batch_size = (
+        seq_phases[initial_phase_index].batch_size if seq_phases else settings.batch_size
+    )
+
+    def _phase_seed(phase_index: int, phase_seq: int) -> int:
+        if seq_phases is None:
+            return settings.seed
+        # Faz basina deterministik akis; resume'da RNG durumu geri yuklenir.
+        return settings.seed + 1009 * phase_index + phase_seq
+
+    def _make_train_batcher(phase_index: int, phase_seq: int, phase_batch: int):
+        seed = _phase_seed(phase_index, phase_seq)
+        if settings.data_engine == "native":
+            return NativeTokenBatcher(
+                train_shards, phase_seq, phase_batch,
+                mode=settings.training_window_mode, seed=seed,
+            )
+        return TokenBatcher(
+            train_shards, phase_seq, phase_batch,
+            mode=settings.training_window_mode, seed=seed,
+            response_marker=response_marker,
+            separator_newline_ids=separator_newline_ids,
+            separator_colon_ids=separator_colon_ids,
+        )
+
     if settings.data_engine == "native":
         if settings.completion_only:
             raise ValueError("native veri motoru completion-only ile kullanilamaz")
         if not native_batcher_available():
             raise RuntimeError("native veri motoru istendi ama bozkurt_native.NativeBatcher yok")
-        train_batcher = NativeTokenBatcher(
-            train_shards, seq_len, settings.batch_size,
-            mode=settings.training_window_mode, seed=settings.seed,
-        )
-    else:
-        train_batcher = TokenBatcher(
-            train_shards, seq_len, settings.batch_size,
-            mode=settings.training_window_mode, seed=settings.seed,
-            response_marker=response_marker,
-            separator_newline_ids=separator_newline_ids,
-            separator_colon_ids=separator_colon_ids,
-        )
-    try:
-        # Validation: temsilci stream pencereleri, her olcumde ayni sabit tohumlu
-        # orneklem (reset) — dokuman-baslangici yanliligi yok. Completion-only'de
-        # validation da ayni maskeyle hesaplanir (egitim hedefiyle esdeger).
-        validation_batcher = TokenBatcher(
-            validation_shards, seq_len, settings.batch_size,
-            mode=settings.training_window_mode, seed=settings.seed + seq_len,
-            response_marker=response_marker,
-            separator_newline_ids=separator_newline_ids,
-            separator_colon_ids=separator_colon_ids,
-        )
-    except ValueError:
-        # Kisa dokumanli veri (orn. SFT): validation atlanir, egitim surer.
-        validation_batcher = None
-    if restored_batcher_state is not None:
+    train_batcher = _make_train_batcher(current_phase_index, current_seq_len, current_batch_size)
+    if restored_batcher_state is not None and (
+        seq_phases is None or restored_phase_index == initial_phase_index
+    ):
+        # Faz sinirinda checkpoint: yeni faz da sifirdan baslar (ayni sekilde
+        # deterministik), eski fazin RNG durumu geri yuklenmez.
         train_batcher._rng.bit_generator.state = restored_batcher_state
 
     # Asenkron veri hatti (opsiyonel): tek uretici thread batcher'i sirayla
@@ -696,39 +908,49 @@ def train(settings: TrainSettings) -> Path:
     # (uretilmis ama tuketilmemis batch'ler resume'da yeniden uretilir).
     batch_queue = None
     prefetch_consumed_state = None
-    if settings.prefetch_batches > 0:
+    prefetch_stop = None
+    producer_thread = None
+
+    def _start_prefetch(batcher):
         import copy as _copy
         import queue as _queue
         import threading as _threading
 
-        batch_queue = _queue.Queue(maxsize=settings.prefetch_batches)
+        queue_ = _queue.Queue(maxsize=settings.prefetch_batches)
 
         def _pin(tensor):
+            # Pinned bellek yalniz CUDA aktarimi icin anlamli; CPU'da duz kopya.
+            if device.type != "cuda":
+                return tensor.contiguous()
             pinned = torch.empty(tensor.shape, dtype=tensor.dtype, pin_memory=True)
             pinned.copy_(tensor)
             return pinned
 
-        prefetch_stop = _threading.Event()
+        stop_ = _threading.Event()
 
         def _produce() -> None:
-            while not prefetch_stop.is_set():
+            while not stop_.is_set():
                 try:
-                    raw = train_batcher.next_batch()
-                    post_state = _copy.deepcopy(train_batcher._rng.bit_generator.state)
+                    raw = batcher.next_batch()
+                    post_state = _copy.deepcopy(batcher._rng.bit_generator.state)
                     item = (post_state, tuple(_pin(t) for t in raw))
                 except Exception as exc:  # uretici hatasi ana thread'e tasinir
                     item = exc
-                while not prefetch_stop.is_set():
+                while not stop_.is_set():
                     try:
-                        batch_queue.put(item, timeout=0.2)
+                        queue_.put(item, timeout=0.2)
                         break
                     except _queue.Full:
                         continue
                 if isinstance(item, BaseException):
                     return
 
-        producer_thread = _threading.Thread(target=_produce, daemon=True, name="batch-prefetch")
-        producer_thread.start()
+        thread_ = _threading.Thread(target=_produce, daemon=True, name="batch-prefetch")
+        thread_.start()
+        return queue_, stop_, thread_
+
+    if settings.prefetch_batches > 0:
+        batch_queue, prefetch_stop, producer_thread = _start_prefetch(train_batcher)
 
     metrics.write({
         "event": "run_start", "step": start_step, "model_size": settings.model_size,
@@ -736,6 +958,9 @@ def train(settings: TrainSettings) -> Path:
         "precision": settings.precision, "batch_size": settings.batch_size,
         "seed": settings.seed, "resume": bool(settings.resume),
         "init_from": bool(settings.init_from),
+        "lr_schedule": settings.lr_schedule,
+        "seq_schedule": settings.seq_schedule,
+        "seq_batch_mode": settings.seq_batch_mode,
     })
 
     def autocast_context():
@@ -743,52 +968,98 @@ def train(settings: TrainSettings) -> Path:
             return torch.autocast(device.type, dtype=torch.bfloat16)
         return torch.autocast(device.type, enabled=False)
 
+    if settings.seq_eval_lengths is not None:
+        validation_lengths = list(settings.seq_eval_lengths)
+    elif seq_phases is not None:
+        validation_lengths = sorted({phase.seq_len for phase in seq_phases})
+    else:
+        validation_lengths = [seq_len]
+    for length in validation_lengths:
+        if length > config.max_seq_len:
+            raise ValueError(
+                f"validasyon uzunlugu {length} model baglamini ({config.max_seq_len}) asiyor"
+            )
+
+    def _eval_batch_size(length: int) -> int:
+        # Daha uzun baglamda batch'i kucult: degerlendirme token/adim sabit.
+        # Referans en kisa validasyon uzunlugu: ayni uzunluk listesini kullanan
+        # farkli egitim kosulari birebir ayni pencere sayisiyla karsilastirilir.
+        shortest = min(validation_lengths)
+        return max(1, int(round(settings.batch_size * shortest / length)))
+
     def run_validation(step: int) -> None:
-        if validation_batcher is None:
-            return
+        # Validation: temsilci stream pencereleri, her olcumde ayni sabit tohumlu
+        # orneklem (reset) - dokuman-baslangici yanliligi yok. Her uzunluk ayri
+        # raporlanir; boylece sabit ve progressive kosular ayni olcutle karsilastirilir.
         model.eval()
-        validation_batcher.reset(settings.seed + seq_len)
-        total_loss = torch.zeros((), device=device)
-        with torch.no_grad():
-            for _ in range(settings.eval_batches):
-                if settings.completion_only:
-                    inputs, targets, val_mask = validation_batcher.next_batch()
-                    inputs = inputs.to(device)
-                    targets = targets.to(device)
-                    val_mask = val_mask.to(device)
+        measured: list[float] = []
+        for length in validation_lengths:
+            try:
+                batcher = TokenBatcher(
+                    validation_shards, length, _eval_batch_size(length),
+                    mode=settings.training_window_mode, seed=settings.seed + length,
+                    response_marker=response_marker,
+                    separator_newline_ids=separator_newline_ids,
+                    separator_colon_ids=separator_colon_ids,
+                )
+            except ValueError as error:
+                # Kisa dokumanli veri (orn. SFT): bu uzunluk atlanir, egitim surer.
+                metrics.write({
+                    "event": "validation_skipped", "step": step,
+                    "validation_length": length, "reason": str(error),
+                })
+                continue
+            batcher.reset(settings.seed + length)
+            total_loss = torch.zeros((), device=device)
+            with torch.no_grad():
+                for _ in range(settings.eval_batches):
+                    if settings.completion_only:
+                        inputs, targets, val_mask = batcher.next_batch()
+                        inputs = inputs.to(device)
+                        targets = targets.to(device)
+                        val_mask = val_mask.to(device)
+                        with autocast_context():
+                            if compiled_trunk is not None:
+                                val_hidden = compiled_trunk(inputs)
+                            else:
+                                val_hidden = raw_model.hidden_states(inputs)
+                            loss = chunked_cross_entropy_from_hidden(
+                                val_hidden, raw_model.token_embedding.weight, targets,
+                                softcap=config.final_logit_softcap, mask=val_mask,
+                            )
+                        total_loss = total_loss + loss.detach()
+                        continue
+                    inputs, targets = batcher.next_batch()
+                    inputs, targets = inputs.to(device), targets.to(device)
                     with autocast_context():
-                        if compiled_trunk is not None:
-                            val_hidden = compiled_trunk(inputs)
+                        if fused_ce_fn is not None:
+                            # Tam logit materializasyonu yok: chunked CE hidden uzerinden.
+                            if compiled_trunk is not None:
+                                val_hidden = compiled_trunk(inputs)
+                            else:
+                                val_hidden = raw_model.hidden_states(inputs)
+                            loss = chunked_cross_entropy_from_hidden(
+                                val_hidden, raw_model.token_embedding.weight, targets,
+                                softcap=config.final_logit_softcap,
+                            )
                         else:
-                            val_hidden = raw_model.hidden_states(inputs)
-                        loss = chunked_cross_entropy_from_hidden(
-                            val_hidden, raw_model.token_embedding.weight, targets,
-                            softcap=config.final_logit_softcap, mask=val_mask,
-                        )
+                            logits = model(inputs)
+                            loss = chunked_cross_entropy(logits, targets)
                     total_loss = total_loss + loss.detach()
-                    continue
-                inputs, targets = validation_batcher.next_batch()
-                inputs, targets = inputs.to(device), targets.to(device)
-                with autocast_context():
-                    if fused_ce_fn is not None:
-                        # Tam logit materializasyonu yok: chunked CE hidden uzerinden.
-                        if compiled_trunk is not None:
-                            val_hidden = compiled_trunk(inputs)
-                        else:
-                            val_hidden = raw_model.hidden_states(inputs)
-                        loss = chunked_cross_entropy_from_hidden(
-                            val_hidden, raw_model.token_embedding.weight, targets,
-                            softcap=config.final_logit_softcap,
-                        )
-                    else:
-                        logits = model(inputs)
-                        loss = chunked_cross_entropy(logits, targets)
-                total_loss = total_loss + loss.detach()
-        avg = float(total_loss.item()) / settings.eval_batches
-        metrics.write({
-            "event": "validation", "step": step,
-            "validation_loss": avg, "validation_perplexity": math.exp(avg),
-        })
+            avg = float(total_loss.item()) / settings.eval_batches
+            measured.append(avg)
+            metrics.write({
+                "event": "validation", "step": step,
+                "validation_length": length,
+                "validation_loss": avg, "validation_perplexity": math.exp(avg),
+                "tokens_processed": tokens_processed,
+            })
+        if len(measured) > 1:
+            mean_loss = sum(measured) / len(measured)
+            metrics.write({
+                "event": "validation_mean", "step": step,
+                "validation_loss": mean_loss, "tokens_processed": tokens_processed,
+            })
         model.train()
 
     def checkpoint_payload(step: int) -> dict:
@@ -817,11 +1088,14 @@ def train(settings: TrainSettings) -> Path:
                 "optimizer_name": settings.optimizer_name,
                 "muon_ns": settings.muon_ns,
                 "weight_decay": settings.weight_decay,
+                "lr_schedule": settings.lr_schedule,
+                "seq_schedule": settings.seq_schedule,
+                "seq_batch_mode": settings.seq_batch_mode,
+                "seq_phase_index": current_phase_index,
                 "batcher_weights_version": 2,  # pencere-sayisi agirliklari (bkz. batcher)
             },
         }
 
-    tokens_per_step = settings.batch_size * seq_len * settings.gradient_accumulation
     # Kumülatif sonluluk bayraklari: senkron olmadan birikir, log/checkpoint'te tek seferde okunur.
     loss_ok = torch.ones((), device=device)
     grad_ok = torch.ones((), device=device)
@@ -842,6 +1116,29 @@ def train(settings: TrainSettings) -> Path:
         profiler.__enter__()
 
     for step in range(start_step + 1, settings.steps + 1):
+        if seq_phases is not None:
+            phase_index = _phase_index_for_step(seq_phases, step)
+            if phase_index != current_phase_index:
+                # Faz gecisi: eski batcher/veri hatti kapatilir, yeni seq ile kurulur.
+                if batch_queue is not None:
+                    prefetch_stop.set()
+                    producer_thread.join(timeout=5)
+                    while not batch_queue.empty():
+                        batch_queue.get_nowait()
+                current_phase_index = phase_index
+                current_seq_len = seq_phases[phase_index].seq_len
+                current_batch_size = seq_phases[phase_index].batch_size
+                train_batcher = _make_train_batcher(
+                    current_phase_index, current_seq_len, current_batch_size)
+                if batch_queue is not None:
+                    batch_queue, prefetch_stop, producer_thread = _start_prefetch(train_batcher)
+                metrics.write({
+                    "event": "seq_phase", "step": step,
+                    "seq_len": current_seq_len, "batch_size": current_batch_size,
+                    "tokens_per_step": (
+                        current_batch_size * current_seq_len * settings.gradient_accumulation
+                    ),
+                })
         lr = _lr_at(step - 1, settings)
         for group, scale in zip(optimizer.param_groups, lr_scales):
             group["lr"] = lr * scale
@@ -941,8 +1238,8 @@ def train(settings: TrainSettings) -> Path:
             (loss / settings.gradient_accumulation).backward()
             micro_loss_sum = micro_loss_sum + loss.detach()
             loss_ok = loss_ok * torch.isfinite(loss.detach()).float()
-            tokens_processed += settings.batch_size * seq_len
-            interval_tokens += settings.batch_size * seq_len
+            tokens_processed += current_batch_size * current_seq_len
+            interval_tokens += current_batch_size * current_seq_len
         grad_norm = torch.nn.utils.clip_grad_norm_(
             model.parameters(), settings.max_grad_norm
         )
@@ -984,6 +1281,9 @@ def train(settings: TrainSettings) -> Path:
                 "data_wait_s": data_wait_s,
                 "data_wait_fraction": data_wait_s / elapsed,
             }
+            if seq_phases is not None:
+                record["seq_len"] = current_seq_len
+                record["batch_size"] = current_batch_size
             if device.type == "cuda":
                 record["peak_vram_gib"] = torch.cuda.max_memory_allocated() / 1024**3
                 torch.cuda.reset_peak_memory_stats()
@@ -1040,6 +1340,21 @@ def main() -> None:
     parser.add_argument("--sequence-length", type=int)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--warmup-steps", type=int, default=100)
+    parser.add_argument("--lr-schedule", choices=("cosine", "linear", "wsd"), default="cosine",
+                        help="LR zamanlamasi (varsayilan cosine; WSD: %%2 warmup, %%78 sabit, %%20 decay)")
+    parser.add_argument("--lr-min-ratio", type=float, default=0.1,
+                        help="Zamanlama sonundaki min LR / tepe LR orani")
+    parser.add_argument("--wsd-warmup-frac", type=float, default=0.02)
+    parser.add_argument("--wsd-stable-frac", type=float, default=0.78)
+    parser.add_argument("--wsd-decay", choices=("exponential", "linear"), default="exponential",
+                        help="WSD decay sekli (varsayilan ustel)")
+    parser.add_argument("--seq-schedule", default=None,
+                        help='Progressive context, orn. "512:0.6,1024:0.25,2048:0.15" (varsayilan kapali)')
+    parser.add_argument("--seq-batch-mode", choices=("constant-tokens", "constant-batch"),
+                        default="constant-tokens",
+                        help="constant-tokens: uzun seq'te batch kuculur, token/adim sabit")
+    parser.add_argument("--seq-eval-lengths", default=None,
+                        help="Virgulle ayrilmis validasyon uzunluklari (orn. 512,1024,2048)")
     parser.add_argument("--gradient-accumulation", type=int, default=1)
     parser.add_argument("--eval-interval", type=int, default=500)
     parser.add_argument("--eval-batches", type=int, default=20)
@@ -1152,6 +1467,14 @@ def main() -> None:
         sequence_length=args.sequence_length,
         batch_size=args.batch_size, learning_rate=args.learning_rate,
         warmup_steps=args.warmup_steps,
+        lr_schedule=args.lr_schedule, lr_min_ratio=args.lr_min_ratio,
+        wsd_warmup_frac=args.wsd_warmup_frac, wsd_stable_frac=args.wsd_stable_frac,
+        wsd_decay=args.wsd_decay,
+        seq_schedule=args.seq_schedule, seq_batch_mode=args.seq_batch_mode,
+        seq_eval_lengths=(
+            tuple(int(part) for part in args.seq_eval_lengths.split(",") if part.strip())
+            if args.seq_eval_lengths else None
+        ),
         gradient_accumulation=args.gradient_accumulation,
         eval_interval=args.eval_interval,
         eval_batches=args.eval_batches,
