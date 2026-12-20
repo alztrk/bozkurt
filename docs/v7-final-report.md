@@ -31,6 +31,12 @@ hızlanma gerçekleşmiş gibi raporlanmamıştır.
 - Benchmark kontaminasyonu (13-gram, strong>=10, kapsama>=0,2, bitişik>=10):
   **149.111 güçlü doküman**. Baskın HumanEval 148.802 (kod kalıpları; bilinen
   yanlış-pozitif riski), MMLU 208, GSM8K 48, MBPP 22. exact/normalize-exact: 0.
+- **13M -> 166M artışının nedeni doğrulandı:** V6 corpus'u yeniden kurulmuş eski
+  sözlükle mevcut araçla tarandığında 149.101 doküman çıkıyor (V7: 149.111);
+  yani fark tokenizer değil, V6 koşusundaki daha katı eşikler. Katı eşiklerle
+  (kapsama>=0,5, bitişik>=50) V7 tam olarak **5.173 doküman / 13.740.972 token**
+  veriyor (V6: 5.173 / 13.762.626). Nihai indekste muhafazakâr (varsayılan)
+  set korunuyor; katı seçenek tek komutla üretilebilir.
 - Tekil train indeksinde olan benchmark kaydı: **141.025 benzersiz doküman /
   166.014.015 token** (141.568 kayıt; 543'ü aynı dokümanı birden fazla
   benchmark'ta işaretliyor). Tamamı düşülseydi 13.452.522 token fazladan
@@ -72,19 +78,20 @@ TR 7.231.698.361 / EN 6.107.492.135.
 - Staging V7 kontaminasyon taraması: 51.675.327 doküman / 23.132.558.888
   içerik token; **33.547 güçlü doküman** (HumanEval 32.540), pozisyon olarak
   kaydedildi.
-- Keep-list güncellendi (yeniden tokenize etmeden, pozisyon çıkarmasıyla):
-  39.715.152 -> **39.683.374 doküman**; 22.639.140.536 -> **22.497.790.741 token**.
-  Çıkarılan: 31.778 doküman / 141.349.795 token (33.283 benzersiz pozisyondan
-  yalnız keep-list'te olanlar).
+- Keep-list nihai V7 sözlüğüyle yeniden üretildi (eski sayılar 16.000 sözlüğe
+  aitti ve havuzu kirletiyordu): **39.715.152 kayıt / 22.552.968.777 token**.
+- Benchmark dışlamaları uygulandıktan sonra: **39.683.374 kayıt /
+  22.411.618.982 token** (31.778 doküman / 141.349.795 token çıkarıldı;
+  33.283 benzersiz pozisyondan yalnız keep-list'te olanlar).
 
 ## 7. Havuz manifestleri (`data/pools_v7`)
 
-- Pretraining: **35.836.981.237 token**
-- Midtraining: 22.565.429.044
-- SFT (aday): 72.771.911
-- RLVR (aday): 14.517.700.070
-- MoE uzmanları (5, ayrık): math 14.517.700.070 | code 838.704.212 |
-  language_history 15.691.342.629 | science_instruction 1.464.664 |
+- Pretraining: **35.750.809.478 token**
+- Midtraining: 22.524.216.712
+- SFT (aday): 72.655.499
+- RLVR (aday): 14.476.604.150
+- MoE uzmanları (5, ayrık): math 14.476.604.150 | code 838.592.773 |
+  language_history 15.646.383.202 | science_instruction 1.459.691 |
   general_web 4.787.769.662. Bölüşüm kanıtı: OK.
 
 ## 8. Eğitim motoru, fail-fast ve checkpoint
@@ -113,9 +120,23 @@ Aynı model (50m), veri, sıra, batch 8, seq 512, BF16:
 | GPU util ort. | ~%23-24 | ~%23 |
 
 Yorum: veri hattı 3,7x hızlı ama uçtan uca eğitim +%0,5; bu boyutta darboğaz
-GPU/CPU adım işi, veri değil. MFU: 6NT = 8,55 TFLOPS; RTX 3060 BF16 tensor
-tepe varsayımı 51,8 TFLOPS (28 SM x 1,81 GHz x 1024 FLOP/SM/çevrim) ->
-**MFU %16,5**. Mikrobenchmark hızlanması GPU hızlanması olarak raporlanmıyor.
+GPU/CPU adım işi, veri değil. Mikrobenchmark hızlanması GPU hızlanması olarak
+raporlanmıyor.
+
+### MFU ayrıntısı
+
+- Model: `50m` yapılandırması, gerçek parametre **50.148.864** (embedding dahil).
+- Precision: BF16 autocast; batch 8; sequence length 512 (adım başına 4.096 token).
+- Ölçülen gerçek hız: **28.406 token/s** (native; steady-state medyan).
+- Formül: `FLOPs = 6 · N · T` (ileri + geri, attention terimi ihmal) →
+  `6 · 50.148.864 · 28.406 = 8,55 TFLOPS`.
+- Tepe varsayımı: `28 SM · 1024 FLOP/SM/çevrim · 1,81 GHz = 51,8 TFLOPS`
+  (Ampere BF16 tensor, seyrek olmayan). Bu bir varsayımdır; kartın tam
+  çevrim hızına ve tensor çekirdek yapılandırmasına bağlıdır.
+- **MFU = 8,55 / 51,8 ≈ %16,5.** GPU utilization ortalaması ~%23 ile tutarlıdır.
+- Kısa koşu (40 adım) olduğu için ısınma ve çekirdek başlatma maliyeti
+  MFU'yu olduğundan düşük gösterebilir; daha uzun koşuda bir miktar artabilir
+  (ölçülmedi, iddia edilmiyor).
 
 ## 10. Bilinen açık noktalar
 

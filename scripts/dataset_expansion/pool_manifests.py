@@ -80,13 +80,24 @@ def main() -> int:
     coll_lang: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     coll_cat: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     coll_docs: dict[str, int] = defaultdict(int)
+    coll_tokens: dict[str, int] = defaultdict(int)
+
+    def collection_of(row: dict) -> str:
+        # Tek kok (dataset_expansion) altinda koleksiyon adi rel yolun ilk parcasidir.
+        root = Path(row["root"])
+        rel = str(row["path"])
+        if root.name == "dataset_expansion" and "/" in rel:
+            return rel.split("/", 1)[0]
+        return root.name
+
     for row in staging["files"]:
         if int(row["kept"]) == 0:
             continue
-        collection = Path(row["root"]).name
+        collection = collection_of(row)
         coll_lang[collection][row["lang"]] += int(row["kept_tokens"])
         coll_cat[collection][row["category"]] += int(row["kept_tokens"])
         coll_docs[collection] += int(row["kept"])
+        coll_tokens[collection] += int(row["kept_tokens"])
     def semantic_category(collection: str) -> str:
         if MATH.search(collection):
             return "math"
@@ -100,14 +111,14 @@ def main() -> int:
             return "instruction"
         return "other"
 
-    for collection, stats in sorted(staging["by_collection"].items()):
-        if int(stats["kept"]) == 0:
+    for collection, tokens in sorted(coll_tokens.items()):
+        if tokens == 0:
             continue
         units[f"staging:{collection}"] = {
             "id": f"staging:{collection}",
             "kind": "staging_keep",
             "selection": f"data/dataset_expansion/{collection} keep-list (holdout/ana/staging kopyalari disinda)",
-            "tokens": int(stats["kept_tokens"]),
+            "tokens": int(tokens),
             "docs": int(coll_docs.get(collection, 0)),
             "by_lang": dict(sorted(coll_lang.get(collection, {}).items())),
             "by_category": {
