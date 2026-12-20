@@ -31,8 +31,10 @@ hızlanma gerçekleşmiş gibi raporlanmamıştır.
 - Benchmark kontaminasyonu (13-gram, strong>=10, kapsama>=0,2, bitişik>=10):
   **149.111 güçlü doküman**. Baskın HumanEval 148.802 (kod kalıpları; bilinen
   yanlış-pozitif riski), MMLU 208, GSM8K 48, MBPP 22. exact/normalize-exact: 0.
-- Tekil train indeksinde olan benchmark kaydı: **141.568 doküman /
-  169.928.041 token** (tamamı düşülseydi 9.538.496 token fazladan çıkardı).
+- Tekil train indeksinde olan benchmark kaydı: **141.025 benzersiz doküman /
+  166.014.015 token** (141.568 kayıt; 543'ü aynı dokümanı birden fazla
+  benchmark'ta işaretliyor). Tamamı düşülseydi 13.452.522 token fazladan
+  çıkardı.
 
 ## 4. Nihai V7 ana-corpus indeksi
 
@@ -43,18 +45,24 @@ hızlanma gerçekleşmiş gibi raporlanmamıştır.
 | Toplam | 62.785.792 | 16.624.835.643 |
 | Holdout | 3.139.831 | 832.350.636 |
 | Exact kopya | 13.757.047 | 1.690.887.051 |
-| Benchmark (indekste) | 141.568 | 169.928.041 |
-| Nihai train | 45.747.346 | **13.931.669.915** |
+| Benchmark (indekste) | 141.025 | 166.014.015 |
+| Near-dup | 956.673 | 596.393.445 |
+| Nihai train | 44.791.216 | **13.339.190.496** |
 
-Bölümleme kanıtı: 832.350.636 + 1.690.887.051 + 169.928.041 + 13.931.669.915
-= 16.624.835.643 (doğrulandı).
+Bölümleme kanıtı: 832.350.636 + 1.690.887.051 + 166.014.015 + 596.393.445
++ 13.339.190.496 = 16.624.835.643 (doğrulandı). Dil kırılımı (train):
+TR 7.231.698.361 / EN 6.107.492.135.
 
-## 5. Near-dedup (rapor; indekse uygulanmadı)
+## 5. Near-dedup (uygulandı)
 
 - V6: 62.785.616 sketch, 71.107.326 aday, **20.340.819 doğrulanmış çift**.
 - V7: 62.785.615 sketch, 72.876.600 aday, **20.288.557 doğrulanmış çift**.
-- Hangi kopyanın tutulacağı kalite/lisans seçimi gerektirdiğinden eğitim
-  indeksine uygulanmadı; yalnız rapor.
+- Çiftler `--pairs-out` ile yazıldı; `near_dup_keep.py` bağlı bileşenleri kurdu:
+  indeks içinde her iki ucu olan **5.372.239 çift**, **956.673 doküman /
+  596.393.445 token** çıkarıldı, 44.932.241 bileşen kaldı.
+- Koruma kuralı: bileşen başına corpus sırasında ilk doküman (exact-dedup
+  ile aynı deterministik kural). Doküman düzeyinde kalite/lisans meta verisi
+  yok; bu sınır açıkça belgelendi. Benchmark satırları donduruldu.
 - `near_dup` paralelleştirildi (rayon + mmap doğrulama). 2M doküman ölçümü:
   **144,9 s -> 19,4 s (16 thread, 7,5x)**, tek thread 93,3 s (1,55x).
   Üç koşuda da sonuçlar birebir aynı (7.056.785 aday / 507.568 doğrulanan).
@@ -71,13 +79,13 @@ Bölümleme kanıtı: 832.350.636 + 1.690.887.051 + 169.928.041 + 13.931.669.915
 
 ## 7. Havuz manifestleri (`data/pools_v7`)
 
-- Pretraining: **36.429.460.656 token**
-- Midtraining: 22.959.073.854
+- Pretraining: **35.836.981.237 token**
+- Midtraining: 22.565.429.044
 - SFT (aday): 72.771.911
-- RLVR (aday): 14.522.765.469
-- MoE uzmanları (5, ayrık): math 14.522.765.469 | code 888.788.362 |
-  language_history 16.029.837.890 | science_instruction 1.464.664 |
-  general_web 4.986.604.271. Bölüşüm kanıtı: OK.
+- RLVR (aday): 14.517.700.070
+- MoE uzmanları (5, ayrık): math 14.517.700.070 | code 838.704.212 |
+  language_history 15.691.342.629 | science_instruction 1.464.664 |
+  general_web 4.787.769.662. Bölüşüm kanıtı: OK.
 
 ## 8. Eğitim motoru, fail-fast ve checkpoint
 
@@ -105,15 +113,16 @@ Aynı model (50m), veri, sıra, batch 8, seq 512, BF16:
 | GPU util ort. | ~%23-24 | ~%23 |
 
 Yorum: veri hattı 3,7x hızlı ama uçtan uca eğitim +%0,5; bu boyutta darboğaz
-GPU/CPU adım işi, veri değil. Mikrobenchmark hızlanması GPU hızlanması olarak
-raporlanmıyor.
+GPU/CPU adım işi, veri değil. MFU: 6NT = 8,55 TFLOPS; RTX 3060 BF16 tensor
+tepe varsayımı 51,8 TFLOPS (28 SM x 1,81 GHz x 1024 FLOP/SM/çevrim) ->
+**MFU %16,5**. Mikrobenchmark hızlanması GPU hızlanması olarak raporlanmıyor.
 
 ## 10. Bilinen açık noktalar
 
-- `tests/test_weighted_sampler.py::test_shard_sampler_...` önceden beri
-  başarısız: test dil payını shard bazında hesapladığı için sözlük anahtarlarını
-  eziyor; üretim kodu ve bu çalışma kapsamı dışında.
 - Benchmark kod yanlış-pozitifleri (HumanEval) temkinli dışlama ile ele alındı.
-- Near-dedup eğitim indeksine uygulanmadı (kalite/lisans seçimi gerekli).
-- RTX 3060 ölçümü kısa koşudur (40 adım); MFU hesaplanmadı.
+- Near-dup koruma kuralı kalite/lisans meta verisi olmadığından "ilk görülen";
+  gerçek kalite skorlarıyla iyileştirilebilir.
+- RTX 3060 ölçümü kısa koşudur (40 adım); MFU tepe varsayımına dayanır.
+- Staging ile ana corpus arasındaki çapraz near-dup taranmadı (near_dup BTID
+  corpus tarar; staging metin).
 - V6 verileri, yeniden türetilebilirliği garanti etmek için silinmedi.

@@ -44,7 +44,8 @@ def test_shard_sampler_is_deterministic_and_respects_weights():
     draws1 = [s1.sample() for _ in range(200)]
     draws2 = [s2.sample() for _ in range(200)]
     assert draws1 == draws2  # deterministik
-    share = {lang: draws1.count(shard) / len(draws1)
-             for shard, lang in ((x, lang_of[x]) for x in set(draws1))}
-    tr_share = sum(v for k, v in share.items() if k == "tr")
+    share: dict[str, int] = {}
+    for shard in draws1:
+        share[lang_of[shard]] = share.get(lang_of[shard], 0) + 1
+    tr_share = share.get("tr", 0) / len(draws1)
     assert 0.35 < tr_share < 0.65

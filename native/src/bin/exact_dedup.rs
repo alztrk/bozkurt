@@ -61,6 +61,7 @@ fn main() -> Result<(), String> {
         Some(p) => read_positions(Path::new(&p))?,
         None => HashMap::new(),
     };
+    let doc_id_out = get("--doc-ids");
     fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
 
     let files = collect_btok_files(Path::new(&corpus_dir))?;
@@ -77,6 +78,12 @@ fn main() -> Result<(), String> {
     let mut index_writer = BufWriter::new(
         fs::File::create(out_dir.join("index.bin")).map_err(|e| e.to_string())?,
     );
+    let mut doc_id_writer = match &doc_id_out {
+        Some(path) => Some(BufWriter::new(
+            fs::File::create(path).map_err(|e| format!("{path}: {e}"))?,
+        )),
+        None => None,
+    };
     let mut unique_docs: u64 = 0;
     let mut removed_docs: u64 = 0;
     let mut removed_tokens: u64 = 0;
@@ -110,6 +117,10 @@ fn main() -> Result<(), String> {
                     for v in [shard_id as u32, start as u32, len] {
                         index_writer.write_all(&v.to_le_bytes()).map_err(|e| e.to_string())?;
                     }
+                    if let Some(w) = doc_id_writer.as_mut() {
+                        let doc_id = (total_docs - 1) as u32;
+                        w.write_all(&doc_id.to_le_bytes()).map_err(|e| e.to_string())?;
+                    }
                     unique_docs += 1;
                 } else {
                     removed_docs += 1;
@@ -120,6 +131,9 @@ fn main() -> Result<(), String> {
         }
     }
     index_writer.flush().map_err(|e| e.to_string())?;
+    if let Some(mut w) = doc_id_writer {
+        w.flush().map_err(|e| e.to_string())?;
+    }
 
     let manifest = serde_json::json!({
         "schema": "bozkurt.dedup.index/1",
