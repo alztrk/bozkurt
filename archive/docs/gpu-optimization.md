@@ -128,6 +128,24 @@ tamponu ve taşınan residual'ın kopyası. Loss farkları (2e-2 / 7e-2) bf16
 sayısal gürültüsüdür, kalite farkı olarak yorumlanamaz. Sonuç: bu şekillerde
 kernel uçtan uca kazanç sağlamıyor; bu yüzden varsayılan `torch` yolunda kaldı.
 
+## Native CUDA Engine - SwiGLU (olculdu)
+
+`native/cuda/engine` (ortak C ABI + workspace + stream). GPU kosusu yapildi:
+- Dogruluk (eager referansa karsi, 32M eleman): fp32 max hata 9,5e-07;
+  fp16 3,9e-03; bf16 3,1e-02 (depolama yuvarlamasi).
+- Hiz (200 iter, 8192x4096):
+
+| dtype | yol | eager ms | fused ms | hizlanma | bant genisligi |
+|---|---|---|---|---|---|
+| fp32 | forward | 2,0916 | 1,2475 | 1,68x | ~323 GB/s |
+| fp32 | fwd+bwd | 8,3168 | 2,0903 | **3,98x** | - |
+| bf16 | forward | 1,0452 | 0,6245 | 1,67x | ~645 GB/s |
+| bf16 | fwd+bwd | 8,9885 | 1,0443 | **8,61x** | - |
+
+Mikrobenchmark kazanci uctan uca egitim kazanci DEGILDIR; RMSNorm orneginde
+mikro 2,86x'e ragmen uctan uca fark ~0 cikti. SwiGLU'nun uctan uca etkisi
+henuz olculmedi.
+
 ## Sonraki deneyler
 
 1. CUDA Graphs (adım başına yüzlerce launch'ı tek grafa indirmek en büyük kaldıraç).
