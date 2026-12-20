@@ -524,3 +524,31 @@ S/M/L ölçeği: S ≤ 1 gün, M 1–4 gün, L > 1 hafta.
   `native/cuda/engine/src/*`, `native/cuda/engine/bindings/*`,
   `native/cuda/engine/rust/*`, `native/cuda/engine/README.md`,
   `native/cuda/engine/build.ps1`, `native/cuda/engine/bench.py`
+
+## 13. Uygulama durumu ve ptxas kaynak profili (SM86)
+
+**Durum:** A1-A3 uygulandi (commit `db3d764`): 4 ABI entry point, `rwkv7_clampw`
+fwd+bwd portu (N=64/128, fp32/fp16/bf16 depolama), state'li varyant, PyTorch
+binding + Rust FFI, saf PyTorch referansi ve 12 CPU testi (1 GPU testi kapali).
+GPU sayisal dogrulamasi ve benchmark henuz yapilmadi.
+
+**ptxas kaynak profili** (`nvcc -Xptxas -v`, yalniz sm_86 hedefi, CPU'da derleme;
+GPU'da hicbir kernel calistirilmadi):
+
+| kernel | register | smem | spill store / load |
+|---|---:|---:|---:|
+| fwd N=64 fp32 | 128 | 1.280 B | 0 / 0 |
+| fwd N=64 bf16/fp16 | 137 | 1.280 B | 0 / 0 |
+| fwd N=128 fp32 | 197 | 2.560 B | 0 / 0 |
+| fwd N=128 bf16/fp16 | 200-202 | 2.560 B | 0 / 0 |
+| bwd N=64 fp32 | 255 | 2.304 B | 892 / 540 B |
+| bwd N=64 bf16/fp16 | 255 | 2.304 B | 844 / 548 B |
+| bwd N=128 fp32 | 255 | 4.608 B | 4.640 / 3.708 B |
+| bwd N=128 bf16/fp16 | 255 | 4.608 B | 4.644 / 3.720 B |
+
+**Yorum:** ileri yollar temiz (spill yok). Geri yollar register ust sinirinda (255)
+ve N=128'de ~4,6 KB spill ile belirgin bicimde bellek-bagimli olabilir - bu, planin
+R1-R2 riskini dogrular. Gercek etki SM86'da olculmeli. Azaltma secenekleri (henuz
+uygulanmadi): geri yolu alt-kernel'lere bolmek (dq/dk/dv/dw/da/dg ayri),
+`S^T`'yi shared memory'de tutmak, `__launch_bounds__` ile register sinirini
+dusurmek. N=64 egitim yolu oncelikli oldugu icin once N=64 bwd profili ele alinmali.
