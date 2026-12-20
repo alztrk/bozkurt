@@ -380,3 +380,91 @@ def test_padding_violation_fails_loudly(tmp_path: Path) -> None:
     )
     with pytest.raises(RuntimeError, match="token muhasebesi"):
         protocol.run_protocol(args)
+
+
+# --------------------------------------------------------------------------- #
+# P3 optimizer baglama: gercek siniflar, Schedule-Free eval agirliklari
+# --------------------------------------------------------------------------- #
+def test_build_optimizer_maps_labels() -> None:
+    from bozkurt.optimizer import SCALE, ScheduleFreeAdamW, ScheduleFreePlus
+
+    model = torch.nn.Sequential(torch.nn.Linear(8, 8))
+    expected = {
+        "adamw_wsd": torch.optim.AdamW,
+        "schedule_free": ScheduleFreeAdamW,
+        "schedule_free_plus": ScheduleFreePlus,
+        "scale": SCALE,
+    }
+    for label, cls in expected.items():
+        optimizer = protocol.build_optimizer(label, model, 1e-3, 0.01)
+        assert isinstance(optimizer, cls), label
+
+
+def test_schedule_free_validation_uses_eval_weights(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Madde 10: validasyon x (eval) agirliklariyla, adimlar y agirliklariyla."""
+    from bozkurt.optimizer import ScheduleFreeAdamW
+
+    calls: list[str] = []
+    captured: list[ScheduleFreeAdamW] = []
+    orig_eval = ScheduleFreeAdamW.eval
+    orig_train = ScheduleFreeAdamW.train
+    orig_validate = protocol.evaluate_development
+
+    def rec_eval(self):
+        calls.append("eval")
+        captured.append(self)
+        return orig_eval(self)
+
+    def rec_train(self):
+        calls.append("train")
+        return orig_train(self)
+
+    def rec_validate(*args, **kwargs):
+        # Validasyon aninda optimizer eval modunda olmali (p = x).
+        assert captured, "validasyondan once eval() cagrilmadi"
+        assert all(not group["train_mode"] for group in captured[-1].param_groups)
+        calls.append("validate")
+        return orig_validate(*args, **kwargs)
+
+    monkeypatch.setattr(ScheduleFreeAdamW, "eval", rec_eval)
+    monkeypatch.setattr(ScheduleFreeAdamW, "train", rec_train)
+    monkeypatch.setattr(protocol, "evaluate_development", rec_validate)
+
+    args = smoke_args(
+        tmp_path, "--arms", "A", "--optimizer", "schedule_free",
+        "--eval-every", "2", "--checkpoint-every", "0",
+    )
+    protocol.run_protocol(args)
+
+    # Ilk cagri train (baslangic); her validasyon eval -> validate -> train.
+    assert calls[0] == "train"
+    assert "validate" in calls
+    for index, call in enumerate(calls):
+        if call == "validate":
+            assert calls[index - 1] == "eval"
+            assert calls[index + 1] == "train"
+
+
+def test_schedule_free_ignores_external_lr_schedule(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from bozkurt.optimizer import ScheduleFreeAdamW
+
+    seen: list[float] = []
+    orig_step = ScheduleFreeAdamW.step
+
+    def rec_step(self, closure=None):
+        seen.append(self.param_groups[0]["lr"])
+        return orig_step(self, closure)
+
+    monkeypatch.setattr(ScheduleFreeAdamW, "step", rec_step)
+    args = smoke_args(
+        tmp_path, "--arms", "A", "--optimizer", "schedule_free",
+        "--lr-schedule", "wsd", "--token-budget", "4096",
+    )
+    protocol.run_protocol(args)
+    assert seen
+    # Harici WSD zamanlamasi Schedule-Free'a uygulanmaz: LR sabit kalir.
+    assert all(lr == pytest.approx(args.learning_rate) for lr in seen)

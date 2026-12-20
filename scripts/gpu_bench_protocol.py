@@ -554,21 +554,46 @@ def mean_validation_loss(cells: dict[str, dict[int, dict[str, float]]]) -> float
 # --------------------------------------------------------------------------- #
 # Tek kosu
 # --------------------------------------------------------------------------- #
+def is_schedule_free(optimizer_label: str) -> bool:
+    """Schedule-Free aileleri kendi x/y agirlik yonetimini yapar."""
+    return optimizer_label in ("schedule_free", "schedule_free_plus")
+
+
 def build_optimizer(
     optimizer_label: str,
     model: CausalTransformer,
     learning_rate: float,
     weight_decay: float,
 ) -> torch.optim.Optimizer:
-    """P3 optimizer karsilastirmasi GPU'da yapilacak; burada yalniz etiket tasinir.
+    """P3 optimizer karsilastirmasi icin gercek optimizer baglama.
 
-    Ortak, deterministik bir optimizer (AdamW) kullanilir; boylece token/sure
-    muhasebesi optimizer seciminden bagimsiz kalir. GPU kosusunda gercek
-    optimizer bu fonksiyona baglanir (bkz. docs/benchmark-protocol.md).
+    - adamw_wsd: torch.optim.AdamW (harici WSD LR zamanlamasi uygulanir).
+    - schedule_free: ScheduleFreeAdamW (sqrt(d) gomme olcegi ile).
+    - schedule_free_plus: ScheduleFreePlus (sqrt(d) gomme olcegi ile).
+    - scale: SCALE (sutun normalizasyonlu).
+
+    Schedule-Free ailelerinde harici LR zamanlamasi UYGULANMAZ (kendi
+    interpolasyonlari vardir); LR sabittir ve `train()`/`eval()` gecisleri
+    run_single icinde yonetilir.
     """
     if optimizer_label not in OPTIMIZER_LABELS:
         raise ValueError(f"bilinmeyen optimizer etiketi: {optimizer_label}")
-    return torch.optim.AdamW(
+    if optimizer_label == "adamw_wsd":
+        return torch.optim.AdamW(
+            model.parameters(), lr=learning_rate, weight_decay=weight_decay)
+    if optimizer_label == "schedule_free":
+        from bozkurt.optimizer import ScheduleFreeAdamW
+
+        return ScheduleFreeAdamW(
+            model.parameters(), lr=learning_rate, weight_decay=weight_decay)
+    if optimizer_label == "schedule_free_plus":
+        from bozkurt.optimizer import ScheduleFreePlus
+
+        return ScheduleFreePlus(
+            model.parameters(), lr=learning_rate, weight_decay=weight_decay)
+    from bozkurt.optimizer import SCALE
+
+    return SCALE(
         model.parameters(), lr=learning_rate, weight_decay=weight_decay)
 
 
@@ -605,6 +630,9 @@ def run_single(
         model.train()
         optimizer = build_optimizer(
             args.optimizer, model, args.learning_rate, args.weight_decay)
+        if is_schedule_free(args.optimizer):
+            # Schedule-Free y agirliklariyla egitir; eval() x'e gecirir.
+            optimizer.train()
         lr_state = SimpleNamespace(
             learning_rate=args.learning_rate,
             lr_schedule=args.lr_schedule,
@@ -640,12 +668,19 @@ def run_single(
         def run_validation(step: int) -> float:
             if not dev_shards_by_language:
                 return float("nan")
+            sf = is_schedule_free(args.optimizer)
             started = time.perf_counter()
-            cells = evaluate_development(
-                model, dev_shards_by_language, args.seq_eval_lengths,
-                args.batch_tokens, args.eval_batches, seed, device,
-                args.precision, token_bytes, args.ce_chunk,
-            )
+            if sf:
+                optimizer.eval()  # validasyon x (eval) agirliklariyla yapilir
+            try:
+                cells = evaluate_development(
+                    model, dev_shards_by_language, args.seq_eval_lengths,
+                    args.batch_tokens, args.eval_batches, seed, device,
+                    args.precision, token_bytes, args.ce_chunk,
+                )
+            finally:
+                if sf:
+                    optimizer.train()
             elapsed = time.perf_counter() - started
             timing.validation_s += elapsed
             loss_mean = mean_validation_loss(cells)
@@ -668,6 +703,9 @@ def run_single(
             path = checkpoint_dir / f"{tag}.pt"
             temporary = path.with_suffix(".pt.tmp")
             started = time.perf_counter()
+            sf = is_schedule_free(args.optimizer)
+            if sf:
+                optimizer.eval()  # checkpoint x (eval) agirliklariyla kaydedilir
             payload = {
                 "model": model.state_dict(),
                 "optimizer": optimizer.state_dict(),
@@ -682,6 +720,8 @@ def run_single(
             }
             torch.save(payload, temporary)
             temporary.replace(path)
+            if sf:
+                optimizer.train()
             elapsed = time.perf_counter() - started
             timing.checkpoint_s += elapsed
             events.append({
@@ -715,7 +755,11 @@ def run_single(
                     "rebuild_s": rebuild_s,
                 })
 
-            last_lr = _lr_at(step - 1, lr_state)
+            if is_schedule_free(args.optimizer):
+                # Kendi x/y interpolasyonu var: harici LR zamanlamasi uygulanmaz.
+                last_lr = args.learning_rate
+            else:
+                last_lr = _lr_at(step - 1, lr_state)
             for group in optimizer.param_groups:
                 group["lr"] = last_lr
 
@@ -1019,6 +1063,9 @@ def build_model_config(
         )
     if max_seq_len > config.max_seq_len:
         config = replace(config, max_seq_len=max_seq_len)
+    if is_schedule_free(args.optimizer):
+        # P3 adayi: Schedule-Free + sqrt(d) gomme olcegi.
+        config = replace(config, scale_embedding_by_sqrt_d=True)
     return config
 
 
@@ -1143,7 +1190,7 @@ def render_markdown(results: list[dict], meta: dict) -> str:
         f"{meta['token_budget']} / {meta['batch_tokens']} / {meta['grad_accum']}",
         f"- Dev validasyon: {meta['dev_validation']} "
         f"(uzunluklar {','.join(str(x) for x in meta['seq_eval_lengths'])})",
-        "- Not: optimizer etiketi yalniz tasinir; gercek P3 karsilastirmasi GPU'da.",
+        "- Not: optimizer gercek sinifa baglidir (adamw_wsd/AdamW, schedule_free/ScheduleFreeAdamW, schedule_free_plus/ScheduleFreePlus, scale/SCALE); Schedule-Free'ta harici LR zamanlamasi uygulanmaz ve validasyon/checkpoint x (eval) agirliklariyla yapilir.",
         "",
         "## Ozet",
         "",
