@@ -294,20 +294,25 @@ class SelfAttention(nn.Module):
             cosine, sine = self.rotary.cos_sin(
                 seq_len, x.device, x.dtype, position_offset=absolute_offset
             )
-            query = torch.cat(
-                (
-                    apply_rotary_embedding(query[..., : self.rope_dim], cosine, sine),
-                    query[..., self.rope_dim :],
-                ),
-                dim=-1,
-            )
-            key = torch.cat(
-                (
-                    apply_rotary_embedding(key[..., : self.rope_dim], cosine, sine),
-                    key[..., self.rope_dim :],
-                ),
-                dim=-1,
-            )
+            if self.rope_dim == self.head_dim:
+                query = apply_rotary_embedding(query, cosine, sine)
+                key = apply_rotary_embedding(key, cosine, sine)
+            else:
+                # NoPE kismi var: dondurulmus parcayla birlestir.
+                query = torch.cat(
+                    (
+                        apply_rotary_embedding(query[..., : self.rope_dim], cosine, sine),
+                        query[..., self.rope_dim :],
+                    ),
+                    dim=-1,
+                )
+                key = torch.cat(
+                    (
+                        apply_rotary_embedding(key[..., : self.rope_dim], cosine, sine),
+                        key[..., self.rope_dim :],
+                    ),
+                    dim=-1,
+                )
 
         stored_past_len = 0
         if static_layer is not None:

@@ -74,6 +74,7 @@ class TrainSettings:
     index_manifest: Path | None = None
     checkpoint_format: str = "torch"
     profile: bool = False
+    chunked_head: bool = False
     checkpoint_mirror_dir: Path | None = None
     checkpoint_mirror_keep: int = 3
     auto_resume: bool = False
@@ -903,6 +904,13 @@ def train(settings: TrainSettings) -> Path:
                         hidden_states, raw_model.token_embedding.weight, targets,
                         softcap=config.final_logit_softcap,
                     )
+                elif settings.chunked_head:
+                    # Tam logits yerine parcali LM head + CE (Triton gerekmez).
+                    hidden_states = raw_model.hidden_states(inputs)
+                    loss = chunked_cross_entropy_from_hidden(
+                        hidden_states, raw_model.token_embedding.weight, targets,
+                        softcap=config.final_logit_softcap,
+                    )
                 else:
                     logits = model(inputs)
                     loss = chunked_cross_entropy(logits, targets)
@@ -1023,6 +1031,8 @@ def main() -> None:
                         help="checkpoint bicimi: torch (.pt) veya safetensors + json + sha256")
     parser.add_argument("--profile", action="store_true",
                         help="kisa kosuda torch profiler tablosu bas (kernel darboğaz analizi)")
+    parser.add_argument("--chunked-head", action="store_true",
+                        help="LM head+CE'yi hidden uzerinden parcali hesapla (tam logits yok)")
     parser.add_argument("--output", type=Path, default=Path("checkpoints/bozkurt.pt"))
     parser.add_argument("--model-size", choices=sorted(MODEL_SIZES), default="50m")
     parser.add_argument("--steps", type=int, required=True)
@@ -1137,6 +1147,7 @@ def main() -> None:
         data_dir=args.data, output=args.output, steps=args.steps,
         vocab=args.vocab, index_manifest=args.index_manifest,
         checkpoint_format=args.checkpoint_format, profile=args.profile,
+        chunked_head=args.chunked_head,
         model_size=args.model_size, model_config_override=config_override,
         sequence_length=args.sequence_length,
         batch_size=args.batch_size, learning_rate=args.learning_rate,
