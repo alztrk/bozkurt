@@ -3,26 +3,31 @@
 2B matrisler Muon grubunda: momentum EMA -> NS5 ortogonalizasyon ->
 satir-bazli ikinci moment normalizasyonu -> RMS-eslesmeli adim.
 Diger parametreler (gomme/head/norm/skaler) AdamW grubunda.
+
+Muon/NorMuon NS butcesi `ns_steps` ile secilir; 3 ve 5 adim varyantlari
+desteklenir (varsayilan 5).
 """
 
 import torch
 from torch import Tensor
 
 
-def _ns5(x: Tensor) -> Tensor:
-    """Klasik kuantum Newton-Schulz: tekill degerleri 1'e yakinsar (5 iter).
+def _ns5(x: Tensor, steps: int = 5) -> Tensor:
+    """Klasik kuantum Newton-Schulz: tekill degerleri 1'e yakinsar.
 
     Gram yonunu kucuk boyuta gore sec: satir<=sutun ise XX^T (sol),
     degilse X^TX (sag); tekill deger evrimi iki yonde de ayni kuantik.
+    `steps` NS butcesidir (varsayilan 5); az adim daha ucuz, daha kaba
+    ortogonalizasyon verir.
     """
     x = x / (x.norm() + 1e-30)
     a, b, c = 3.4445, -4.7750, 2.0315
     if x.shape[0] <= x.shape[1]:
-        for _ in range(5):
+        for _ in range(steps):
             aa = x @ x.t()
             x = a * x + (b * aa + c * (aa @ aa)) @ x
     else:
-        for _ in range(5):
+        for _ in range(steps):
             aa = x.t() @ x
             x = a * x + x @ (b * aa + c * (aa @ aa))
     return x
@@ -39,19 +44,22 @@ _CUBIC_NS_COEFFS = (
 )
 
 
-def _ns_cubic(x: Tensor) -> Tensor:
-    """Relaxed cubic Newton-Schulz (5 adim): tekill degerler [0.7, 1.3] bandina."""
+def _ns_cubic(x: Tensor, steps: int = 5) -> Tensor:
+    """Relaxed cubic Newton-Schulz: tekill degerler [0.7, 1.3] bandina.
+
+    `steps` ilk NS iterasyonlarinin sayisidir (varsayilan 5 = tam tablo).
+    """
     x = x / (x.norm() + 1e-30)
     if x.shape[0] <= x.shape[1]:
-        for a, b in _CUBIC_NS_COEFFS:
+        for a, b in _CUBIC_NS_COEFFS[:steps]:
             x = a * x + b * ((x @ x.t()) @ x)
     else:
-        for a, b in _CUBIC_NS_COEFFS:
+        for a, b in _CUBIC_NS_COEFFS[:steps]:
             x = a * x + b * (x @ (x.t() @ x))
     return x
 
 
-def _ns_batched(x: Tensor, mode: str) -> Tensor:
+def _ns_batched(x: Tensor, mode: str, steps: int = 5) -> Tensor:
     """3B'lu (grup, m, n) toplu NS: ayni sekilli matrisler tek bmm zincirinde.
 
     Norm matris basina ayri hesaplanir (tekil durumda da aynisi).
@@ -59,19 +67,19 @@ def _ns_batched(x: Tensor, mode: str) -> Tensor:
     x = x / (x.norm(dim=(-2, -1), keepdim=True) + 1e-30)
     if mode == "cubic":
         if x.shape[-2] <= x.shape[-1]:
-            for a, b in _CUBIC_NS_COEFFS:
+            for a, b in _CUBIC_NS_COEFFS[:steps]:
                 x = a * x + b * ((x @ x.transpose(-1, -2)) @ x)
         else:
-            for a, b in _CUBIC_NS_COEFFS:
+            for a, b in _CUBIC_NS_COEFFS[:steps]:
                 x = a * x + b * (x @ (x.transpose(-1, -2) @ x))
     else:
         a, b, c = 3.4445, -4.7750, 2.0315
         if x.shape[-2] <= x.shape[-1]:
-            for _ in range(5):
+            for _ in range(steps):
                 aa = x @ x.transpose(-1, -2)
                 x = a * x + (b * aa + c * (aa @ aa)) @ x
         else:
-            for _ in range(5):
+            for _ in range(steps):
                 aa = x.transpose(-1, -2) @ x
                 x = a * x + x @ (b * aa + c * (aa @ aa))
     return x
@@ -89,12 +97,13 @@ class HybridMuonAdamW(torch.optim.Optimizer):
         beta2_muon: float = 0.95,
         ns_mode: str = "quintic",
         row_norm: bool = True,
+        ns_steps: int = 5,
     ) -> None:
         defaults = dict(
             lr=lr, betas=betas, eps=eps, weight_decay=weight_decay,
             momentum=momentum, beta2_muon=beta2_muon, use_muon=False,
             ns_mode=ns_mode, batched_ns=False, adamw_foreach=False,
-            row_norm=row_norm,
+            row_norm=row_norm, ns_steps=ns_steps,
         )
         super().__init__(param_groups, defaults)
 
@@ -184,6 +193,7 @@ class HybridMuonAdamW(torch.optim.Optimizer):
         torch._foreach_mul_(bufs, beta1)
         torch._foreach_add_(bufs, grads, alpha=1.0 - beta1)
         mode = "cubic" if group.get("ns_mode") == "cubic" else "quintic"
+        ns_steps = int(group.get("ns_steps", 5))
         by_shape: dict[tuple, list[int]] = {}
         for i, p in enumerate(active):
             by_shape.setdefault(tuple(p.shape), []).append(i)
@@ -192,11 +202,12 @@ class HybridMuonAdamW(torch.optim.Optimizer):
         for idxs in by_shape.values():
             if len(idxs) == 1:
                 buf = bufs[idxs[0]]
-                orthos = [_ns_cubic(buf) if mode == "cubic" else _ns5(buf)]
+                orthos = [_ns_cubic(buf, ns_steps) if mode == "cubic"
+                          else _ns5(buf, ns_steps)]
                 ortho = None
             else:
                 stacked = torch.stack([bufs[i] for i in idxs])
-                ortho = _ns_batched(stacked, mode)
+                ortho = _ns_batched(stacked, mode, ns_steps)
                 orthos = [ortho[j] for j in range(len(idxs))]
                 del stacked
             for ortho_i, i in zip(orthos, idxs):
@@ -227,7 +238,9 @@ class HybridMuonAdamW(torch.optim.Optimizer):
                 state["row_v"] = torch.zeros(p.shape[0], device=p.device, dtype=torch.float32)
             buf = state["momentum_buf"]
             buf.mul_(beta1).add_(grad, alpha=1.0 - beta1)
-            ortho = _ns_cubic(buf) if group.get("ns_mode") == "cubic" else _ns5(buf)
+            ns_steps = int(group.get("ns_steps", 5))
+            ortho = (_ns_cubic(buf, ns_steps) if group.get("ns_mode") == "cubic"
+                     else _ns5(buf, ns_steps))
             if group.get("row_norm", True):
                 row_v = state["row_v"]
                 row_v.mul_(beta2).add_(
@@ -570,4 +583,127 @@ class ScheduleFreeAdamW(torch.optim.Optimizer):
                 c = 1.0 / (t + 1)
                 x.lerp_(z, c)
                 p.detach().copy_(x)
+        return loss
+
+
+class SCALE(torch.optim.Optimizer):
+    """SCALE: Stochastic Column-normAlized Last-layer momEntum (Glentis et al. 2026).
+
+    Resmi kaynak: Glentis, Li, Han, Hong, "Memory-Efficient LLM Pretraining via
+    Minimalist Optimizer Design", ICML 2026, PMLR 306:35197-35226,
+    https://proceedings.mlr.press/v306/glentis26a.html. Resmi uygulama:
+    https://github.com/OptimAI-Lab/Minimalist_LLM_Pretraining
+    (mem_eff_pt/pt_scale/scale_optimizer.py).
+
+    Semantik (Algorithm 1):
+    - "main" 2B parametreler: u = g / sqrt(mean(g^2, dim=col_dim)); p -= lr*u
+      (momentum yok). Sutun-yonlu normalizasyon cikti boyutu boyunca yapilir
+      (col_dim=1); gomme katmaninda resmi kodda col_dim=0 (sozluk boyunca).
+    - "secondary" 2B parametreler (son katman/cikti basligi): ayni normalizasyon,
+      ama g yerine birinci moment tamponu kullanilir:
+      m <- lerp(m, g, 1-momentum); u = m / sqrt(mean(m^2, dim=col_dim)).
+    - "oned" 1B parametreler (norm/bias/skaler): AdamW (beta1, beta2, eps).
+    - Ayrik weight decay: p *= (1 - lr*wd) (guncellemeden once).
+    - 1B AdamW ogrenme hizi resmi koddaki gibi adam_lr/max_lr oraniyla olceklenir
+      (adam_lr verilmezse oran 1).
+
+    Roller grup anahtarlariyla acik verilir (`role`: main/secondary/oned,
+    `col_dim`); resmi kodda bunlar parametre adina bakilarak secilir.
+
+    Sadelestirmeler/uyarlamalar:
+    - Resmi koddaki "embed_tokens" ad kontrolu yerine `col_dim=0` grup anahtari
+      kullanilir; bozkurt'ta gomme ve cikti basligi tied oldugu icin resmi
+      gruplama gomneyi "main" sayar ve ayri bir son-katman momentumu olusmaz
+      (bagimsiz head varsa "secondary" grubuna konur).
+    - >2B gradyan resmi koddaki gibi (cikti, kalan) seklinde duzlestirilir.
+    - Resmi koddaki p.data yerinde guncellemeleri torch no_grad altinda
+      p.mul_/p.add_ ile yapilir; sayisal semantik aynidir.
+    """
+
+    def __init__(
+        self,
+        param_groups,
+        lr: float = 1e-3,
+        momentum: float = 0.9,
+        betas: tuple[float, float] = (0.9, 0.999),
+        eps: float = 1e-8,
+        weight_decay: float = 0.0,
+        adam_lr: float | None = None,
+    ) -> None:
+        self._max_lr = float(lr)
+        if adam_lr is None:
+            adam_lr = lr
+        defaults = dict(
+            lr=lr, momentum=momentum, betas=betas, eps=eps,
+            weight_decay=weight_decay, adam_lr=adam_lr,
+            role="main", col_dim=1,
+        )
+        super().__init__(param_groups, defaults)
+
+    def _matrix_step(self, p, group, lr: float, wd: float) -> None:
+        g = p.grad
+        if g is None:
+            return
+        if g.ndim < 2:
+            raise ValueError("SCALE: 1B parametre 'oned' grubunda olmali")
+        if g.ndim > 2:
+            g = g.reshape(g.shape[0], -1)
+            target = p.view(p.shape[0], -1)
+        else:
+            target = p
+        if group.get("role", "main") == "secondary":
+            state = self.state[p]
+            if "moment1" not in state:
+                state["moment1"] = torch.zeros_like(g)
+            buf = state["moment1"]
+            buf.lerp_(g, 1.0 - group["momentum"])
+            g = buf
+        col_dim = int(group.get("col_dim", 1))
+        scale = g.square().mean(dim=col_dim, keepdim=True).sqrt().clamp_min_(1e-8)
+        update = g / scale
+        if wd != 0.0:
+            target.mul_(1.0 - lr * wd)
+        target.add_(update, alpha=-lr)
+
+    def _oned_step(self, p, group, lr: float, wd: float) -> None:
+        g = p.grad
+        if g is None:
+            return
+        state = self.state[p]
+        if "step" not in state:
+            state["step"] = 0
+            state["moment1"] = torch.zeros_like(g)
+            state["moment2"] = torch.zeros_like(g)
+        state["step"] += 1
+        t = state["step"]
+        b1, b2 = group["betas"]
+        m, v = state["moment1"], state["moment2"]
+        m.lerp_(g, 1.0 - b1)
+        v.lerp_(g.square(), 1.0 - b2)
+        update = m / (group["eps"] + v.sqrt())
+        correction = (1.0 - b1**t) / (1.0 - b2**t) ** 0.5
+        if wd != 0.0:
+            p.mul_(1.0 - lr * wd)
+        p.add_(update, alpha=-lr / correction)
+
+    @torch.no_grad()
+    def step(self, closure=None):
+        loss = None
+        if closure is not None:
+            with torch.enable_grad():
+                loss = closure()
+        for group in self.param_groups:
+            lr = group["lr"]
+            wd = group["weight_decay"]
+            role = group.get("role", "main")
+            if role == "oned":
+                adam_lr = group.get("adam_lr", lr)
+                oned_lr = lr * (adam_lr / self._max_lr) if self._max_lr else lr
+                for p in group["params"]:
+                    self._oned_step(p, group, oned_lr, wd)
+            elif role in ("main", "secondary"):
+                for p in group["params"]:
+                    self._matrix_step(p, group, lr, wd)
+            else:
+                raise ValueError(f"SCALE: bilinmeyen rol {role!r}")
         return loss
