@@ -224,6 +224,14 @@ cekirdek suresine gore; Amdahl = 1/(1-s).
 - Veri: v7 korpusundan 128 shard alt kumesi (ayni sozluk/fingerprint); tam tarama
   33 GB'in dogrulama okumasini gerektirir ve profil icin gereksizdir.
 
+## CE ve RoPE A/B (olculdu)
+
+- `--chunked-head` (hidden uzerinden parcali LM head + CE, tam logits yok):
+  50m, 200 adim, ABBA - tam logits 35.369/35.358 vs chunked 34.870/34.865 tok/s
+  (~%1,4 YAVAS), VRAM 2,68 -> 2,55 GiB. Hiz kazanci yok; varsayilan yapilmadi.
+- RoPE bos-`cat` kaldirma (rope_dim == head_dim): 34.965 vs 35.363 tok/s
+  (gurultu icinde, kazanc yok). Kod temizligi olarak kaldi; 208 test gecti.
+
 ## Sonraki deneyler
 
 1. CUDA Graphs (adım başına yüzlerce launch'ı tek grafa indirmek en büyük kaldıraç).
