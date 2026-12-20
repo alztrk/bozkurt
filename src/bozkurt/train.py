@@ -73,6 +73,7 @@ class TrainSettings:
     vocab: Path | None = None
     index_manifest: Path | None = None
     checkpoint_format: str = "torch"
+    profile: bool = False
     checkpoint_mirror_dir: Path | None = None
     checkpoint_mirror_keep: int = 3
     auto_resume: bool = False
@@ -828,6 +829,16 @@ def train(settings: TrainSettings) -> Path:
     data_wait_s = 0.0
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats()
+    profiler = None
+    if settings.profile:
+        profiler = torch.profiler.profile(
+            activities=[
+                torch.profiler.ProfilerActivity.CPU,
+                torch.profiler.ProfilerActivity.CUDA,
+            ],
+            record_shapes=False,
+        )
+        profiler.__enter__()
 
     for step in range(start_step + 1, settings.steps + 1):
         lr = _lr_at(step - 1, settings)
@@ -987,6 +998,9 @@ def train(settings: TrainSettings) -> Path:
     if batch_queue is not None:
         prefetch_stop.set()
         producer_thread.join(timeout=5)
+    if profiler is not None:
+        profiler.__exit__(None, None, None)
+        print(profiler.key_averages().table(sort_by="self_cuda_time_total", row_limit=30))
     _save_checkpoint(settings.output, checkpoint_payload(settings.steps),
                      safetensors=settings.checkpoint_format == "safetensors")
     maybe_mirror(settings.steps)
@@ -1007,6 +1021,8 @@ def main() -> None:
                         help="dogrulanmis nihai indeks manifesdi; corpus/fingerprint uyusmazliginda durur")
     parser.add_argument("--checkpoint-format", choices=("torch", "safetensors"), default="torch",
                         help="checkpoint bicimi: torch (.pt) veya safetensors + json + sha256")
+    parser.add_argument("--profile", action="store_true",
+                        help="kisa kosuda torch profiler tablosu bas (kernel darboğaz analizi)")
     parser.add_argument("--output", type=Path, default=Path("checkpoints/bozkurt.pt"))
     parser.add_argument("--model-size", choices=sorted(MODEL_SIZES), default="50m")
     parser.add_argument("--steps", type=int, required=True)
@@ -1120,7 +1136,7 @@ def main() -> None:
     settings = TrainSettings(
         data_dir=args.data, output=args.output, steps=args.steps,
         vocab=args.vocab, index_manifest=args.index_manifest,
-        checkpoint_format=args.checkpoint_format,
+        checkpoint_format=args.checkpoint_format, profile=args.profile,
         model_size=args.model_size, model_config_override=config_override,
         sequence_length=args.sequence_length,
         batch_size=args.batch_size, learning_rate=args.learning_rate,
