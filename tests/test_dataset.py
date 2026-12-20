@@ -124,7 +124,28 @@ class BatcherTests(unittest.TestCase):
                 TokenBatcher([shard], 16, 2, mode="bogus")
             with self.assertRaises(ValueError):
                 TokenBatcher([], 16, 2)
+            with self.assertRaises(ValueError):
+                TokenBatcher([shard], 16, 2, shard_weights=[-1.0])
+            with self.assertRaises(ValueError):
+                TokenBatcher([shard], 16, 2, shard_weights=[0.0])
             shard.close()
+
+    def test_shard_weights_control_source(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            first_path = Path(tmp) / "shard_a.btok"
+            second_path = Path(tmp) / "shard_b.btok"
+            write_btok_file(first_path, [256] + [11] * 200 + [257], 512, 7)
+            write_btok_file(second_path, [256] + [22] * 200 + [257], 512, 7)
+            first = load_shard(first_path)
+            second = load_shard(second_path)
+            batcher = TokenBatcher([first, second], 16, 4, mode="stream",
+                                   seed=3, shard_weights=[1.0, 0.0])
+            for _ in range(5):
+                inputs, _ = batcher.next_batch()
+                self.assertTrue((inputs == 11).any(dim=1).all())
+            del batcher
+            first.close()
+            second.close()
 
 
 class AuditTests(unittest.TestCase):

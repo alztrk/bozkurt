@@ -88,11 +88,13 @@ class HybridMuonAdamW(torch.optim.Optimizer):
         momentum: float = 0.95,
         beta2_muon: float = 0.95,
         ns_mode: str = "quintic",
+        row_norm: bool = True,
     ) -> None:
         defaults = dict(
             lr=lr, betas=betas, eps=eps, weight_decay=weight_decay,
             momentum=momentum, beta2_muon=beta2_muon, use_muon=False,
             ns_mode=ns_mode, batched_ns=False, adamw_foreach=False,
+            row_norm=row_norm,
         )
         super().__init__(param_groups, defaults)
 
@@ -200,9 +202,12 @@ class HybridMuonAdamW(torch.optim.Optimizer):
             for ortho_i, i in zip(orthos, idxs):
                 p = active[i]
                 state = self.state[p]
-                row_v = state["row_v"]
-                row_v.mul_(beta2).add_(ortho_i.square().mean(dim=1), alpha=1.0 - beta2)
-                scaled = ortho_i / (row_v.clamp(min=1e-10).sqrt() + 1e-8).unsqueeze(1)
+                if group.get("row_norm", True):
+                    row_v = state["row_v"]
+                    row_v.mul_(beta2).add_(ortho_i.square().mean(dim=1), alpha=1.0 - beta2)
+                    scaled = ortho_i / (row_v.clamp(min=1e-10).sqrt() + 1e-8).unsqueeze(1)
+                else:
+                    scaled = ortho_i
                 eta_hat = 0.2 * lr * (p.numel() ** 0.5) / (scaled.norm() + 1e-30)
                 if wd != 0.0:
                     p.add_(p, alpha=-lr * wd)
@@ -223,11 +228,14 @@ class HybridMuonAdamW(torch.optim.Optimizer):
             buf = state["momentum_buf"]
             buf.mul_(beta1).add_(grad, alpha=1.0 - beta1)
             ortho = _ns_cubic(buf) if group.get("ns_mode") == "cubic" else _ns5(buf)
-            row_v = state["row_v"]
-            row_v.mul_(beta2).add_(
-                ortho.square().mean(dim=1), alpha=1.0 - beta2
-            )
-            scaled = ortho / (row_v.clamp(min=1e-10).sqrt() + 1e-8).unsqueeze(1)
+            if group.get("row_norm", True):
+                row_v = state["row_v"]
+                row_v.mul_(beta2).add_(
+                    ortho.square().mean(dim=1), alpha=1.0 - beta2
+                )
+                scaled = ortho / (row_v.clamp(min=1e-10).sqrt() + 1e-8).unsqueeze(1)
+            else:
+                scaled = ortho
             eta_hat = 0.2 * lr * (p.numel() ** 0.5) / (scaled.norm() + 1e-30)
             if wd != 0.0:
                 p.add_(p, alpha=-lr * wd)
@@ -258,3 +266,308 @@ class HybridMuonAdamW(torch.optim.Optimizer):
             denom = (exp_avg_sq.sqrt() / (bias2**0.5)).add_(eps)
             step_size = lr / bias1
             p.addcdiv_(exp_avg, denom, value=-step_size)
+
+
+# --- Ogrenme verimliligi adaylari (arastirma harness'i icin) -------------------
+#
+# Hepsi ayni arayuzu izler: torch.optim.Optimizer, elle yazilmis state, foreach
+# yok. Kucuk modellerde karsilastirmali pilot icin tasarlandi; uretim yolu
+# HybridMuonAdamW olmaya devam eder.
+
+
+def centralize_gradients_(parameters) -> None:
+    """Gradient centralization (Yong et al. 2020): 2B+ gradyanda satir ortasini cikar.
+
+    Yerinde uygulanir; adim oncesi cagrilir. 1B (norm/skaler) parametrelere
+    dokunmaz.
+    """
+    for p in parameters:
+        if p.grad is None or p.grad.ndim < 2:
+            continue
+        dims = tuple(range(1, p.grad.ndim))
+        p.grad.sub_(p.grad.mean(dim=dims, keepdim=True))
+
+
+def adaptive_gradient_clipping_(parameters, clip: float = 0.01,
+                                eps: float = 1e-3) -> None:
+    """Adaptive gradient clipping (Brock et al. 2021): birim normu parametreye bagla.
+
+    Her 2B+ tensorde satir bazli gradyan normu, `clip * max(|p|, eps)` ile
+    sinirlanir. Global clip_grad_norm_ sonrasi uygulanirsa ikinci bir koruma
+    katmani olur.
+    """
+    for p in parameters:
+        if p.grad is None or p.grad.ndim < 2:
+            continue
+        dims = tuple(range(1, p.grad.ndim))
+        param_norm = p.detach().norm(dim=dims, keepdim=True).clamp_min(eps)
+        grad_norm = p.grad.norm(dim=dims, keepdim=True).clamp_min(1e-6)
+        max_norm = clip * param_norm
+        p.grad.mul_(torch.clamp(max_norm / grad_norm, max=1.0))
+
+
+class Lion(torch.optim.Optimizer):
+    """Lion (Chen et al. 2023): isaretli momentum guncellemesi, tek state.
+
+    p <- p - lr * (sign(b1*m + (1-b1)*g) + wd*p)
+    m <- b2*m + (1-b2)*g
+    AdamW'nin iki state'ine karsi bellek yarisi; lr tipik olarak AdamW'nin
+    ~1/3-1/10'u kadardir.
+    """
+
+    def __init__(self, params, lr: float = 1e-4,
+                 betas: tuple[float, float] = (0.9, 0.99),
+                 weight_decay: float = 0.0) -> None:
+        if lr < 0.0:
+            raise ValueError(f"gecersiz lr: {lr}")
+        defaults = dict(lr=lr, betas=betas, weight_decay=weight_decay)
+        super().__init__(params, defaults)
+
+    @torch.no_grad()
+    def step(self, closure=None):
+        loss = None
+        if closure is not None:
+            with torch.enable_grad():
+                loss = closure()
+        for group in self.param_groups:
+            b1, b2 = group["betas"]
+            lr = group["lr"]
+            wd = group["weight_decay"]
+            for p in group["params"]:
+                if p.grad is None:
+                    continue
+                grad = p.grad
+                state = self.state[p]
+                if "exp_avg" not in state:
+                    state["exp_avg"] = torch.zeros_like(p)
+                m = state["exp_avg"]
+                if wd != 0.0:
+                    p.mul_(1.0 - lr * wd)
+                update = torch.lerp(grad, m, b1).sign_()
+                m.mul_(b2).add_(grad, alpha=1.0 - b2)
+                p.add_(update, alpha=-lr)
+        return loss
+
+
+class CautiousAdamW(torch.optim.Optimizer):
+    """Cautious AdamW (Liang et al. 2024): yalnizca gradyanla ayni yonde guncelle.
+
+    AdamW'nin isaretli guncellemesi, `exp_avg * grad <= 0` olan koordinatlarda
+    sifirlanir. Ek state yok; ikinci momentum zaten yonu tasir.
+    """
+
+    def __init__(self, params, lr: float = 3e-4,
+                 betas: tuple[float, float] = (0.9, 0.999),
+                 eps: float = 1e-8, weight_decay: float = 0.01) -> None:
+        defaults = dict(lr=lr, betas=betas, eps=eps, weight_decay=weight_decay)
+        super().__init__(params, defaults)
+
+    @torch.no_grad()
+    def step(self, closure=None):
+        loss = None
+        if closure is not None:
+            with torch.enable_grad():
+                loss = closure()
+        for group in self.param_groups:
+            b1, b2 = group["betas"]
+            lr = group["lr"]
+            eps = group["eps"]
+            wd = group["weight_decay"]
+            for p in group["params"]:
+                if p.grad is None:
+                    continue
+                grad = p.grad
+                state = self.state[p]
+                if "step_count" not in state:
+                    state["step_count"] = 0
+                    state["exp_avg"] = torch.zeros_like(p)
+                    state["exp_avg_sq"] = torch.zeros_like(p)
+                state["step_count"] += 1
+                t = state["step_count"]
+                m, v = state["exp_avg"], state["exp_avg_sq"]
+                m.mul_(b1).add_(grad, alpha=1.0 - b1)
+                v.mul_(b2).addcmul_(grad, grad, value=1.0 - b2)
+                if wd != 0.0:
+                    p.mul_(1.0 - lr * wd)
+                denom = (v.sqrt() / (1.0 - b2**t) ** 0.5).add_(eps)
+                mask = (m * grad > 0).to(p.dtype)
+                p.addcdiv_(m * mask, denom, value=-lr / (1.0 - b1**t))
+        return loss
+
+
+class Adafactor(torch.optim.Optimizer):
+    """Adafactor (Shazeer & Stern 2018): faktore ayrilmis ikinci moment.
+
+    2B tensorlerde satir/sutun ortalamalari tutulur (state ~ (m+n) scaler),
+    v ~ dis carpim / ortalama. relative_step acikken adim olcegi
+    lr * max(eps2, RMS(p)) olur. Bellek sinirli pilotlarin standart adayi.
+    """
+
+    def __init__(self, params, lr: float = 1e-3, beta2: float = 0.999,
+                 eps: tuple[float, float] = (1e-30, 1e-3),
+                 weight_decay: float = 0.0,
+                 relative_step: bool = True) -> None:
+        defaults = dict(lr=lr, beta2=beta2, eps=eps, weight_decay=weight_decay,
+                        relative_step=relative_step)
+        super().__init__(params, defaults)
+
+    @torch.no_grad()
+    def step(self, closure=None):
+        loss = None
+        if closure is not None:
+            with torch.enable_grad():
+                loss = closure()
+        for group in self.param_groups:
+            b2 = group["beta2"]
+            eps1, eps2 = group["eps"]
+            wd = group["weight_decay"]
+            base_lr = group["lr"]
+            for p in group["params"]:
+                if p.grad is None:
+                    continue
+                grad = p.grad
+                state = self.state[p]
+                factored = grad.ndim >= 2
+                if factored:
+                    rows, cols = grad.shape[0], grad.shape[1]
+                    if "row" not in state:
+                        state["row"] = torch.zeros(rows, device=p.device)
+                        state["col"] = torch.zeros(cols, device=p.device)
+                    row, col = state["row"], state["col"]
+                    row.mul_(b2).add_(grad.square().mean(dim=1), alpha=1.0 - b2)
+                    col.mul_(b2).add_(grad.square().mean(dim=0), alpha=1.0 - b2)
+                    approx = row.unsqueeze(1) @ col.unsqueeze(0) / row.mean().clamp_min(eps1)
+                    denom = approx.sqrt().add_(eps1)
+                else:
+                    if "exp_avg_sq" not in state:
+                        state["exp_avg_sq"] = torch.zeros_like(p)
+                    v = state["exp_avg_sq"]
+                    v.mul_(b2).addcmul_(grad, grad, value=1.0 - b2)
+                    denom = v.sqrt().add_(eps1)
+                lr = base_lr
+                if group["relative_step"]:
+                    lr = base_lr * max(float(p.detach().pow(2).mean().sqrt()), eps2)
+                if wd != 0.0:
+                    p.mul_(1.0 - lr * wd)
+                p.addcdiv_(grad, denom, value=-lr)
+        return loss
+
+
+class AdEMAMix(torch.optim.Optimizer):
+    """AdEMAMix (Pagliardini et al. 2024): hizli + cok yavas momentum.
+
+    m1 (b1, kisa), m2 (b3, cok uzun), v (b2). Guncelleme
+    (m1 + alpha*m2) / sqrt(v). alpha ve b3 egitim boyunca artirilabilir;
+    bu uygulama sabit deger alir (kisa pilotlarda rampa anlamsiz).
+    """
+
+    def __init__(self, params, lr: float = 3e-4,
+                 betas: tuple[float, float, float] = (0.9, 0.999, 0.9999),
+                 alpha: float = 1.0, eps: float = 1e-8,
+                 weight_decay: float = 0.01) -> None:
+        defaults = dict(lr=lr, betas=betas, alpha=alpha, eps=eps,
+                        weight_decay=weight_decay)
+        super().__init__(params, defaults)
+
+    @torch.no_grad()
+    def step(self, closure=None):
+        loss = None
+        if closure is not None:
+            with torch.enable_grad():
+                loss = closure()
+        for group in self.param_groups:
+            b1, b2, b3 = group["betas"]
+            lr, eps, wd, alpha = group["lr"], group["eps"], group["weight_decay"], group["alpha"]
+            for p in group["params"]:
+                if p.grad is None:
+                    continue
+                grad = p.grad
+                state = self.state[p]
+                if "step_count" not in state:
+                    state["step_count"] = 0
+                    state["m1"] = torch.zeros_like(p)
+                    state["m2"] = torch.zeros_like(p)
+                    state["v"] = torch.zeros_like(p)
+                state["step_count"] += 1
+                t = state["step_count"]
+                m1, m2, v = state["m1"], state["m2"], state["v"]
+                m1.mul_(b1).add_(grad, alpha=1.0 - b1)
+                m2.mul_(b3).add_(grad, alpha=1.0 - b3)
+                v.mul_(b2).addcmul_(grad, grad, value=1.0 - b2)
+                if wd != 0.0:
+                    p.mul_(1.0 - lr * wd)
+                denom = (v.sqrt() / (1.0 - b2**t) ** 0.5).add_(eps)
+                update = (m1 / (1.0 - b1**t)) + alpha * (m2 / (1.0 - b3**t))
+                p.addcdiv_(update, denom, value=-lr)
+        return loss
+
+
+class ScheduleFreeAdamW(torch.optim.Optimizer):
+    """Schedule-Free AdamW (Defazio et al. 2024), yerel uygulama.
+
+    Iki yineleme tutulur: z (taban) ve x (agirlik ortalamasi). Ileri/geri
+    gecis y = (1-b1)*z + b1*x noktasinda yapilir; adimdan sonra
+    x <- (1-c)*x + c*z (c = 1/(t+1)). Egitim oncesi `train()`, dogrulama
+    oncesi `eval()` cagrilmalidir; `eval()` parametreleri x'e kopyalar.
+    """
+
+    def __init__(self, params, lr: float = 1e-3,
+                 betas: tuple[float, float] = (0.9, 0.999),
+                 eps: float = 1e-8, weight_decay: float = 0.0) -> None:
+        defaults = dict(lr=lr, betas=betas, eps=eps, weight_decay=weight_decay)
+        super().__init__(params, defaults)
+        self._training_mode = True
+
+    def _ensure_state(self, p) -> dict:
+        state = self.state[p]
+        if "z" not in state:
+            state["z"] = p.detach().clone()
+            state["x"] = p.detach().clone()
+            state["v"] = torch.zeros_like(p)
+            state["step_count"] = 0
+        return state
+
+    def train(self) -> None:
+        """Parametreleri y = (1-b1)*z + b1*x noktasina getir (ileri gecis icin)."""
+        for group in self.param_groups:
+            b1 = group["betas"][0]
+            for p in group["params"]:
+                state = self._ensure_state(p)
+                p.detach().lerp_(state["z"], 1.0 - b1)
+        self._training_mode = True
+
+    def eval(self) -> None:
+        """Parametreleri ortalamaya (x) kopyala (dogrulama/cikarim icin)."""
+        for group in self.param_groups:
+            for p in group["params"]:
+                state = self.state[p]
+                if "x" in state:
+                    p.detach().copy_(state["x"])
+        self._training_mode = False
+
+    @torch.no_grad()
+    def step(self, closure=None):
+        loss = None
+        if closure is not None:
+            with torch.enable_grad():
+                loss = closure()
+        for group in self.param_groups:
+            b1, b2 = group["betas"]
+            lr, eps, wd = group["lr"], group["eps"], group["weight_decay"]
+            for p in group["params"]:
+                if p.grad is None:
+                    continue
+                grad = p.grad
+                state = self._ensure_state(p)
+                state["step_count"] += 1
+                t = state["step_count"]
+                z, x, v = state["z"], state["x"], state["v"]
+                v.mul_(b2).addcmul_(grad, grad, value=1.0 - b2)
+                denom = (v.sqrt() / (1.0 - b2**t) ** 0.5).add_(eps)
+                if wd != 0.0:
+                    z.mul_(1.0 - lr * wd)
+                z.addcdiv_(grad, denom, value=-lr)
+                c = 1.0 / (t + 1)
+                x.lerp_(z, c)
+                p.detach().copy_(x)
+        return loss
