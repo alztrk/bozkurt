@@ -48,12 +48,15 @@ def main() -> int:
     ap.add_argument("--file-list", type=Path,
                     default=ROOT / "data" / "v7_index" / "staging_text_files.tsv")
     ap.add_argument("--out-dir", type=Path, default=ROOT / "data" / "v7_index" / "staging_keep_bench")
+    ap.add_argument("--single-root", action="store_true",
+                    help="keep-list tek kok altinda; kontaminasyon dosya id'leri birebir ayni")
     args = ap.parse_args()
 
     manifest = json.loads((args.keep_dir / "staging_keep_manifest.json").read_text(encoding="utf-8"))
     # file_id -> (root tam yol, rel)
     files = {int(r["id"]): (str(Path(r["root"])), r["path"]) for r in manifest["files"]}
     key_to_id = {(Path(root).name, rel): fid for fid, (root, rel) in files.items()}
+    rel_to_id = {rel: fid for fid, (_root, rel) in files.items()}
 
     contam_files = {}
     for line in args.file_list.read_text(encoding="utf-8").splitlines():
@@ -71,7 +74,7 @@ def main() -> int:
             unmatched += 1
             continue
         collection, _, rest = rel.partition("/")
-        fid = key_to_id.get((collection, rest))
+        fid = rel_to_id.get(rel) if args.single_root else key_to_id.get((collection, rest))
         if fid is None:
             unmatched += 1
             continue
