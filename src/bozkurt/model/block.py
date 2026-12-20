@@ -33,16 +33,21 @@ class TransformerBlock(nn.Module):
         absolute_offset: int = 0,
         key_padding_mask: Tensor | None = None,
     ) -> Tensor:
-        x = x + self.attention(
+        attn_output = self.attention(
             self.attention_norm(x),
             past_key_value,
             absolute_offset=absolute_offset,
             use_cache=False,
             key_padding_mask=key_padding_mask,
         )
-        if self.attention_post_norm is not None:
+        if self.attention_post_norm is None:
+            # Residual toplama ile FFN on-normu tek geçişte birleşebilir.
+            x, normed = self.feed_forward_norm.forward_residual(x, attn_output)
+        else:
+            x = x + attn_output
             x = self.attention_post_norm(x)
-        x = x + self.feed_forward(self.feed_forward_norm(x))
+            normed = self.feed_forward_norm(x)
+        x = x + self.feed_forward(normed)
         if self.feed_forward_post_norm is not None:
             x = self.feed_forward_post_norm(x)
         return x
@@ -65,10 +70,13 @@ class TransformerBlock(nn.Module):
                 static_layer=static_layer,
             )
             attn_output, present = result
-            x = x + attn_output
-            if self.attention_post_norm is not None:
+            if self.attention_post_norm is None:
+                x, normed = self.feed_forward_norm.forward_residual(x, attn_output)
+            else:
+                x = x + attn_output
                 x = self.attention_post_norm(x)
-            x = x + self.feed_forward(self.feed_forward_norm(x))
+                normed = self.feed_forward_norm(x)
+            x = x + self.feed_forward(normed)
             if self.feed_forward_post_norm is not None:
                 x = self.feed_forward_post_norm(x)
             return x, present

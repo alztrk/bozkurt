@@ -86,6 +86,48 @@ Dogruluk fp32: dx 1,4e-06, dw 1,1e-04. bf16 farki cikis yuvarlamasindan
 (goreli ~3,9e-03, ortalama 8,4e-04). Bu mikrobenchmark; uctan uca egitim
 kazanci olarak sunulmuyor - entegrasyon ve A/B egitim olcumu henuz yapilmadi.
 
+## Native fused residual+RMSNorm entegrasyonu ve A/B (Ajan 2)
+
+`RMSNorm.forward_residual` (norm.py) residual toplama ile normu tek geçişte
+birleştirir; `TransformerBlock` (block.py) bunu dikkat çıkışı + FFN ön-normu
+sınırında kullanır (sandwich-norm açıkken sıra korunur, füzyon uygulanmaz).
+Yol `BOZKURT_FUSED_RMSNORM` ile seçilir: `torch` (varsayılan, mevcut en hızlı
+`F.rms_norm` yolu), `native` veya `auto`. Kernel yüklenemez/derlenemezse bir kez
+uyarı verilip `torch` yoluna dönülür (CPU'da native hiç denenmez).
+
+Doğruluk (eager fp32 birikimli referansa karşı, 6 şekil: batch 1/8/16, seq
+256/512/1024, N 512/768; B=8, S=512, N=512 satırı):
+
+| dtype | yol | y | dx | dres | dw |
+|---|---|---|---|---|---|
+| fp32 | norm | 4,8e-07 | 9,5e-07 | - | 9,2e-05 |
+| fp32 | residual | 7,2e-07 | 9,5e-07 | 9,5e-07 | 6,1e-05 |
+| bf16 | norm | 7,8e-03 | 1,6e-02 | - | 8,4e-05 |
+| bf16 | residual | 3,1e-02 | 3,1e-02 | 3,1e-02 | 3,5e-01 |
+
+Tüm şekillerde fp32 farklar <= ~4e-04 (dw), bf16'da y/dx 1,6e-02-3,1e-02
+(ağırlığın bf16'ya yuvarlanması + bf16 çıktı) ve dw büyük şekillerde 0,8'e
+ulaşır (satır sayısıyla biriken bf16 farkı); r çıktısı fp32 birikimden
+yuvarlandığı için birebir aynı. Blok düzeyinde fp32 ileri/geri farkı
+4,8e-07 (logit) ve en büyük gradyan farkı 6e-10.
+
+A/B eğitim (batch 8, seq 512, bf16, aynı seed, ABBA sırası, 300 adım; ilk
+50 adım ısınma atıldı, 250 ölçüm adımı; `--fused-rms-norm --rope-cache` her iki
+kolda, eşzamanlı başka GPU işi yok):
+
+| boyut | yol | koşu medyanları (tok/s) | havuz medyanı | oran | VRAM | son loss |
+|---|---|---|---|---|---|---|
+| 50m | torch (A) | 30.193 / 34.057 | 33.416 | - | 2,68 GiB | 7,360 |
+| 50m | native (B) | 33.607 / 33.651 | 33.624 | 1,006x | 2,78 GiB | 7,381 |
+| 150m | torch (A) | 14.232 / 13.835 | 14.197 | - | 5,27 GiB | 7,474 |
+| 150m | native (B) | 14.056 / 13.953 | 14.018 | 0,987x | 5,50 GiB | 7,403 |
+
+50m'de fark gürültü içinde (1,006x); 150m'de native %1,3 daha yavaş. VRAM
+native'de +0,10 GiB (50m) / +0,23 GiB (150m): geri yayılım için fp32 `rr`
+tamponu ve taşınan residual'ın kopyası. Loss farkları (2e-2 / 7e-2) bf16
+sayısal gürültüsüdür, kalite farkı olarak yorumlanamaz. Sonuç: bu şekillerde
+kernel uçtan uca kazanç sağlamıyor; bu yüzden varsayılan `torch` yolunda kaldı.
+
 ## Sonraki deneyler
 
 1. CUDA Graphs (adım başına yüzlerce launch'ı tek grafa indirmek en büyük kaldıraç).
