@@ -229,6 +229,12 @@ cekirdek suresine gore; Amdahl = 1/(1-s).
 - `--chunked-head` (hidden uzerinden parcali LM head + CE, tam logits yok):
   50m, 200 adim, ABBA - tam logits 35.369/35.358 vs chunked 34.870/34.865 tok/s
   (~%1,4 YAVAS), VRAM 2,68 -> 2,55 GiB. Hiz kazanci yok; varsayilan yapilmadi.
+- Loss farki incelemesi: chunked CE tek adimda tam logits CE ile esdeger
+  (fp32 |dloss| 9,5e-07, bf16 loss birebir; agirlik gradyaninda yalniz birikim
+  sirasi farki 3e-05). 200 adimlik A/B'de adim 50'de dort kosu da ayni
+  (8,3067-8,3072); fark sonradan ~0,01'e aciliyor ve ayni yapilandirmanin iki
+  tekrari arasindaki farkla ayni mertebede -> bf16 matmul non-determinizmi +
+  yorunge sapmasi, CE yolunun semantik hatasi degil.
 - RoPE bos-`cat` kaldirma (rope_dim == head_dim): 34.965 vs 35.363 tok/s
   (gurultu icinde, kazanc yok). Kod temizligi olarak kaldi; 208 test gecti.
 
