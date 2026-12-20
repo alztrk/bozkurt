@@ -245,3 +245,104 @@ cekirdek suresine gore; Amdahl = 1/(1-s).
 3. Seq uzunluğu taraması (512/1024/2048) ve gradient accumulation.
 4. Kernel birleştirme (RoPE, residual, mask, cat azaltma) ve persistent buffer'lar.
 5. 150m ölçeğinde batch/seq taraması; 85K/35K hedeflerine karşı ölçülmüş mesafe.
+
+## GEMM roofline (ölçüldü: 50m/150m, b8 s512, fwd+bwd)
+
+`scripts/gemm_roofline.py`: en iyi mevcut ayarla gerçek eğitim adımı (native veri,
+fused RMSNorm, RoPE cache, bf16 autocast, varsayılan MHA yolu) torch.profiler
+(`record_shapes=True`) ile iki kez koşulur: yalnız ileri ve tam adım. mm çekirdek
+süreleri şekle göre toplanır; geri yayılım = tam - ileri. FLOP = 2·M·N·K.
+ncu/donanım sayacı YOK: bu bir roofline TAHMİNİDİR, yalnız süre + FLOP muhasebesi.
+
+**Tepe varsayımı: 51,8 TFLOPS BF16 tensor** (28 SM × 1024 FLOP/çevrim × 1,81 GHz).
+Resmî spec değil, varsayım; ölçülen tepe değil. Tabloda adet = adım başına
+çekirdek sayısı (katman sayısı), T = batch×seq = 4096. dgrad = (T, N, K),
+wgrad = (N, T, K) (fwd şekli M×K×N'ye göre). "İzole", aynı şeklin tek başına
+bf16 matmul'ü (medyan); adım içi/izole oranı 1'e yakınsa şekil kendi tavanında.
+
+### 50m (d=512, 13 katman, ffn=1408)
+
+| GEMM | faz | M | K | N | adet | ms | TFLOP/s | tepe % | izole TFLOP/s |
+|---|---|---|---|---|---|---|---|---|---|
+| qkv_proj | fwd | 4096 | 512 | 1536 | 13 | 3,59 | 23,3 | 45,0 | 21,7 |
+| qkv_proj | dgrad | 4096 | 1536 | 512 | 13 | 3,80 | 22,0 | 42,5 | 21,6 |
+| qkv_proj | wgrad | 1536 | 4096 | 512 | 13 | 3,92 | 21,4 | 41,3 | 21,8 |
+| out_proj | fwd | 4096 | 512 | 512 | 13 | 1,27 | 22,1 | 42,6 | 22,8 |
+| out_proj | dgrad | 4096 | 512 | 512 | 13 | 1,80 | 15,5 | 29,9 | 22,8 |
+| out_proj | wgrad | 512 | 4096 | 512 | 13 | 1,38 | 20,3 | 39,1 | 19,1 |
+| gate_up | fwd | 4096 | 512 | 2816 | 13 | 6,64 | 23,1 | 44,6 | 23,7 |
+| gate_up | dgrad | 4096 | 2816 | 512 | 13 | 6,78 | 22,6 | 43,7 | 24,1 |
+| gate_up | wgrad | 2816 | 4096 | 512 | 13 | 6,52 | 23,6 | 45,5 | 25,4 |
+| down | fwd | 4096 | 1408 | 512 | 13 | 3,61 | 21,3 | 41,1 | 23,1 |
+| down | dgrad | 4096 | 512 | 1408 | 13 | 3,86 | 19,9 | 38,4 | 21,4 |
+| down | wgrad | 512 | 4096 | 1408 | 13 | 3,31 | 23,2 | 44,8 | 25,0 |
+| logits | fwd | 4096 | 512 | 16384 | 1 | 3,43 | 20,0 | 38,7 | 24,6 |
+| logits | dgrad | 4096 | 16384 | 512 | 1 | 2,96 | 23,2 | 44,8 | 24,8 |
+| logits | wgrad | 16384 | 4096 | 512 | 1 | 2,76 | 24,9 | 48,0 | 24,8 |
+
+Toplam 411+411+411 GFLOP; fwd 18,53 ms (22,2), dgrad 19,21 ms (21,4),
+wgrad 17,88 ms (23,0), **tümü 55,63 ms → 22,1 TFLOP/s**.
+
+### 150m (d=768, 19 katman, ffn=2112)
+
+| GEMM | faz | M | K | N | adet | ms | TFLOP/s | tepe % | izole TFLOP/s |
+|---|---|---|---|---|---|---|---|---|---|
+| qkv_proj | fwd | 4096 | 768 | 2304 | 19 | 10,45 | 26,4 | 50,9 | 23,6 |
+| qkv_proj | dgrad | 4096 | 2304 | 768 | 19 | 12,21 | 22,6 | 43,5 | 23,1 |
+| qkv_proj | wgrad | 2304 | 4096 | 768 | 19 | 10,53 | 26,2 | 50,5 | 26,5 |
+| out_proj | fwd | 4096 | 768 | 768 | 19 | 4,31 | 21,3 | 41,1 | 23,6 |
+| out_proj | dgrad | 4096 | 768 | 768 | 19 | 4,02 | 22,8 | 44,1 | 23,6 |
+| out_proj | wgrad | 768 | 4096 | 768 | 19 | 3,99 | 23,0 | 44,4 | 22,5 |
+| gate_up | fwd | 4096 | 768 | 4224 | 19 | 21,02 | 24,0 | 46,4 | 26,8 |
+| gate_up | dgrad | 4096 | 4224 | 768 | 19 | 19,67 | 25,7 | 49,6 | 25,9 |
+| gate_up | wgrad | 4224 | 4096 | 768 | 19 | 21,52 | 23,5 | 45,3 | 24,2 |
+| down | fwd | 4096 | 2112 | 768 | 19 | 11,33 | 22,3 | 43,0 | 23,0 |
+| down | dgrad | 4096 | 768 | 2112 | 19 | 10,97 | 23,0 | 44,4 | 23,7 |
+| down | wgrad | 768 | 4096 | 2112 | 19 | 10,51 | 24,0 | 46,4 | 23,3 |
+| logits | fwd | 4096 | 768 | 16384 | 1 | 4,28 | 24,1 | 46,5 | 27,0 |
+| logits | dgrad | 4096 | 16384 | 768 | 1 | 3,81 | 27,1 | 52,2 | 27,0 |
+| logits | wgrad | 16384 | 4096 | 768 | 1 | 3,77 | 27,3 | 52,7 | 26,8 |
+
+Toplam 1228+1228+1228 GFLOP; fwd 51,39 ms (23,9), dgrad 50,67 ms (24,2),
+wgrad 50,32 ms (24,4), **tümü 152,38 ms → 24,2 TFLOP/s**.
+
+**Yorum:**
+- Bütün projeksiyon GEMM'leri 51,8 varsayımının %30-53'ünde (toplam: 50m %42,8, 150m %46,8).
+  Fazlar dengeli (fwd ≈ dgrad ≈ wgrad): geri yayılım süresi 2/3, blok profilindeki bwd payıyla tutarlı.
+- Adım içi ≈ izole (çoğu oran 0,9-1,1): bu şekillerde launch/kuyruk kaybı yok, GEMM kendi
+  şekil tavanında. Tek belirgin istisna 50m out_proj dgrad (oran 0,68; çekirdek ~0,14 ms).
+- En büyük aile gate_up (50m'de GEMM süresinin %36'sı, 150m'de %41'i) ama verimi diğerleriyle
+  aynı; kazanç şekil ayarından değil, ancak daha az FLOP'tan (algoritmik) gelir.
+- 51,8 ile ~24 arasındaki farkın kaynağı (BF16 donanım oranı mı, FP32 birikim mi) sayaçsız ayırt edilemez.
+
+**Mimari durumu:** Kod zaten tek `qkv_proj` GEMM'i (attention.py:247) ve tek
+`gate_up_proj` GEMM'i (ffn.py:24) kullanıyor; varsayılan eğitim yolunda ayrık
+q/k/v veya gate/up yok. Gereksiz yeniden yazma yok. (Ayrık yol yalnız latent-KV
+HLT preset'inde; bu ölçümlerde kullanılmadı.)
+
+### Küçük ayarlar (ABBA, 200 adım, 50m, aynı seed)
+
+`scripts/gemm_ablation.py`: her kol ABBA düzeninde iki kez, ayrı süreçte koşuldu.
+Değer: log aralıklarından ilk (ısınma) aralık atılıp kalan 3'ün medyanı, sonra iki
+koşunun medyanı. base = 10 koşunun medyanı. 200 adımda aralık içi saçılma büyük
+(base koşuları 24,5k-34,9k), bu yüzden ±%10 fark gürültüdür.
+
+| Kol | tok/s | base'e göre | VRAM |
+|---|---|---|---|
+| base (en iyi ayar) | 32.162 | - | 2,68 GiB |
+| bf16 azaltılmış-hassasiyet redüksiyon kapalı | 31.384 | -%2 | 2,68 GiB |
+| fp16 azaltılmış-hassasiyet redüksiyon kapalı | 29.640 | -%8 | 2,68 GiB |
+| CUBLAS_WORKSPACE_CONFIG=:16:8 | 29.466 | -%8 | 2,66 GiB |
+| CUBLAS_WORKSPACE_CONFIG=:4096:8 | 32.757 | +%2 | 2,72 GiB |
+| batch 4 (seq 512) | 30.496 | -%5 | 1,68 GiB |
+| batch 16 (seq 512) | 32.779 | +%2 | 4,10 GiB |
+| seq 256 (batch 8) | 24.243 | -%25 | 1,68 GiB |
+
+- İki redüksiyon bayrağı da fark yaratmadı (gürültü içinde); varsayılanlarda kalınmalı.
+  Not: bu torch sürümünde `torch.backends.cublas` yok, bayrak `torch.backends.cuda.matmul` altında.
+- cuBLAS workspace: `:4096:8` ≈ base, `:16:8` daha yavaş; ortam değişkenini boş bırakmak en iyisi.
+- batch 4/16 belirgin kazanç vermiyor (gürültü); seq 256 net %25 yavaş (token başına sabit yük).
+  Yani mevcut b8 s512 seçimi doğru.
+- Tekrar turu (2. ABBA) çöpe atıldı: aynı anda başka bir süreç (`learn_eff_pilot.py`, PID 3228)
+  GPU'yu kullanıyordu ve base dahil tüm kollar 15-18k tok/s'ye düştü. Süreç başka oturumun işi
+  olduğu için durdurulmadı; ilk turun verisi temiz GPU'da alındı.
