@@ -51,6 +51,21 @@ Adım başına ~900+ küçük kernel launch (4580 mul, 3420 copy, 1320 add,
 - `--precision fp16`: desteklenmiyor (yalnız bf16/fp32); Ampere'de BF16 ve
   FP16 tensor verimi zaten eşit.
 
+## Ek ölçümler (Aşama 2)
+
+| Deney | Sonuç | Yorum |
+|---|---|---|
+| CUDA Graphs (fwd+bwd+AdamW, capturable) | 150,26 -> 146,46 ms/adım, **1,03x** | Launch overhead asenkron örtüşüyor; darboğaz GPU'daki küçük kernel'lerin kendisi. Graf tek başına çözüm değil. |
+| SDPA flash vs mem-efficient | 34.094 vs 34.180 tok/s | Fark gürültü; varsayılan mem-efficient zaten optimal. |
+| seq 512 (batch 8, fused+rope) | ~34.100 tok/s, 2,99 GiB | En hızlı. |
+| seq 1024 | 30.725 tok/s, 4,10 GiB | -%10 |
+| seq 2048 | 23.177 tok/s, 6,79 GiB | -%32; uzun bağlam eğitimi maliyeti |
+
+Gerçek attention backend'i (flash vs mem-efficient) değiştirmek kazanç vermiyor;
+kalan kazanç alanı elementwise/copy kernel'lerinin birleştirilmesi (native CUDA)
+ve daha büyük matmul'ler. Bu, PyTorch seviyesinde yapılabileceklerin sınırına
+yakın olduğumuzu gösteriyor.
+
 ## Sonraki deneyler
 
 1. CUDA Graphs (adım başına yüzlerce launch'ı tek grafa indirmek en büyük kaldıraç).
