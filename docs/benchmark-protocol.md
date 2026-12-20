@@ -289,3 +289,24 @@ Tam pilot **kosulmadi**.
 - Uzun baglam hatirlama ve esit-GPU-suresi degerlendirmesi bu harness'ta henuz
   uygulanmis degil; protokolde plan olarak tanimlidir.
 - Tek makine, tek GPU: MFU ve VRAM degerleri donanima ozgudur.
+
+## A/D sonucu: %41,6 farki cozuldu (Tesla T4, SM75)
+
+50M, kol basina 8M gercek token, batch 4096 + birikim 2 (esit token/adim),
+WSD, dev validasyon, tek seed 17. Olculen (2026-12-21):
+
+| Kol | Duzust tok/s | Steady-state | Zirve VRAM | Son val | en BPB (512) | tr BPB (512) |
+|---|---:|---:|---:|---:|---:|---:|
+| A sabit 512 | 5202 | 5347 | 2,45 GiB | 5,7996 | 1,9927 | 2,1403 |
+| D 512:0.6/1024:0.25/2048:0.15 | 4736 | 4853 | 3,68 GiB | 5,8259 | 2,0093 | 2,1585 |
+
+D'nin faz bazli tok/s: 512 -> 5789, 1024 -> 5010, 2048 -> 3976. Yani GPU'da
+uzun baglam daha YAVAS; progressive, sabit 512'den ~%9 yavas.
+
+Eski CPU pilotundaki %41,6 "hiz" farkinin aciklamasi: (1) CPU'da token basina
+Python/op overhead'i baskindir ve daha buyuk tensor'lar bunu amortize eder -
+seq128/1024/2048 fazlari CPU'da gercekten daha hizliydi; GPU'da tersi. (2)
+"pilot-AM" metrigi (aralik oranlarinin aritmetik ortalamasi) durust toplamin
+%4-5 uzerinde olcuyor. Sonuc: progressive context'in hiz kazanci baglama
+degil, olcum yontemine ve CPU overhead amortizasyonuna bagliydi. Kalite:
+A her validasyon uzunlugunda biraz daha iyi (tek seed, fark ~0,03 nat).
