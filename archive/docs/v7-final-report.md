@@ -119,6 +119,10 @@ Aynı model (50m), veri, sıra, batch 8, seq 512, BF16:
 | VRAM tepe | 2,99 GiB | 2,99 GiB |
 | GPU util ort. | ~%23-24 | ~%23 |
 
+Batch taraması (native, 50m, seq 512, BF16, 40 adım): batch 8 -> 28.406 tok/s
+(2,99 GiB) | batch 16 -> 27.906 tok/s (4,72 GiB) | batch 32 -> 21.310 tok/s
+(8,01 GiB). Batch 8 en iyi; büyütmek bu modelde hızı düşürüyor.
+
 Yorum: veri hattı 3,7x hızlı ama uçtan uca eğitim +%0,5; bu boyutta darboğaz
 GPU/CPU adım işi, veri değil. Mikrobenchmark hızlanması GPU hızlanması olarak
 raporlanmıyor.

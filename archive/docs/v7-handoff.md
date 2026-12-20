@@ -75,6 +75,10 @@ SFT 72,7M, RLVR 14,48B, 5 ayrık MoE uzmanı (bölüşüm kanıtı OK).
   (2) daha büyük batch/seq ile occupancy, (3) fused CE / fused RMSNorm gibi
   mevcut hızlı yolları açmak. Hızlı CUDA/PyTorch yollarını yalnız dil tercihi
   için Rust'a çevirmeyin; veri tarafı zaten native ve sınırda değil.
+- Batch taraması (50m, seq 512, BF16, native, 40 adım): batch 8 -> 28.406 tok/s
+  (2,99 GiB), batch 16 -> 27.906 tok/s (4,72 GiB), batch 32 -> 21.310 tok/s
+  (8,01 GiB). Bu model için batch 8 en iyi; büyütmek hızı düşürüyor. Daha uzun
+  koşu ve seq 1024/2048 taraması eğitim ajanının işi.
 - Checkpoint yazma/yükleme süresi kısa koşuda ölçüldü; safetensors akışı
   doğrulandı (bozuk dosya checksum ile reddedilir, `load_latest_valid` kurtarır).
 
