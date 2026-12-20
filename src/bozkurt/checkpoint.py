@@ -112,7 +112,7 @@ def save_checkpoint(path: Path, *, model, optimizer=None, scheduler=None,
     for name, value in (("scheduler", scheduler), ("sampler", sampler),
                         ("data_cursor", data_cursor), ("meta", meta)):
         if value is not None:
-            plain[name] = value
+            _flatten(value, name, tensors, plain)
     if rng is not None:
         rng_plain = {k: v for k, v in rng.items() if not isinstance(v, torch.Tensor)}
         if rng_plain:

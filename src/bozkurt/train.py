@@ -7,6 +7,7 @@ adimi geri yukler; --init-from yalnizca agirliklari alir (yeni asama baslangici)
 import argparse
 import json
 import math
+import pickle
 import random
 import sys
 import time
@@ -27,6 +28,7 @@ from bozkurt.config import (
     get_ternary_config,
 )
 from bozkurt.dataset import TokenBatcher, load_shards, split_train_validation
+from bozkurt.dataset.native_batcher import NativeTokenBatcher, available as native_batcher_available
 from bozkurt.model.transformer import CausalTransformer
 from bozkurt.model.ternary import QuantizedLinear, _row_alpha
 
@@ -67,6 +69,10 @@ class TrainSettings:
     muon_batched_ns: bool = False
     adamw_foreach: bool = False
     prefetch_batches: int = 0
+    data_engine: str = "python"
+    vocab: Path | None = None
+    index_manifest: Path | None = None
+    checkpoint_format: str = "torch"
     checkpoint_mirror_dir: Path | None = None
     checkpoint_mirror_keep: int = 3
     auto_resume: bool = False
@@ -213,11 +219,73 @@ class MetricsWriter:
             handle.write(json.dumps(record) + "\n")
 
 
-def _save_checkpoint(path: Path, payload: dict) -> None:
+def _encode_state(value) -> torch.Tensor:
+    """Pickle'lanmis durumu safetensors'a sigacak uint8 tensor'a cevirir."""
+    blob = pickle.dumps(value)
+    return torch.frombuffer(bytearray(blob), dtype=torch.uint8).clone()
+
+
+def _decode_state(tensor: torch.Tensor):
+    return pickle.loads(bytes(tensor.cpu().numpy().tobytes()))
+
+
+def _is_safetensors_checkpoint(path: Path) -> bool:
+    return path.with_suffix(".safetensors").exists()
+
+
+def _save_checkpoint(path: Path, payload: dict, safetensors: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    torch.save(payload, temporary)
-    temporary.replace(path)
+    if not safetensors:
+        temporary = path.with_suffix(path.suffix + ".tmp")
+        torch.save(payload, temporary)
+        temporary.replace(path)
+        return
+    from bozkurt.checkpoint import save_checkpoint
+
+    rng = {
+        "torch": payload["rng_torch"],
+        "python": _encode_state(payload["rng_python"]),
+    }
+    if payload.get("rng_cuda") is not None:
+        rng["cuda"] = payload["rng_cuda"]
+    meta = {
+        "config": payload["config"],
+        "step": payload["step"],
+        "tokens_processed": payload["tokens_processed"],
+        "vocab_fingerprint": payload["vocab_fingerprint"],
+        "train_settings": payload["train_settings"],
+        "batcher_rng_state": _encode_state(payload["batcher_rng_state"]),
+    }
+    save_checkpoint(
+        path, model=payload["model"], optimizer=payload["optimizer"], rng=rng, meta=meta
+    )
+
+
+def _flatten_keys(value, prefix: str = "") -> dict:
+    """Ic ice sozlugu noktali anahtarlara acar (state_dict bicimi)."""
+    if isinstance(value, dict):
+        out: dict = {}
+        for key, item in value.items():
+            out.update(_flatten_keys(item, f"{prefix}.{key}" if prefix else str(key)))
+        return out
+    return {prefix: value}
+
+
+def _load_checkpoint(path: Path, device) -> dict:
+    if _is_safetensors_checkpoint(path):
+        from bozkurt.checkpoint import load_checkpoint
+
+        loaded = load_checkpoint(path)
+        rng = loaded.get("rng") or {}
+        payload = dict(loaded.get("meta") or {})
+        payload["model"] = _flatten_keys(loaded["model"])
+        payload["optimizer"] = loaded["optimizer"]
+        payload["rng_torch"] = rng["torch"]
+        payload["rng_python"] = _decode_state(rng["python"])
+        payload["rng_cuda"] = rng.get("cuda")
+        payload["batcher_rng_state"] = _decode_state(payload["batcher_rng_state"])
+        return payload
+    return torch.load(path, map_location=device, weights_only=True)
 
 
 def _sha256_file(path: Path) -> str:
@@ -322,18 +390,45 @@ def train(settings: TrainSettings) -> Path:
         # CPU autocast bf16 destekler; sorun degil, yine de logla.
         pass
 
-    shards = load_shards(settings.data_dir)
+    expected_fp = None
+    loaded_vocab = None
+    if settings.vocab is not None:
+        from bozkurt.dataset import Vocab
+        from bozkurt.dataset.btid import fingerprint_of_vocab
+
+        loaded_vocab = Vocab.load(settings.vocab)
+        expected_fp = fingerprint_of_vocab(settings.vocab)
+    shards = load_shards(settings.data_dir, expected_fingerprint=expected_fp)
     if not shards:
         raise ValueError(f"veri dizininde .btok bulunamadi: {settings.data_dir}")
     fingerprints = {shard.fingerprint for shard in shards}
     if len(fingerprints) != 1:
         raise ValueError("shard gruplari farkli sozluk parmak izine sahip")
+    if settings.index_manifest is not None:
+        import json as _json
+
+        manifest = _json.loads(Path(settings.index_manifest).read_text(encoding="utf-8"))
+        manifest_corpus = manifest.get("corpus")
+        if manifest_corpus is not None and Path(manifest_corpus).resolve() != settings.data_dir.resolve():
+            raise ValueError(
+                f"indeks manifesindeki corpus ({manifest_corpus}) veri diziniyle uyusmuyor: {settings.data_dir}"
+            )
+        manifest_fp = manifest.get("vocab_fingerprint") or manifest.get("tokenizer", {}).get("fingerprint")
+        if manifest_fp is not None and int(manifest_fp) != shards[0].fingerprint:
+            raise ValueError(
+                f"indeks manifesindeki tokenizer fingerprint ({manifest_fp}) veriyle uyusmuyor "
+                f"({shards[0].fingerprint})"
+            )
     train_shards, validation_shards = split_train_validation(shards)
     if not validation_shards:
         validation_shards = [shards[-1]]
         train_shards = shards[:-1] or shards
 
     config = _resolve_config(settings)
+    if loaded_vocab is not None and loaded_vocab.total_size != config.vocab_size:
+        raise ValueError(
+            f"sozluk boyutu {loaded_vocab.total_size}, model {config.vocab_size}: {settings.vocab}"
+        )
     if shards[0].vocab_size != config.vocab_size:
         raise ValueError(
             f"veri sozluk boyutu {shards[0].vocab_size}, model {config.vocab_size}"
@@ -400,7 +495,7 @@ def train(settings: TrainSettings) -> Path:
     tokens_processed = 0
     restored_batcher_state = None
     if settings.resume is not None:
-        payload = torch.load(settings.resume, map_location=device, weights_only=True)
+        payload = _load_checkpoint(settings.resume, device)
         saved_config = ModelConfig(**payload["config"])
         if saved_config != config:
             raise ValueError("resume konfigurasyonu mevcut ayarlarla uyusmuyor")
@@ -423,7 +518,7 @@ def train(settings: TrainSettings) -> Path:
         if device.type == "cuda" and "rng_cuda" in payload:
             torch.cuda.set_rng_state_all(payload["rng_cuda"])
     elif settings.init_from is not None:
-        payload = torch.load(settings.init_from, map_location=device, weights_only=True)
+        payload = _load_checkpoint(settings.init_from, device)
         saved = payload["config"]
         for field in ("d_model", "n_layers", "n_heads", "ffn_dim", "vocab_size"):
             if saved[field] != getattr(config, field):
@@ -557,13 +652,23 @@ def train(settings: TrainSettings) -> Path:
         token_bytes = [loaded_vocab.decode_bytes([tid])
                        for tid in range(loaded_vocab.total_size)]
         separator_newline_ids, separator_colon_ids = build_separator_sets(token_bytes)
-    train_batcher = TokenBatcher(
-        train_shards, seq_len, settings.batch_size,
-        mode=settings.training_window_mode, seed=settings.seed,
-        response_marker=response_marker,
-        separator_newline_ids=separator_newline_ids,
-        separator_colon_ids=separator_colon_ids,
-    )
+    if settings.data_engine == "native":
+        if settings.completion_only:
+            raise ValueError("native veri motoru completion-only ile kullanilamaz")
+        if not native_batcher_available():
+            raise RuntimeError("native veri motoru istendi ama bozkurt_native.NativeBatcher yok")
+        train_batcher = NativeTokenBatcher(
+            train_shards, seq_len, settings.batch_size,
+            mode=settings.training_window_mode, seed=settings.seed,
+        )
+    else:
+        train_batcher = TokenBatcher(
+            train_shards, seq_len, settings.batch_size,
+            mode=settings.training_window_mode, seed=settings.seed,
+            response_marker=response_marker,
+            separator_newline_ids=separator_newline_ids,
+            separator_colon_ids=separator_colon_ids,
+        )
     try:
         # Validation: temsilci stream pencereleri, her olcumde ayni sabit tohumlu
         # orneklem (reset) — dokuman-baslangici yanliligi yok. Completion-only'de
@@ -720,6 +825,7 @@ def train(settings: TrainSettings) -> Path:
     grad_ok = torch.ones((), device=device)
     interval_start = time.time()
     interval_tokens = 0
+    data_wait_s = 0.0
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats()
 
@@ -735,6 +841,7 @@ def train(settings: TrainSettings) -> Path:
         optimizer.zero_grad(set_to_none=True)
         micro_loss_sum = torch.zeros((), device=device)
         for _ in range(settings.gradient_accumulation):
+            _data_t0 = time.perf_counter()
             if batch_queue is not None:
                 queued = batch_queue.get()
                 if isinstance(queued, BaseException):
@@ -742,6 +849,7 @@ def train(settings: TrainSettings) -> Path:
                 prefetch_consumed_state, batch = queued
             else:
                 batch = train_batcher.next_batch()
+            data_wait_s += time.perf_counter() - _data_t0
             completion_mask = None
             non_blocking = batch_queue is not None
             if settings.completion_only:
@@ -854,6 +962,8 @@ def train(settings: TrainSettings) -> Path:
                 "gradient_norm_pre_clip": grad_norm_value,
                 "tokens_processed": tokens_processed,
                 "tokens_per_second": interval_tokens / elapsed,
+                "data_wait_s": data_wait_s,
+                "data_wait_fraction": data_wait_s / elapsed,
             }
             if device.type == "cuda":
                 record["peak_vram_gib"] = torch.cuda.max_memory_allocated() / 1024**3
@@ -861,6 +971,7 @@ def train(settings: TrainSettings) -> Path:
             metrics.write(record)
             interval_start = time.time()
             interval_tokens = 0
+            data_wait_s = 0.0
             loss_ok = torch.ones((), device=device)
             grad_ok = torch.ones((), device=device)
 
@@ -869,13 +980,15 @@ def train(settings: TrainSettings) -> Path:
         if settings.checkpoint_interval > 0 and step % settings.checkpoint_interval == 0:
             if float(loss_ok.item()) == 0.0 or float(grad_ok.item()) == 0.0:
                 raise RuntimeError(f"sonlu olmayan deger; checkpoint kaydedilmedi (adim {step})")
-            _save_checkpoint(settings.output, checkpoint_payload(step))
+            _save_checkpoint(settings.output, checkpoint_payload(step),
+                             safetensors=settings.checkpoint_format == "safetensors")
             maybe_mirror(step)
 
     if batch_queue is not None:
         prefetch_stop.set()
         producer_thread.join(timeout=5)
-    _save_checkpoint(settings.output, checkpoint_payload(settings.steps))
+    _save_checkpoint(settings.output, checkpoint_payload(settings.steps),
+                     safetensors=settings.checkpoint_format == "safetensors")
     maybe_mirror(settings.steps)
     if mirror_executor is not None:
         mirror_executor.shutdown(wait=True)
@@ -888,6 +1001,12 @@ def train(settings: TrainSettings) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Bozkurt egitimi (BTID shard'lari).")
     parser.add_argument("--data", type=Path, default=Path("data/tokenized"))
+    parser.add_argument("--vocab", type=Path,
+                        help="beklenen tokenizer; veri fingerprint'i buna karsi dogrulanir")
+    parser.add_argument("--index-manifest", type=Path,
+                        help="dogrulanmis nihai indeks manifesdi; corpus/fingerprint uyusmazliginda durur")
+    parser.add_argument("--checkpoint-format", choices=("torch", "safetensors"), default="torch",
+                        help="checkpoint bicimi: torch (.pt) veya safetensors + json + sha256")
     parser.add_argument("--output", type=Path, default=Path("checkpoints/bozkurt.pt"))
     parser.add_argument("--model-size", choices=sorted(MODEL_SIZES), default="50m")
     parser.add_argument("--steps", type=int, required=True)
@@ -941,6 +1060,8 @@ def main() -> None:
                         help="AdamW gruplarini cok-tensorlu foreach yoluyla kos (perf)")
     parser.add_argument("--prefetch-batches", type=int, default=0,
                         help="Asenkron veri hatti derinligi (0=kapali)")
+    parser.add_argument("--data-engine", choices=("python", "native"), default="python",
+                        help="veri batch motoru: python (TokenBatcher) veya native (Rust)")
     parser.add_argument("--fused-rms-norm", action="store_true",
                         help="Fused RMSNorm kerneli kullan (perf)")
     parser.add_argument("--rope-cache", action="store_true",
@@ -998,6 +1119,8 @@ def main() -> None:
         )
     settings = TrainSettings(
         data_dir=args.data, output=args.output, steps=args.steps,
+        vocab=args.vocab, index_manifest=args.index_manifest,
+        checkpoint_format=args.checkpoint_format,
         model_size=args.model_size, model_config_override=config_override,
         sequence_length=args.sequence_length,
         batch_size=args.batch_size, learning_rate=args.learning_rate,
@@ -1023,6 +1146,7 @@ def main() -> None:
         muon_batched_ns=args.muon_batched_ns,
         adamw_foreach=args.adamw_foreach,
         prefetch_batches=args.prefetch_batches,
+        data_engine=args.data_engine,
         checkpoint_mirror_dir=args.checkpoint_mirror_dir,
         checkpoint_mirror_keep=args.checkpoint_mirror_keep,
         auto_resume=args.auto_resume,
@@ -1034,3 +1158,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+

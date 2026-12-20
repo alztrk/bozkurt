@@ -18,8 +18,11 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::fs;
-use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
+
+use memmap2::Mmap;
+use rayon::prelude::*;
 
 use bozkurt_tools::btid::BtokMap;
 use bozkurt_tools::collect_btok_files;
@@ -117,7 +120,7 @@ fn external_sort(input: &Path, output: &Path, work: &Path, chunk: usize) -> Resu
         while let Some(v) = read_u128(&mut r)? {
             values.push(v);
         }
-        values.sort_unstable();
+        values.par_sort_unstable();
         let mut w = BufWriter::new(fs::File::create(output).map_err(|e| e.to_string())?);
         for v in &values {
             write_u128(&mut w, *v)?;
@@ -140,7 +143,7 @@ fn external_sort(input: &Path, output: &Path, work: &Path, chunk: usize) -> Resu
         if values.is_empty() {
             break;
         }
-        values.sort_unstable();
+        values.par_sort_unstable();
         let path = work.join(format!("run_{:05}.bin", runs.len()));
         let mut w = BufWriter::new(fs::File::create(&path).map_err(|e| e.to_string())?);
         for v in &values {
@@ -174,15 +177,14 @@ fn external_sort(input: &Path, output: &Path, work: &Path, chunk: usize) -> Resu
     Ok(total)
 }
 
-fn read_sketch(file: &mut fs::File, id: u32, buf: &mut [u8; HASHES * 8]) -> Result<[u64; HASHES], String> {
-    file.seek(SeekFrom::Start(id as u64 * (HASHES as u64 * 8)))
-        .map_err(|e| e.to_string())?;
-    file.read_exact(buf).map_err(|e| e.to_string())?;
+/// mmap uzerinden tek sketch (32 x u64) okur.
+fn sketch_at(map: &[u8], id: u32) -> [u64; HASHES] {
+    let base = id as usize * HASHES * 8;
     let mut out = [0u64; HASHES];
     for (i, v) in out.iter_mut().enumerate() {
-        *v = u64::from_le_bytes(buf[i * 8..i * 8 + 8].try_into().unwrap());
+        *v = u64::from_le_bytes(map[base + i * 8..base + i * 8 + 8].try_into().unwrap());
     }
-    Ok(out)
+    out
 }
 
 fn main() -> Result<(), String> {
@@ -207,32 +209,51 @@ fn main() -> Result<(), String> {
     let pairs_unsorted = work_dir.join("pairs_unsorted.bin");
     let pairs_sorted = work_dir.join("pairs_sorted.bin");
 
-    // 1) Sketch + bant kayitlari.
+    // 1) Sketch + bant kayitlari (dokuman sketch'leri paralel hesaplanir;
+    //    yazim dokuman sirasini korur, cunku doc_id sketch dosyasini indeksler).
     let mut sketch_writer = BufWriter::new(fs::File::create(&sketches_path).map_err(|e| e.to_string())?);
     let mut band_writer = BufWriter::new(fs::File::create(&bands_path).map_err(|e| e.to_string())?);
     let mut scanned: u64 = 0;
     let mut sketched: u32 = 0;
     let mut band_records: u64 = 0;
+    const SKETCH_BATCH: usize = 8192;
     'outer: for path in &files {
         let shard = BtokMap::open(path)?;
         let tokens = shard.tokens();
-        for (start, end) in shard.document_spans()? {
+        let spans = shard.document_spans()?;
+        let mut idx = 0;
+        while idx < spans.len() {
             if max_docs > 0 && scanned as usize >= max_docs {
                 break 'outer;
             }
-            scanned += 1;
-            let inner = &tokens[start + 1..end - 1];
-            let Some(sk) = sketch(inner) else { continue };
-            let doc_id = sketched;
-            for v in &sk {
-                sketch_writer.write_all(&v.to_le_bytes()).map_err(|e| e.to_string())?;
+            let room = if max_docs > 0 {
+                (max_docs - scanned as usize).min(SKETCH_BATCH)
+            } else {
+                SKETCH_BATCH
+            };
+            let group = &spans[idx..(idx + room).min(spans.len())];
+            let results: Vec<Option<[u64; HASHES]>> = group
+                .par_iter()
+                .map(|&(start, end)| sketch(&tokens[start + 1..end - 1]))
+                .collect();
+            let mut sketch_buf = Vec::with_capacity(results.len() * HASHES * 8);
+            let mut band_buf = Vec::with_capacity(results.len() * BANDS * 16);
+            for sk in results {
+                scanned += 1;
+                let Some(sk) = sk else { continue };
+                for v in &sk {
+                    sketch_buf.extend_from_slice(&v.to_le_bytes());
+                }
+                for band in 0..BANDS {
+                    let key = band_key(&sk, band);
+                    band_buf.extend_from_slice(&(((key as u128) << 32) | sketched as u128).to_le_bytes());
+                    band_records += 1;
+                }
+                sketched += 1;
             }
-            for band in 0..BANDS {
-                let key = band_key(&sk, band);
-                write_u128(&mut band_writer, ((key as u128) << 32) | doc_id as u128)?;
-                band_records += 1;
-            }
-            sketched += 1;
+            sketch_writer.write_all(&sketch_buf).map_err(|e| e.to_string())?;
+            band_writer.write_all(&band_buf).map_err(|e| e.to_string())?;
+            idx += group.len();
         }
     }
     sketch_writer.flush().map_err(|e| e.to_string())?;
@@ -287,27 +308,55 @@ fn main() -> Result<(), String> {
     }
     pair_writer.flush().map_err(|e| e.to_string())?;
 
-    // 3) Aday ciftleri sirala ve tekille (harici siralama).
+    // 3) Aday ciftleri sirala ve tekille, dogrula. Sketch dosyasi mmap ile
+    //    acilir; dogrulama blok blok paraleldir (rastgele okumalar es zamanli).
     external_sort(&pairs_unsorted, &pairs_sorted, &work_dir, sort_chunk)?;
     let mut pair_reader = BufReader::new(fs::File::open(&pairs_sorted).map_err(|e| e.to_string())?);
-    let mut sketch_file = fs::File::open(&sketches_path).map_err(|e| e.to_string())?;
-    let mut sketch_buf = [0u8; HASHES * 8];
+    let sketch_file = fs::File::open(&sketches_path).map_err(|e| e.to_string())?;
+    // SAHTE: mmap yalnizca okuma icin; dosya bu sure boyunca degismez.
+    let sketches_map = unsafe { Mmap::map(&sketch_file) }.map_err(|e| e.to_string())?;
+    let n_sketches = sketches_map.len() / (HASHES * 8);
     let mut candidate_pairs: u64 = 0;
     let mut confirmed_pairs: u64 = 0;
     let mut last: Option<u128> = None;
-    while let Some(rec) = read_u128(&mut pair_reader)? {
-        if last == Some(rec) {
+    const VERIFY_BATCH: usize = 1 << 18;
+    let mut block: Vec<u128> = Vec::with_capacity(VERIFY_BATCH);
+    loop {
+        block.clear();
+        while block.len() < VERIFY_BATCH {
+            match read_u128(&mut pair_reader)? {
+                Some(v) => block.push(v),
+                None => break,
+            }
+        }
+        if block.is_empty() {
+            break;
+        }
+        block.dedup();
+        if let Some(&first) = block.first() {
+            if last == Some(first) {
+                block.drain(..1);
+            }
+        }
+        if block.is_empty() {
             continue;
         }
-        last = Some(rec);
-        candidate_pairs += 1;
-        let a = (rec >> 32) as u32;
-        let b = rec as u32;
-        let sa = read_sketch(&mut sketch_file, a, &mut sketch_buf)?;
-        let sb = read_sketch(&mut sketch_file, b, &mut sketch_buf)?;
-        if signature_jaccard(&sa, &sb) >= 0.8 {
-            confirmed_pairs += 1;
-        }
+        last = block.last().copied();
+        candidate_pairs += block.len() as u64;
+        let confirmed: Result<Vec<bool>, String> = block
+            .par_iter()
+            .map(|&rec| {
+                let a = (rec >> 32) as u32;
+                let b = rec as u32;
+                if a as usize >= n_sketches || b as usize >= n_sketches {
+                    return Err(format!("sketch id aralik disi: {a},{b} (n={n_sketches})"));
+                }
+                let sa = sketch_at(&sketches_map, a);
+                let sb = sketch_at(&sketches_map, b);
+                Ok(signature_jaccard(&sa, &sb) >= 0.8)
+            })
+            .collect();
+        confirmed_pairs += confirmed?.iter().filter(|&&x| x).count() as u64;
     }
 
     println!(
