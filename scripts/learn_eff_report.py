@@ -12,6 +12,7 @@ noktasinda kayip egrisi dogrusal ara degerlenir. Gercek bir kosu degildir.
 import argparse
 import json
 import math
+import sys
 from pathlib import Path
 
 
@@ -63,7 +64,15 @@ def interpolate_loss(curve: list[float], tokens: int, steps: int,
     return curve[-1]
 
 
-def summarize(groups: dict[str, list[dict]]) -> list[dict]:
+def tokens_to_target(row: dict, target: float) -> int | None:
+    """Val eğrisinde hedef kayba ilk ulaşılan token (yoksa None)."""
+    for point in row.get("val_curve", []):
+        if point.get("val_loss") is not None and point["val_loss"] <= target:
+            return int(point["tokens"])
+    return None
+
+
+def summarize(groups: dict[str, list[dict]], target: float | None = None) -> list[dict]:
     fastest = None
     for rows in groups.values():
         for row in rows:
@@ -93,8 +102,14 @@ def summarize(groups: dict[str, list[dict]]) -> list[dict]:
             target_tokens = int(row["tokens"] * fastest / max(row["wall_seconds"], 1e-9))
             eq_wall = interpolate_loss(row.get("loss_curve", []), target_tokens,
                                        row.get("steps", 1), 40)
+        to_target = None
+        if target is not None:
+            hits = [tokens_to_target(r, target) for r in ok]
+            hits = [h for h in hits if h is not None]
+            to_target = min(hits) if hits else None
         out.append({
             "name": name, "seeds": len(ok), "val_loss": val, "val_std": val_std,
+            "tokens_to_target": to_target,
             "bpb": bpb, "bpb_std": bpb_std, "tr_bpb": tr, "en_bpb": en,
             "tokens_per_second": tps, "wall_seconds": wall,
             "peak_vram_gib": vram, "grad_norm_mean": gnorm,
@@ -121,17 +136,27 @@ def to_markdown(summary: list[dict]) -> str:
             f"{row['wall_seconds']:.1f} | {row['peak_vram_gib']:.2f} | "
             f"{row['grad_norm_mean']:.3f} | {row['stability_events']} |"
         )
+    if any(row.get("tokens_to_target") is not None for row in summary):
+        lines += ["", "| ad | hedefe ulaşan token |", "|---|---:|"]
+        for row in summary:
+            if row.get("tokens_to_target") is not None:
+                lines.append(f"| {row['name']} | {row['tokens_to_target']:,} |")
     return "\n".join(lines)
 
 
 def main() -> int:
+    # Windows konsolu cp1252 olabilir; Turkce karakterler icin UTF-8'e gec.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="Ogrenme verimliligi sonuc ozeti")
     parser.add_argument("results", nargs="+", type=Path)
     parser.add_argument("--sort", choices=("loss", "bpb", "speed"), default="loss")
+    parser.add_argument("--target", type=float, default=None,
+                        help="hedef val loss: ilk ulaşma tokenini de raporla")
     parser.add_argument("--json-out", type=Path, default=None)
     args = parser.parse_args()
     rows = load_rows(args.results)
-    summary = summarize(group_by_name(rows))
+    summary = summarize(group_by_name(rows), target=args.target)
     if args.sort == "bpb":
         summary.sort(key=lambda r: r.get("bpb", float("inf")))
     elif args.sort == "speed":

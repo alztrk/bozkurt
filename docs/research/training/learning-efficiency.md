@@ -63,6 +63,187 @@ Hepsi `src/bozkurt/optimizer.py` içinde; birim testleri
 7. Finalistler: en iyi optimizer/scheduler/kararlılık adayları üç seed,
    1500 adım; sonra 150M kısa doğrulama.
 
+### 4.7 Alternatif hedefler (AdamW@1e-3, 600 adım, tek seed)
+
+Ham kayıt: `checkpoints/learn_eff/objective.jsonl`. Tüm adaylar aynı
+ağırlıklandırılmamış next-token doğrulama CE'si/BPB'si ile ölçüldü.
+
+| hedef | val loss | BPB | not |
+| --- | ---: | ---: | --- |
+| CE + focal (γ=0,5) | **6,2616** | **2,5097** | tek pozitif, gürültü bandında |
+| düz CE (kontrol) | 6,2907 | 2,5211 | |
+| CE + z-loss (λ=1e-2) | 6,3412 | 2,5406 | nötr |
+| CE + z-loss (λ=1e-4) | 6,3419 | 2,5414 | nötr |
+| zor-token ağırlığı (p=0,5) | 6,3522 | 2,5446 | |
+| focal (γ=2) | 6,3561 | 2,5464 | |
+| MTP-1 (w=0,3) | 6,3737 | 2,5547 | kötü + yavaş |
+| MTP-2 (w=0,3) | 6,3777 | 2,5567 | kötü + yavaş |
+| zor-token ağırlığı (p=1) | 6,4501 | 2,5825 | |
+| selective backprop (%50) | 8,0358 | 3,1952 | belirgin negatif |
+| self-paced (eşik 2→8) | 20,6451 | 8,2177 | çöktü |
+
+Okuma:
+
+- MTP bu bütçede de zararlı ve adım başına daha yavaş; `docs/paper.md`'deki
+  negatif sonucu bağımsız veriyle tekrarlandı.
+- z-loss kaybı değiştirmedi (λ=1e-2 bile). Amacı kayıp düşürmek değil
+  logit taşmasını önlemek; bu kolon yüksek LR/uzun koşuda yeniden sınanmalı.
+- Selective backprop %50 bu ölçekte çok agresif: atılan tokenların bilgisi
+  kaybı, kazanılan hesaptan büyük. Daha düşük oran (%)10–20) ve katman
+  bazlı seçim denenmeli.
+- Self-paced eşiği erken fazda neredeyse tüm tokenları dışladı; çöküş
+  tasarımın sonucu, fikrin kesin reddi değil. Daha yumuşak eşik (4→8) ve
+  sıcaklık 1,0 ile yeniden denenmeli.
+- Focal γ=0,5 farkı (0,03 nat) tek seed gürültüsündedir; finalistte
+  doğrulanmadan önerilmez.
+
+### 4.8 Veri örnekleme (AdamW@1e-3, 600 adım, tek seed)
+
+Ham kayıt: `checkpoints/learn_eff/sampling.jsonl`. Doküman-seviyesi örnekleme
+V7 shard'larında mümkün değil (BOS/EOS hizasız); bunun yerine 16.384 pencere
+lik referans model CE'siyle skorlandı ve egitimde agirlikli ornekleme yapıldı.
+`alpha=0` kontrolü düzgün pencere örneklemesidir.
+
+| strateji | val loss | BPB | TR BPB | EN BPB | not |
+| --- | ---: | ---: | ---: | ---: | --- |
+| uniform pencere (kontrol) | **6,2982** | **2,5240** | 2,4062 | 2,5705 | |
+| TR payı %70 | 6,3055 | 2,5274 | **2,3165** | 2,6784 | TR kazancı EN kaybı |
+| zorluk α=1 | 6,3128 | 2,5307 | 2,4027 | 2,5880 | nötr |
+| TR payı %30 | 6,3519 | 2,5449 | 2,4646 | **2,5316** | ters yön |
+| TR payı %50 | 6,3560 | 2,5472 | 2,4124 | 2,6136 | |
+| zorluk α=2 | 6,4098 | 2,5681 | 2,4299 | 2,6256 | zararlı |
+| anti-curriculum (α=−1) | 6,5902 | 2,6397 | 2,5561 | 2,6483 | 100 gradyan spike'ı |
+
+Okuma:
+
+- Bu bütçede zorluk-ağırlıklı örnekleme kazanç sağlamadı; kolay örnek vurgusu
+  (anti-curriculum) hem daha kötü hem kararsız. Eğitimin çok erken fazında
+  zor örnekler faydadan çok varyans getiriyor olabilir. RHO-LOSS gibi bir
+  yaklaşım, eğitim ilerledikçe yeniden skorlanan skorlar gerektirir.
+- TR payı bir denge değişkeni: %70 TR BPB'yi 0,09 iyileştirirken EN BPY'yi
+  0,11 kötüleştiriyor. Dengeli proje için doğal karışım (~%54 TR) makul;
+  hedef dil uygulamaya göre seçilmeli.
+- Tek seed; 0,06 nat altı farklar yön bilgisidir.
+
+### 4.9 Batch ölçeği
+
+Ham kayıt: `checkpoints/learn_eff/batch_scaling.jsonl`.
+
+| ayar | token | val loss | tok/sn |
+| --- | ---: | ---: | ---: |
+| batch 8, 600 adım | 1,23M | 6,2828 | 25.867 |
+| batch 16, 300 adım | 1,23M | 6,6035 | 30.990 |
+| batch 16, 600 adım | 2,46M | **5,9552** | 34.286 |
+
+Okuma: batch 16 throughput'u yalnız 1,33× artırıyor (2× değil) ve eşit
+token'da daha az güncelleme demek olduğu için daha kötü. Eşit duvarda iki
+ayar kabaca başabaş. B_noise (~3,75K) batch 16'nın (4.096 token) altında
+kaldığı için bundan sonra örneklem verimliliği kazancı beklenmez; batch 8
+12 GB 3060'ta güvenli ve yeterli seçimdir.
+
+### 4.10 Finalistler (3 seed, 1200 adım, 50M)
+
+Ham kayıt: `checkpoints/learn_eff/finalists.jsonl`. Her tarif 3 seed
+(17/1017/2017), 2,46M token.
+
+| tarif | val loss | seed std | BPB | TR BPB | EN BPB | tok/s | duvar s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Schedule-Free + √d gömme | **5,1620** | 0,073 | **2,0361** | 1,9274 | 2,1413 | 20.533 | 124 |
+| NorMuon NS-4 + √d gömme | 5,3689 | 0,075 | 2,1180 | 2,0322 | 2,2089 | 13.334 | 187 |
+| AdamW WSD + √d gömme | 5,3823 | 0,097 | 2,1228 | 2,0176 | 2,2289 | 28.914 | 86 |
+| AdamW cosine (taban) | 5,8248 | 0,078 | 2,2978 | 2,2132 | 2,3948 | 28.124 | 88 |
+
+Hedef 5,6 nat'a ilk ulaşma: Schedule-Free 1,23M token; NorMuon NS-4
+1,23M; AdamW WSD 1,84M; taban ulaşamadı.
+
+Okuma:
+
+- √d gömme ölçeği 3 seed'de de büyük kazanç: tabana göre −0,66 nat
+  (Schedule-Free), seed std'nin ~8 katı. En sağlam tek bulgu bu.
+- Schedule-Free + √d, eşit duvarda da en iyi: NorMuon NS-4'ten %34 daha hızlı
+  ve 0,21 nat daha iyi. Muon ailesi per-token hâlâ güçlü ama 3060'ta
+  duvar bütçesinde kaybediyor.
+- AdamW WSD + √d, Schedule-Free'den 0,22 nat geride; fark 2 seed std'si
+  mertebesinde, yani anlamlı ama kesin değil.
+- Taban 61 kararlılık olayı ile en gürültülü; √d gömme koşuları 5–22 olay.
+
+### 4.11 150M ölçek doğrulaması (üretim Hybrid FP, seq 512, batch 4, 600 adım)
+
+Ham kayıt: `checkpoints/learn_eff/scale150m.jsonl`. Tek seed, 1,23M token
+(~8 token/parametre): yön doğrulaması, nihai kalite kanıtı değil.
+
+| tarif | val loss | BPB | TR BPB | EN BPB | tok/sn | duvar s | VRAM GiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Schedule-Free + √d gömme | **6,0578** | **2,3726** | 2,2896 | 2,4947 | 8.251 | 150 | 4,64 |
+| NorMuon (cubic) | 6,1189 | 2,3968 | 2,3296 | 2,4968 | 3.459 | 356 | 3,62 |
+| AdamW WSD + √d | 6,1347 | 2,4027 | 2,3447 | 2,5081 | 9.827 | 134 | 4,12 |
+| AdamW + √d | 6,2546 | 2,4493 | 2,3991 | 2,5603 | 8.413 | 128 | 4,12 |
+| AdamW WSD | 6,3114 | 2,4713 | 2,4195 | 2,5776 | 9.105 | 135 | 4,11 |
+| AdamW cosine | 6,4368 | 2,5196 | 2,4994 | 2,6226 | 9.601 | 128 | 4,12 |
+| Schedule-Free | 6,5028 | 2,5450 | 2,5148 | 2,6532 | 7.805 | 159 | 4,65 |
+
+Okuma:
+
+- √d gömme 150M'de her optimizer'da kazanç veriyor: AdamW 6,437 → 6,255
+  (−0,18), WSD 6,311 → 6,135 (−0,18), Schedule-Free 6,503 → 6,058 (−0,44).
+  Etkileşim büyüklüğü tek seed'de belirsiz; yön her durumda pozitif.
+- NorMuon per-token iyi (√d'siz tariflerin en iyisi) ama 2,4× yavaş; eşit
+  duvarda açık farkla geride. 50M bulgusu 150M'de tekrarlanıyor.
+- Schedule-Free tek başına 150M'de AdamW'den kötü (6,503 vs 6,437); 50M'deki
+  eşit-duvar üstünlüğü bu bütçede/seed'de görünmüyor. √d ile birlikte en iyi.
+- AdamW'de WSD, cosine'a göre −0,13; 50M'deki yön aynı.
+
+Kapsam dışı (gerekçeli): SOAP/Shampoo (tek GPU'da adım maliyeti ve state
+4–6×; literatürde uzun koşuda AdamW yetişiyor, bkz. literatür notu §1.2–1.3),
+Sophia (uzun koşuda ıraksama riski), GaLore/APOLLO/LISA/ReLoRA (bu repoda ayrı
+modül: `src/bozkurt/lowrank_optim.py`), aşamalı model büyütme ve LayerDrop
+(aynı bütçede param/derinlik değiştirir; mimari ajanının işiyle çakışır).
+
+## 5. Sonuç ve öneriler
+
+1. **Eşit token/FLOP:** NorMuon@0,002 en iyi optimizer (50M: 6,05 vs AdamW
+   6,28). NS-4 ~1,45× hız, −0,05 nat.
+2. **Eşit GPU süresi:** Muon ailesi kazanamıyor. NS maliyeti model
+   FLOP'unun %80'i (50M), %131'i (150M). 3-seed finalist: Schedule-Free +
+   √d 5,162; NorMuon NS-4 + √d 5,369; AdamW WSD + √d 5,382; taban 5,825.
+3. **LR programı:** WSD ≥ cosine(min-LR %30) > cosine; son LR'yi %0'a
+   indirmekten kaçın; warmup %5–10.
+4. **Stabilite:** √d gömme en büyük ve tekrarlanan kazanç (−0,44…−0,66);
+   QK-Norm/Kaiming küçük pozitif; sandwich norm zararlı; grad clip ≈1;
+   AGC ve gradient centralization kazanç göstermedi.
+5. **Hedef:** focal γ=0,5 marjinal; z-loss nötr; MTP negatif; selective
+   backprop ve self-paced bu haliyle negatif.
+6. **Örnekleme:** zorluk-ağırlıklı örnekleme bu bütçede kazanç yok;
+   TR/EN payı bir denge değişkeni.
+7. **Verimlilik:** ilerlemeli dizi uzunluğu pozitif; erken katman
+   dondurma negatif; gradient accumulation'ın 0,34 nat'ı doğrulanmalı.
+8. **B_noise ≈ 3,75K token:** batch 8 kritik batch'in altında; batch 16
+   örneklem kazancı veriyor ama duvar saatinde başabaş.
+
+**Önerilen 50M tarifi (ölçülen):** Schedule-Free AdamW, LR 1e-3, sabit
+program (kendi ortalamasını tutar), √d gömme; isteğe bağlı QK-Norm.
+150M'de aynı tarif tek seed'de en iyi (6,058).
+
+**Açık sorular:** √d gömmenin uzun koşuda kalıcılığı; NS-4 + √d'nin 3-seed
+150M doğrulaması; WSD ile Schedule-Free etkileşimi; focal/z-loss'un yüksek
+LR'de faydası; ilerlemeli dizinin uzun vadede etkisi.
+
+## 6. Sınırlar
+
+- Pilotlar erken eğitimdir (≤2,5M token, 8–50 token/parametre) ve tek veri
+  karışımı kullanır.
+- Ekranlar tek seed; gürültü ±0,05–0,10 nat; yalnız finalistler 3 seed.
+- GPU paylaşımlı; duvar süreleri değişken. Eşit-duvar adım sayıları ölçülen
+  tok/sn ile kalibre edildi, gerçek süreler raporda ham hâliyle var.
+- SDPA geri yayılımı deterministik değil: aynı konfig iki kez 0,047 nat
+  fark verdi.
+- Nihai holdout ve benchmark setleri hiperparametre seçiminde kullanılmadı;
+  bu yüzden benchmark performansı bu protokolde raporlanmadı.
+- 150M koşuları tek seed ve Hybrid FP iledir; pencere etkisi seq 512'de tam
+  test edilmedi (pencere 512).
+- Doküman-seviyesi örnekleme V7 shard hizasızlığı (BOS/EOS) nedeniyle
+  yapılamadı; pencere seviyesine inildi.
+
 ## 4. Sonuçlar
 
 ### 4.1 Optimizer × LR taraması (50M, 600 adım, seq 256, batch 8, tek seed)
@@ -91,10 +272,229 @@ Okuma:
   (`docs/paper.md`); bu bütçede 0,002–0,005 bandı test edilmeli.
 - NorMuon en iyi kaybı verirken token başına ~2,5× yavaştır (NS, her matris
   için ayrı çekirdek). **Eşit duvar saatinde** AdamW aynı sürede ~2,5× token
-  işler; karar için §4.2'deki eşit-duvar koşuları gerekir.
+  işler; karar için §4.3'teki eşit-duvar koşuları gerekir.
 - Satır-norm (NorMuon) ile düz Muon 0,02'de neredeyse aynı; ayrım 0,005'te
   ölçülmeli.
 - Lion bu bütçede AdamW'nin gerisinde; Adafactor en düşük VRAM (1,23 GiB).
 - AdamW'de LR hâlâ artan yönde iyiydi (1e-3 > 3e-4 > 1e-4); ızgara üst sınırı
   genişletildi (bkz. §4.2).
+
+### 4.2 Genişletilmiş LR ızgarası (aynı protokol)
+
+Ham kayıt: `checkpoints/learn_eff/lr_extend.jsonl`.
+
+| optimizer | LR | val loss | BPB | tok/sn | duvar s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| NorMuon (cubic) | muon 0,002 | **6,0510** | **2,4265** | 8.970 | 137 |
+| Muon (satır-normsuz) | muon 0,005 | 6,0912 | 2,4422 | 9.590 | 128 |
+| NorMuon (cubic, batched NS + foreach) | muon 0,005 | 6,1247 | 2,4555 | 7.910 | 156 |
+| NorMuon (cubic) | muon 0,005 | 6,1844 | 2,4793 | 10.700 | 115 |
+| AdamW | 1e-3 | 6,2814 | 2,5176 | 27.481 | 45 |
+| Cautious AdamW | 1e-3 | 6,3641 | 2,5518 | 19.419 | 64 |
+| Schedule-Free AdamW | 1e-3 | 6,3974 | 2,5636 | 21.564 | 59 |
+| AdamW | 2e-3 | 6,3508 | 2,5452 | 27.481 | 45 |
+| NorMuon (cubic) | muon 0,01 | 6,6089 | 2,6475 | 8.325 | 148 |
+| Lion | 6e-5 | 6,6293 | 2,6564 | 23.367 | 53 |
+| AdEMAMix | 1e-3 | 6,6692 | 2,6704 | 21.214 | 58 |
+
+Notlar:
+
+- NorMuon'un en iyi noktası 0,002 (üretim tarifiyle aynı); 0,005 ve 0,01
+  monoton kötüleşiyor. LR optimumu bütçeye duyarlı, bu yüzden finalistlerde
+  0,002 sabitlenir.
+- Satır-norm ablasyonu: düz Muon 0,005'te 6,091, NorMuon 0,002'de 6,051;
+  fark tek seed gürültüsü mertebesinde. Satır-normun katkısı bu bütçede
+  kanıtlanmadı (daha uzun koşu gerekir).
+- `--muon-batched-ns --adamw-foreach` bu boyutta hız kazandırmadı (ölçüm
+  gürültülü; iki koşu arasında GPU yükü değişti). Tekrar ölçülmeden
+  üretime alınmamalı.
+- AdamW'de 1e-3 tepe; 2e-3 ve 3e-3 daha kötü. Bu bütçede AdamW'nin LR
+  optimumu 1e-3 civarındadır.
+- NorMuon adım başına en iyi kaybı verirken token başına 2,5–3× yavaştır.
+  Eşit-duvar karşılaştırması §4.3'tedir.
+
+### 4.3 Eşit duvar saati (GPU süresi) karşılaştırması
+
+Bütçe: NorMuon@0,002'nin 600 adımı = 137 s (ölçülen). Diğer optimizer'lar
+ölçülen tok/sn ile bu bütçeye kalibre edildi; gerçek duvar süreleri
+GPU yükü yüzünden 121–175 s arasında değişti (raporda ham hâli var).
+Ham kayıt: `checkpoints/learn_eff/equal_wall.jsonl`.
+
+| optimizer | LR | adım | val loss | BPB | duvar s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Schedule-Free AdamW | 1e-3 | 1.930 | **5,4229** | **2,1744** | 175 |
+| AdamW | 1e-3 | 1.840 | 5,4812 | 2,1978 | 121 |
+| Lion | 1e-4 | 2.100 | 5,5027 | 2,2068 | 160 |
+| Cautious AdamW | 1e-3 | 1.740 | 5,5895 | 2,2414 | 162 |
+| AdEMAMix | 3e-4 | 1.900 | 5,7610 | 2,3100 | 163 |
+| Adafactor | 3e-4 | 1.360 | 5,8708 | 2,3544 | 125 |
+| Muon (satır-normsuz) | 0,005 | 640 | 6,0694 | 2,4337 | 120 |
+| (referans) NorMuon | 0,002 | 600 | 6,0510 | 2,4265 | 137 |
+
+**Kritik bulgu:** eşit GPU süresinde Muon ailesi geride kalıyor. Nedeni
+kalite değil, adım maliyeti: Newton–Schulz her matris için ayrı çekirdek
+başlatıyor ve 3060'ta ~3× yavaşlık yaratıyor. Per-token/eşit-FLOP'ta NorMuon
+açık ara önde (§4.1–4.2); eşit duvarda AdamW ve Schedule-Free önde.
+
+**NS maliyet muhasebesi (analitik, `newton_schulz_flops`):** 5 iterasyonlu
+NS, 50M modelde adım başına 4,97e11 FLOP; model adımı 6,19e11 → NS modelin
+%80'i. 150M'de NS 2,45e12, model 1,87e12 → NS modelin %131'i. Yani Muon
+ailesinin ek maliyeti ölçekle büyüyor; bu yalnız çekirdek başlatma değil,
+hesabın kendisidir. NS iterasyon bütçesini kısmak (§4.3b) en doğrudan kaldıraç.
+
+#### 4.3b NS iterasyon bütçesi (NorMuon@0,002, 600 adım)
+
+Ham kayıt: `checkpoints/learn_eff/ns_budget.jsonl`.
+
+| NS adımı | mod | val loss | BPB | tok/sn | duvar s |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 5 | cubic | **6,0588** | **2,4296** | 8.944 | 138 |
+| 4 | cubic | 6,1109 | 2,4505 | 12.945 | 95 |
+| 3 | quintic | 6,1883 | 2,4812 | 14.433 | 85 |
+| 3 | cubic | 6,2234 | 2,4951 | 15.420 | 80 |
+| 2 | cubic | 6,3472 | 2,5444 | 17.596 | 70 |
+
+Okuma: NS bütçesi kalite/hız arasında net bir takas sunuyor. 4 adım
+−0,05 nat karşılığında 1,45× hız; 3 adım −0,16 nat / 1,7×. 2 adım belirgin
+kötü. Cubic, aynı adım sayısında quintic'ten biraz daha iyi (3 adımda
+6,1883 vs 6,2234; tersi beklenirdi, tek seed gürültüsü olabilir).
+
+Eşit-duvar (138 s) doğrudan koşuları (`ns_equal_wall.jsonl`):
+
+| ayar | adım | val loss | BPB |
+| --- | ---: | ---: | ---: |
+| NS-4 | 865 | 5,8054 | 2,3277 |
+| NS-3 | 1.030 | 5,8569 | 2,3492 |
+| NS-5 (referans, §4.3) | 600 | 6,0510 | 2,4265 |
+| AdamW (referans, §4.3) | 1.840 | **5,4812** | **2,1978** |
+
+NS bütçesini 5'ten 4'e indirmek eşit duvarda 0,25 nat geri kazandırıyor,
+ama AdamW hâlâ 0,32 nat önde. Yani NS iterasyonu en büyük tek kaldıraçtır;
+füzyonlu tek çekirdek olmadan Muon ailesi 50M'de eşit duvarda kazanmıyor.
+
+### 4.3c Verimlilik teknikleri (AdamW@1e-3, 600 adım)
+
+Ham kayıt: `checkpoints/learn_eff/efficiency.jsonl`.
+
+| değişken | val loss | BPB | not |
+| --- | ---: | ---: | --- |
+| gradient accumulation 2 (mikro batch 4) | **5,9407** | **2,3819** | çok-seed doğrulaması gerekli |
+| ilerlemeli dizi 64→128→256 | 6,1152 | 2,4506 | pozitif |
+| ilerlemeli dizi 128→256 | 6,2205 | 2,4938 | hafif pozitif |
+| taban (seq 256) | 6,2803 | 2,5172 | |
+| ilk %25'te yarı katman dondurma | 6,6284 | 2,6538 | zararlı, 5 spike |
+
+Gradient accumulation'ın 0,34 nat kazancı beklenmedik ve kuramsal olarak
+aynı etkin batch'e (8) denk gelir; fark büyük olasılıkla farklı pencere
+dizisinden gelen şans. Üç seed'le doğrulanmadan önerilmez. İlerlemeli dizi
+uzunluğu ise hem hızlı hem daha iyi: kısa bağlamda başlamak bir müfredat
+etkisi yaratıyor. Erken katman dondurma net negatif.
+
+### 4.3d Gradyan gürültü ölçeği / kritik batch boyu
+
+`--noise-scale` (mikro batch 256 token, 16 mikro batch):
+
+| nokta | gradyan normu | B_noise (token) |
+| --- | ---: | ---: |
+| init | 8,37 | 3.774 |
+| 100 adım sonra | 0,85 | 3.748 |
+
+Yorum: gürültü ölçeği eğitim boyunca kararlı ve ~3,75K token. Mevcut eğitim
+batch'i 2.048 token olduğundan kritik batch'in altındayız; McCandlish'e göre
+bu bölgede batch büyütmek örneklem verimliliğini artırır. Batch 8/16
+karşılaştırması `batch_scaling.jsonl`'da ölçülür. Not: B_noise basit SGD
+için türetilmiştir; AdamW'de yön bilgisi olarak okunmalı.
+
+Sınır: bu karşılaştırma erken eğitimdedir (5,4–6,1 nat bandı). Muon ailesinin
+per-token avantajı uzun koşuda birikebilir; kesişme noktası §4.4'te daha uzun
+bütçeyle sınanır. Ayrıca NorMuon'un duvar maliyeti uygulamaya bağlıdır:
+füzyonlu/native bir NS çekirdeği bu tabloyu değiştirebilir (bkz. §6).
+
+### 4.4 Eşit duvar, 2× bütçe (~275 s hedefi)
+
+Ham kayıt: `checkpoints/learn_eff/equal_wall_2x.jsonl`. Gerçek duvar süreleri
+GPU yükü nedeniyle 230–396 s arasında değişti; tablo olduğu gibi okunmalı.
+
+| optimizer | LR | adım | val loss | BPB | duvar s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| AdamW | 1e-3 | 4.200 | **4,9506** | **1,9843** | 396 |
+| Schedule-Free AdamW | 1e-3 | 3.090 | 4,9956 | 2,0029 | 291 |
+| Muon (satır-normsuz) | 0,005 | 1.470 | 5,3572 | 2,1480 | 258 |
+| NorMuon (cubic) | 0,002 | 1.200 | 5,4277 | 2,1766 | 230 |
+
+Okuma: bütçe 2× olunca sıralama değişmiyor; Muon ailesi eşit duvarda
+0,4–0,5 nat geride. AdamW en uzun süre koştuğu için 4,95 iyimser bir üst
+sınırdır, ama Schedule-Free (291 s) bile Muon ailesinden 0,36 nat iyi
+olduğundan sonuç yön olarak sağlamdır. Per-token avantaj Muon ailesinde
+sürüyor (aynı token sayısında daha iyi); fark, 3060'taki adım maliyetinden
+geliyor. Bu, "eşit GPU süresi" ekseninde 50M ölçeğinde Muon ailesinin
+kazanmadığını gösterir.
+
+### 4.5 LR programı ve scheduler (AdamW@1e-3, 600 adım, tek seed)
+
+Ham kayıt: `checkpoints/learn_eff/scheduler.jsonl`.
+
+| program | val loss | BPB | not |
+| --- | ---: | ---: | --- |
+| WSD (%80 sabit + cosine kuyruk) | **6,2455** | **2,5037** | en iyi |
+| cosine, min-LR %30 | 6,2596 | 2,5095 | ikinci |
+| cosine (varsayılan) | 6,2814 | 2,5176 | referans |
+| cosine, warmup %10 | 6,2826 | 2,5188 | warmup farkı küçük |
+| constant | 6,3070 | 2,5280 | |
+| cosine, warmup %0 | 6,3196 | 2,5334 | warmup gerekli |
+| cosine, warmup %2 | 6,3231 | 2,5338 | |
+| AdamW β2=0,99 | 6,3250 | 2,5355 | |
+| linear | 6,3401 | 2,5419 | |
+| OneCycle | 6,3597 | 2,5491 | |
+| inverse-sqrt | 6,3632 | 2,5508 | sabit bütçede zayıf |
+| cosine, min-LR %0 | 6,4440 | 2,5823 | en kötü: son LR önemli |
+| Schedule-Free, LR 2e-3 | 6,4333 | 2,5778 | 1e-3 en iyisi |
+| AdamW β2=0,95 | 6,4566 | 2,5874 | |
+| Schedule-Free, LR 3e-3 | 6,5124 | 2,6086 | |
+
+Okuma: bu bütçede sıralama WSD ≳ cosine(minLR %30) > cosine > constant >
+linear/OneCycle/inv-sqrt. En büyük tek etki son LR: min-LR %0 felaket,
+%10–30 iyi. Warmup'sız eğitim hafif kötü; warmup %5–10 arası fark yok.
+Tek seed ve 600 adım olduğu için 0,03 nat altı farklar yön bilgisidir.
+
+### 4.6 Kararlılık / başlatma paketi (AdamW@1e-3, 600 adım, tek seed)
+
+Ham kayıt: `checkpoints/learn_eff/stability.jsonl`.
+
+| değişken | val loss | BPB | not |
+| --- | ---: | ---: | --- |
+| gömme × √d (`scale_embedding_by_sqrt_d`) | **5,9776** | **2,3972** | en büyük tek kazanç |
+| Kaiming init | 6,1222 | 2,4549 | |
+| QK-Norm | 6,2435 | 2,5028 | |
+| orthogonal init | 6,2671 | 2,5121 | |
+| Xavier init | 6,2743 | 2,5145 | |
+| SubLN | 6,2779 | 2,5162 | |
+| taban (normal 0,02 + residual ölçeği) | 6,3279 | 2,5367 | referans |
+| AGC (0,01) | 6,3300 | 2,5380 | etkisiz |
+| grad clip 0,5 | 6,3436 | 2,5414 | |
+| gradient centralization | 6,3636 | 2,5504 | zararlı |
+| grad clip 2,0 | 6,3720 | 2,5535 | |
+| grad clip yok | 6,3918 | 2,5624 | |
+| sandwich norm | 7,9285 | 3,1624 | büyük kayıp |
+
+Okuma:
+
+- Gömme ölçeği (√d) ve Kaiming init bu bütçede en kârlı iki değişiklik;
+  QK-Norm ve orthogonal init de pozitif. Bu dördü birleştirilebilir
+  (kombinasyon seti `stability_combo`).
+- Sandwich Norm bu mimaride belirgin zararlı; SubLN küçük pozitif.
+- Grad clip 1,0 civarı en iyisi; tamamen kapatmak ve çok sıkı kırpmak daha
+  kötü. AGC ve gradient centralization bu bütçede kazanç göstermedi.
+- **Tekrar üretilebilirlik uyarısı:** aynı konfigürasyonun iki koşusu
+  (sd_cosine 6,2814 ve st_base 6,3279) 0,047 nat fark verdi. Nedeni
+  SDPA/flash geri yayılımının atomik toplama içeren çekirdekleri olabilir;
+  bu yüzden 0,05 nat civarı farklar tek seed'de gürültüdür. Finalistler
+  en az üç seed ile koşulur.
+
+Kombinasyon koşuları (`stability_combo.jsonl`): gömme ölçeği + Kaiming
+5,9550; + QK-Norm 5,9609; + orthogonal 5,9756; gömme ölçeği + Kaiming +
+QK-Norm 5,9676. Hepsi tek başına gömme ölçeğine (5,9776) yakın: asıl kazanç
+gömme ölçeğinden gelir, diğerleri gürültü bandında. Residual ölçeği
+×0,5 6,2638 (tabandan iyi), ×2 6,3646 (kötü) — küçük residual ölçeği hafif
+pozitif, ama gömme ölçeğinin yanında ikincil.
 

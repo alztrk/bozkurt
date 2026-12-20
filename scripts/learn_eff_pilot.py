@@ -73,6 +73,7 @@ class Variant:
     lr: float = 3e-4
     muon_lr: float = 0.02
     ns_mode: str = "quintic"
+    ns_steps: int = 5
     row_norm: bool = True
     batched_ns: bool = False
     adamw_foreach: bool = False
@@ -107,6 +108,7 @@ class Variant:
     freeze_layers_frac: float = 0.0
     freeze_until_frac: float = 0.0
     steps: int | None = None
+    batch: int | None = None
     notes: str = ""
 
     def signature(self) -> dict:
@@ -182,19 +184,48 @@ def suite_variants(name: str) -> list[Variant]:
             V("ademamix@0.001", optimizer="ademamix", lr=1e-3),
         ]
     if name == "equal_wall":
-        # 600 adımlık ekran sürelerinden türetilen eşit-duvar adayları
-        # (~158 s): Normuon 600, AdamW 1500, schedulefree 1280, cautious 1650,
-        # adafactor 1180, lion 2100, ademamix 1230, muon_plain 530.
+        # Butce: NorMuon@0.002 600 adim = 137 s (lr_extend olcumu). Adim sayilari
+        # olculen tok/sn ile 137 s'ye kalibre edildi; gercek duvar suresi
+        # GPU yukune gore sapar ve raporda oldugu gibi gorunur.
         return [
-            V("eqwall_normuon@0.005", optimizer="normuon", muon_lr=0.005, steps=600),
-            V("eqwall_adamw@0.001", optimizer="adamw", lr=1e-3, steps=1500),
+            V("eqwall_adamw@0.001", optimizer="adamw", lr=1e-3, steps=1840),
             V("eqwall_schedulefree@0.001", optimizer="schedulefree", lr=1e-3,
-              schedule="constant", steps=1280),
-            V("eqwall_cautious@0.001", optimizer="cautious", lr=1e-3, steps=1650),
-            V("eqwall_adafactor@0.0003", optimizer="adafactor", lr=3e-4, steps=1180),
+              schedule="constant", steps=1930),
+            V("eqwall_cautious@0.001", optimizer="cautious", lr=1e-3, steps=1740),
+            V("eqwall_adafactor@0.0003", optimizer="adafactor", lr=3e-4, steps=1360),
             V("eqwall_lion@0.0001", optimizer="lion", lr=1e-4, steps=2100),
-            V("eqwall_ademamix@0.0003", optimizer="ademamix", lr=3e-4, steps=1230),
-            V("eqwall_muon_plain@0.005", optimizer="muon", muon_lr=0.005, steps=530),
+            V("eqwall_ademamix@0.0003", optimizer="ademamix", lr=3e-4, steps=1900),
+            V("eqwall_muon_plain@0.005", optimizer="muon", muon_lr=0.005, steps=640),
+        ]
+    if name == "ns_budget":
+        # NS, 50M'de model adımının ~%80'i kadar FLOP harcıyor; az iterasyon
+        # kaliteyi koruyorsa eşit-duvar tablosu değişebilir.
+        return [
+            V("ns5_cubic", optimizer="normuon", muon_lr=0.002, ns_mode="cubic",
+              ns_steps=5),
+            V("ns4_cubic", optimizer="normuon", muon_lr=0.002, ns_mode="cubic",
+              ns_steps=4),
+            V("ns3_cubic", optimizer="normuon", muon_lr=0.002, ns_mode="cubic",
+              ns_steps=3),
+            V("ns2_cubic", optimizer="normuon", muon_lr=0.002, ns_mode="cubic",
+              ns_steps=2),
+            V("ns3_quintic", optimizer="normuon", muon_lr=0.002, ns_mode="quintic",
+              ns_steps=3),
+        ]
+    if name == "stability_combo":
+        return [
+            V("cm_scale_kaiming", optimizer="adamw", lr=1e-3,
+              scale_embedding=True, init="kaiming"),
+            V("cm_scale_qk", optimizer="adamw", lr=1e-3,
+              scale_embedding=True, qk_norm=True),
+            V("cm_scale_orth", optimizer="adamw", lr=1e-3,
+              scale_embedding=True, init="orthogonal"),
+            V("cm_kaiming_qk", optimizer="adamw", lr=1e-3,
+              init="kaiming", qk_norm=True),
+            V("cm_scale_kaiming_qk", optimizer="adamw", lr=1e-3,
+              scale_embedding=True, init="kaiming", qk_norm=True),
+            V("cm_residual_x0.5", optimizer="adamw", lr=1e-3, init="residual_0.5"),
+            V("cm_residual_x2", optimizer="adamw", lr=1e-3, init="residual_2.0"),
         ]
     if name == "scheduler":
         out = [
@@ -423,7 +454,7 @@ def build_optimizer(variant: Variant, model: CausalTransformer):
         optimizer = HybridMuonAdamW(
             [
                 {"params": matrix, "use_muon": True, "lr": variant.muon_lr,
-                 "batched_ns": variant.batched_ns},
+                 "batched_ns": variant.batched_ns, "ns_steps": variant.ns_steps},
                 {"params": embed, "use_muon": False, "lr": variant.lr,
                  "adamw_foreach": variant.adamw_foreach},
                 {"params": nowd, "use_muon": False, "lr": variant.lr,
@@ -498,9 +529,10 @@ def apply_init(model: CausalTransformer, variant: str) -> None:
         return
     if variant.startswith("residual_"):
         factor = float(variant.split("_", 1)[1])
-        for name, param in model.named_parameters():
-            if name.endswith("out_proj.weight") or name.endswith("down_proj.weight"):
-                param.mul_(factor)
+        with torch.no_grad():
+            for name, param in model.named_parameters():
+                if name.endswith("out_proj.weight") or name.endswith("down_proj.weight"):
+                    param.mul_(factor)
         return
     raise ValueError(f"bilinmeyen init: {variant}")
 
@@ -695,29 +727,61 @@ def evaluate(model: CausalTransformer, shards: list[TokenShard], seq_len: int,
             text_nats / max(text_bytes, 1) / math.log(2.0), total_tokens)
 
 
-# --- Zorluk agirlikli dokuman ornekleyici ---------------------------------------
+# --- Zorluk agirlikli pencere ornekleyici ---------------------------------------
+#
+# V7 BTID shard'lari dokuman hizali degildir (BOS/EOS sayisi uyusmaz); bu
+# yuzden dokuman-seviyesi ornekleme yerine sabit bir pencere havuzu kurulur:
+# her shard'dan oransal sayida (offset, seq) penceresi secilir, referans
+# modelle CE'si olculur, egitimde agirlik (CE - min)^alpha ile orneklenir.
 
-class DifficultyStreamBatcher:
-    """Dokuman zorluguna gore agirlikli stream pencere ornekleyici.
+def build_window_pool(shards: list[TokenShard], seq_len: int,
+                      max_windows: int, seed: int) -> list[tuple[int, int]]:
+    rng = np.random.default_rng(seed)
+    spans = [max(0, len(s) - seq_len - 1) for s in shards]
+    total = sum(spans)
+    if total <= 0:
+        raise ValueError("pencere havuzu icin yeterli token yok")
+    windows: list[tuple[int, int]] = []
+    for shard_index, span in enumerate(spans):
+        count = int(round(max_windows * span / total))
+        for _ in range(count):
+            windows.append((shard_index, int(rng.integers(0, span))))
+    return windows
 
-    Skorlar bir referans modelin dokuman basi penceresindeki CE'sidir;
-    agirlik (skor - min + eps)^alpha. alpha=0 uniform dokuman orneklemesidir.
-    Ayni seed ayni diziyi verir; ornekleme yalnizca egitim verisindedir.
+
+@torch.no_grad()
+def score_windows(model: CausalTransformer, shards: list[TokenShard],
+                  windows: list[tuple[int, int]], seq_len: int,
+                  autocast_ctx, batch: int = 32) -> np.ndarray:
+    """Pencere basina ortalama CE (yalnizca ornekleme agirligi icin)."""
+    model.eval()
+    scores = np.empty(len(windows), dtype=np.float64)
+    for start in range(0, len(windows), batch):
+        chunk = windows[start:start + batch]
+        rows = np.stack([np.asarray(shards[s].tokens[o:o + seq_len + 1])
+                         for s, o in chunk])
+        inputs = torch.from_numpy(rows[:, :-1].astype(np.int64)).cuda()
+        targets = torch.from_numpy(rows[:, 1:].astype(np.int64)).cuda()
+        with autocast_ctx():
+            logits = model(inputs)
+        ce = F.cross_entropy(logits.float().reshape(-1, logits.shape[-1]),
+                            targets.reshape(-1), reduction="none")
+        scores[start:start + len(chunk)] = (
+            ce.view(targets.shape).mean(dim=1).cpu().numpy())
+    model.train()
+    return scores
+
+
+class DifficultyWindowBatcher:
+    """Pencere zorluguna gore agirlikli ornekleyici (alpha=0 uniform kontrol).
+
+    Ayni seed ayni diziyi verir; skorlar yalniz egitim shard'larindan gelir.
     """
 
-    def __init__(self, shards: list[TokenShard], scores: list[list[float]],
-                 seq_len: int, batch_size: int, alpha: float, seed: int) -> None:
-        self.seq_len = seq_len
-        self.batch_size = batch_size
-        self.docs: list[tuple[int, int, int]] = []
-        flat_scores: list[float] = []
-        for shard_index, shard in enumerate(shards):
-            for doc_index, (start, end) in enumerate(shard.document_spans()):
-                if end - start <= seq_len:
-                    continue
-                self.docs.append((shard_index, start, end))
-                flat_scores.append(scores[shard_index][doc_index])
-        values = np.asarray(flat_scores, dtype=np.float64)
+    def __init__(self, shards: list[TokenShard], windows: list[tuple[int, int]],
+                 scores: np.ndarray, seq_len: int, batch_size: int, alpha: float,
+                 seed: int) -> None:
+        values = np.asarray(scores, dtype=np.float64)
         if alpha == 0.0:
             weights = np.ones_like(values)
         else:
@@ -725,76 +789,33 @@ class DifficultyStreamBatcher:
             weights = shifted ** alpha
         self.weights = weights / weights.sum()
         self.shards = shards
+        self.windows = windows
+        self.seq_len = seq_len
+        self.batch_size = batch_size
         self.rng = np.random.default_rng(seed)
 
     def next_batch(self):
-        rows = []
-        for _ in range(self.batch_size):
-            index = int(self.rng.choice(len(self.docs), p=self.weights))
-            shard_index, start, end = self.docs[index]
-            span = end - start - self.seq_len
-            offset = start + (int(self.rng.integers(0, span)) if span > 0 else 0)
-            rows.append(np.asarray(
-                self.shards[shard_index].tokens[offset: offset + self.seq_len + 1]
-            ).copy())
+        picks = self.rng.choice(len(self.windows), size=self.batch_size,
+                                p=self.weights)
+        rows = [np.asarray(self.shards[self.windows[i][0]].tokens[
+            self.windows[i][1]: self.windows[i][1] + self.seq_len + 1]).copy()
+            for i in picks]
         stacked = np.stack(rows)
         return (torch.from_numpy(stacked[:, :-1].astype(np.int64)),
                 torch.from_numpy(stacked[:, 1:].astype(np.int64)))
 
 
-@torch.no_grad()
-def score_documents(model: CausalTransformer, shards: list[TokenShard],
-                    seq_len: int, autocast_ctx) -> list[list[float]]:
-    """Her dokumanin ilk penceresinde ortalama CE (dokuman basina tek skor).
-
-    Skorlar yalnizca ornekleme agirligi icin; holdout'a dokunulmaz, egitim
-    shard'larindaki dokumanlar kullanilir. Kisa dokumanlar NaN alir ve
-    ornekleme disinda kalir.
-    """
-    model.eval()
-    all_scores: list[list[float]] = []
-    for shard in shards:
-        spans = list(shard.document_spans())
-        pending: list[tuple[int, int]] = []
-        results: dict[int, float] = {}
-        for doc_index, (start, end) in enumerate(spans):
-            if end - start <= seq_len:
-                continue
-            pending.append((doc_index, start))
-            if len(pending) == 32:
-                _flush_scores(model, shard, pending, seq_len, results, autocast_ctx)
-                pending = []
-        if pending:
-            _flush_scores(model, shard, pending, seq_len, results, autocast_ctx)
-        all_scores.append([results.get(i, float("nan")) for i in range(len(spans))])
-    model.train()
-    return all_scores
-
-
-def _flush_scores(model, shard, pending, seq_len, results, autocast_ctx) -> None:
-    rows = np.stack([np.asarray(shard.tokens[start: start + seq_len + 1])
-                     for _, start in pending])
-    inputs = torch.from_numpy(rows[:, :-1].astype(np.int64)).cuda()
-    targets = torch.from_numpy(rows[:, 1:].astype(np.int64)).cuda()
-    with autocast_ctx():
-        logits = model(inputs)
-    ce = F.cross_entropy(logits.float().reshape(-1, logits.shape[-1]),
-                        targets.reshape(-1), reduction="none")
-    ce = ce.view(targets.shape).mean(dim=1).cpu().numpy()
-    for (doc_index, _), value in zip(pending, ce):
-        results[doc_index] = float(value)
-
-
 # --- Tek kosu -------------------------------------------------------------------
 
 def run_variant(variant: Variant, data: PilotData, args: argparse.Namespace,
-                seed: int, difficulty_scores=None) -> dict:
+                seed: int, difficulty_pool=None) -> dict:
     torch.manual_seed(seed)
     np.random.seed(seed)
     torch.cuda.manual_seed_all(seed)
     if args.arch == "hybrid_fp":
         cfg = get_hybrid_fp_config(args.model_size, window_size=512,
                                    global_layer_interval=3,
+                                   window_backend="mask",
                                    max_seq_len=max(2048, args.seq))
     else:
         cfg = get_model_config(args.model_size)
@@ -821,7 +842,7 @@ def run_variant(variant: Variant, data: PilotData, args: argparse.Namespace,
         frozen_params = []
 
     seq_len = args.seq
-    batch = args.batch
+    batch = variant.batch if variant.batch is not None else args.batch
     if variant.seq_curriculum:
         stages = [int(x) for x in variant.seq_curriculum.split(",")]
     else:
@@ -840,8 +861,9 @@ def run_variant(variant: Variant, data: PilotData, args: argparse.Namespace,
 
     def make_batcher(stage_seq: int, stage_batch: int, seed_offset: int):
         if variant.doc_difficulty_alpha is not None:
-            return DifficultyStreamBatcher(
-                data.train_shards, difficulty_scores, stage_seq, stage_batch,
+            windows, scores = difficulty_pool
+            return DifficultyWindowBatcher(
+                data.train_shards, windows, scores, stage_seq, stage_batch,
                 variant.doc_difficulty_alpha, seed + seed_offset)
         return TokenBatcher(
             data.train_shards, stage_seq, stage_batch, mode="stream",
@@ -853,7 +875,7 @@ def run_variant(variant: Variant, data: PilotData, args: argparse.Namespace,
     warmup = max(1, int(steps * variant.warmup_frac))
     flops_step = estimate_flops_per_step(cfg, seq_len, batch)
     optimizer_flops = (
-        newton_schulz_flops(model, iterations=5)
+        newton_schulz_flops(model, iterations=variant.ns_steps)
         if variant.optimizer in ("normuon", "muon") else 0.0
     )
     grad_norms: list[float] = []
@@ -920,7 +942,7 @@ def run_variant(variant: Variant, data: PilotData, args: argparse.Namespace,
             eval_started = time.perf_counter()
             val_loss, val_bpb, _ = evaluate(
                 model, data.val_shards["tr"] + data.val_shards["en"],
-                args.seq, args.batch, 2, seed + 1, data.bytes_lut, autocast_ctx)
+                args.seq, batch, 2, seed + 1, data.bytes_lut, autocast_ctx)
             eval_seconds += time.perf_counter() - eval_started
             val_curve.append({"step": step + 1, "tokens": tokens,
                               "val_loss": round(val_loss, 4),
@@ -932,13 +954,13 @@ def run_variant(variant: Variant, data: PilotData, args: argparse.Namespace,
     eval_started = time.perf_counter()
     all_val_shards = data.val_shards["tr"] + data.val_shards["en"]
     val_loss, val_bpb, val_tokens = evaluate(
-        model, all_val_shards, args.seq, args.batch, args.val_batches,
+        model, all_val_shards, args.seq, batch, args.val_batches,
         seed + 1000, data.bytes_lut, autocast_ctx)
     tr_loss, tr_bpb, _ = evaluate(
-        model, data.val_shards["tr"], args.seq, args.batch, args.val_batches,
+        model, data.val_shards["tr"], args.seq, batch, args.val_batches,
         seed + 2000, data.bytes_lut, autocast_ctx)
     en_loss, en_bpb, _ = evaluate(
-        model, data.val_shards["en"], args.seq, args.batch, args.val_batches,
+        model, data.val_shards["en"], args.seq, batch, args.val_batches,
         seed + 3000, data.bytes_lut, autocast_ctx)
     eval_seconds += time.perf_counter() - eval_started
 
@@ -1021,6 +1043,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--val-tokens", type=int, default=131072)
     parser.add_argument("--ref-model", type=Path, default=None,
                         help="zorluk skorlari icin referans checkpoint")
+    parser.add_argument("--difficulty-windows", type=int, default=16384,
+                        help="zorluk skorlanacak pencere havuzu boyutu")
     parser.add_argument("--noise-scale", action="store_true",
                         help="gradyan gurultu olcegi / kritik batch boyu olcumu")
     parser.add_argument("--noise-warmup", type=int, default=100,
@@ -1070,20 +1094,35 @@ def main(argv=None) -> int:
           f"TR val {sum(len(s) for s in data.val_shards['tr'])/1e6:.1f}M, "
           f"EN val {sum(len(s) for s in data.val_shards['en'])/1e6:.1f}M", flush=True)
 
-    difficulty_scores = None
+    difficulty_pool = None
     if any(v.doc_difficulty_alpha is not None for v in variants):
         if args.ref_model is None or not args.ref_model.exists():
-            raise SystemExit("dokuman zorlugu icin --ref-model checkpoint gerekli")
-        payload = torch.load(args.ref_model, map_location="cuda", weights_only=False)
-        cfg = ModelConfig(**payload["config"])
-        reference = CausalTransformer(cfg).cuda()
-        reference.load_state_dict(payload["model"])
-        autocast_ctx = lambda: torch.autocast("cuda", dtype=torch.bfloat16)  # noqa: E731
-        print("dokuman zorluk skorlari hesaplaniyor...", flush=True)
-        difficulty_scores = score_documents(reference, data.train_shards, args.seq,
-                                           autocast_ctx)
-        del reference
-        torch.cuda.empty_cache()
+            raise SystemExit("pencere zorlugu icin --ref-model checkpoint gerekli")
+        cache = RESULTS_DIR / f"difficulty_{args.seq}_{args.difficulty_windows}.npz"
+        if cache.exists():
+            cached = np.load(cache)
+            windows = [(int(s), int(o)) for s, o in cached["windows"]]
+            scores = cached["scores"]
+            print(f"zorluk skorlari onbellekten: {cache}", flush=True)
+        else:
+            payload = torch.load(args.ref_model, map_location="cuda",
+                                 weights_only=False)
+            cfg = ModelConfig(**payload["config"])
+            reference = CausalTransformer(cfg).cuda()
+            reference.load_state_dict(payload["model"])
+            autocast_ctx = lambda: torch.autocast("cuda", dtype=torch.bfloat16)  # noqa: E731
+            windows = build_window_pool(data.train_shards, args.seq,
+                                        args.difficulty_windows, args.seed)
+            print(f"pencere zorluk skorlari hesaplaniyor ({len(windows)} pencere)...",
+                  flush=True)
+            scores = score_windows(reference, data.train_shards, windows, args.seq,
+                                   autocast_ctx)
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            np.savez(cache, windows=np.asarray(windows, dtype=np.int64),
+                     scores=scores)
+            del reference
+            torch.cuda.empty_cache()
+        difficulty_pool = (windows, scores)
 
     args.results.parent.mkdir(parents=True, exist_ok=True)
     rows = []
@@ -1093,7 +1132,7 @@ def main(argv=None) -> int:
             tag = f"{variant.name}" + (f" [seed {seed}]" if args.seeds > 1 else "")
             print(f"== {tag} ==", flush=True)
             try:
-                row = run_variant(variant, data, args, seed, difficulty_scores)
+                row = run_variant(variant, data, args, seed, difficulty_pool)
             except torch.cuda.OutOfMemoryError as exc:
                 torch.cuda.empty_cache()
                 row = {"event": "run", "name": variant.name, "seed": seed,
