@@ -64,7 +64,21 @@ class WeightedShardSampler:
         self.lang_of = lang_of
         self.plan = plan
         self.rng = random.Random(seed)
-        self.weights = [plan.weights.get(lang_of.get(s, "und"), 1.0) for s in shards]
+        # Hedeflenen dil payini gerceklestirmek icin shard agirligi
+        # expected_share / (o dildeki shard sayisi). Yalniz plan.weights
+        # kullanilsaydi cok shard'li dil, token kütlesinden bagimsiz olarak
+        # fazla orneklenirdi (TR/EN orani hedeften sapardi).
+        per_lang: dict[str, int] = {}
+        for shard in shards:
+            lang = lang_of.get(shard, "und")
+            per_lang[lang] = per_lang.get(lang, 0) + 1
+        self.weights = [
+            plan.expected_share.get(
+                lang_of.get(s, "und"),
+                plan.weights.get(lang_of.get(s, "und"), 1.0),
+            ) / per_lang[lang_of.get(s, "und")]
+            for s in shards
+        ]
         self.total = sum(self.weights)
         if self.total <= 0:
             raise ValueError("shard ağırlıkları sıfır")

@@ -56,8 +56,12 @@ def main() -> int:
     keys = (idx[:, 0].astype(np.uint64) << 32) | idx[:, 1].astype(np.uint64)
     bkeys = (bench[:, 0].astype(np.uint64) << 32) | bench[:, 1].astype(np.uint64)
     in_index = np.isin(bkeys, keys)
-    bench_in_index = int(in_index.sum())
-    bench_in_index_tokens = int(bench[in_index, 2].sum(dtype=np.uint64))
+    bench_in_index = int(np.unique(bkeys[in_index]).size)
+    # Ayni dokuman birden fazla benchmark'ta isaretli olabilir; token sayiminda
+    # tekrarlari saymamak icin benzersiz satirlarin ilk kaydi kullanilir.
+    matched = bkeys[in_index]
+    _, first = np.unique(matched, return_index=True)
+    bench_in_index_tokens = int(bench[in_index][first, 2].sum(dtype=np.uint64))
 
     # Dil/kategori kirilimi: shard yolu "<lang>/<kategori>/shard_...".
     shards = manifest["shards"]
@@ -73,14 +77,32 @@ def main() -> int:
     doc_counts = np.bincount(lc_code_of_shard[sid], minlength=len(lc_names))
     token_sums = np.zeros(len(lc_names), dtype=np.uint64)
     np.add.at(token_sums, lc_code_of_shard[sid], idx[:, 2].astype(np.uint64))
-    bench_idx = bench[in_index]
+    bench_idx = bench[in_index][first]
     bsid = bench_idx[:, 0].astype(np.int64)
     doc_counts = doc_counts - np.bincount(lc_code_of_shard[bsid], minlength=len(lc_names))
     for b_sid, b_len in zip(bsid, bench_idx[:, 2].astype(np.uint64)):
         token_sums[lc_code_of_shard[b_sid]] -= b_len
+    near_keep_path = ROOT / "data" / "v7_index" / "near_dup_keep_manifest.json"
+    near_keep = json.loads(near_keep_path.read_text(encoding="utf-8")) if near_keep_path.exists() else None
+    near_removed_tokens = int(near_keep["removed_tokens"]) if near_keep else 0
+    near_removed_docs = int(near_keep["removed_documents"]) if near_keep else 0
     by_lc = {n: int(token_sums[i]) for i, n in enumerate(lc_names)}
     docs_lc = {n: int(doc_counts[i]) for i, n in enumerate(lc_names)}
-    by_cat: dict[str, int] = {}
+    if near_keep is not None:
+        # Near-dup ile cikarilan satirlari da dil/kategori kirilimindan dus.
+        doc_ids = np.fromfile(args.dedup_dir / "doc_ids.bin", dtype="<u4")
+        rev = np.full(int(manifest["total_documents"]), -1, dtype=np.int32)
+        rev[doc_ids] = np.arange(idx.shape[0], dtype=np.int32)
+        removed_ids = np.fromfile(ROOT / "data" / "v7_index" / "near_dup_removed.bin",
+                                  dtype="<u4")
+        rows = rev[removed_ids]
+        rlc = lc_code_of_shard[idx[rows, 0].astype(np.int64)]
+        doc_counts = doc_counts - np.bincount(rlc, minlength=len(lc_names))
+        for r, ln in zip(rlc, idx[rows, 2].astype(np.uint64)):
+            token_sums[r] -= ln
+        by_lc = {n: int(token_sums[i]) for i, n in enumerate(lc_names)}
+        docs_lc = {n: int(doc_counts[i]) for i, n in enumerate(lc_names)}
+    by_cat = {}
     for n, tok in by_lc.items():
         cat = n.split("/", 1)[1]
         by_cat[cat] = by_cat.get(cat, 0) + tok
@@ -91,10 +113,10 @@ def main() -> int:
     holdout_docs = int(holdout["documents"])
     removed_tokens = int(manifest["removed_tokens"])
     removed_docs = int(manifest["removed_documents"])
-    train_tokens = index_tokens - bench_in_index_tokens
-    train_docs = int(idx.shape[0]) - bench_in_index
+    train_tokens = index_tokens - bench_in_index_tokens - near_removed_tokens
+    train_docs = int(idx.shape[0]) - bench_in_index - near_removed_docs
 
-    partition = holdout_tokens + removed_tokens + bench_in_index_tokens + train_tokens
+    partition = holdout_tokens + removed_tokens + bench_in_index_tokens + near_removed_tokens + train_tokens
     payload = {
         "schema": "bozkurt.final_index/7-main",
         "corpus": manifest["master"],
@@ -125,16 +147,21 @@ def main() -> int:
                     )
                 ),
             },
+            "near_duplicate_removed": {
+                "documents": near_removed_docs,
+                "tokens": near_removed_tokens,
+                "applied_to_index": near_keep is not None,
+                "keep_rule": near_keep.get("keep_rule") if near_keep else None,
+            },
             "train_final": {"documents": train_docs, "tokens": train_tokens},
-            "near_duplicate_report_only": {
+            "near_duplicate_pairs_report": {
                 "candidate_pairs": near.get("candidate_pairs"),
                 "confirmed_pairs": near.get("confirmed_pairs"),
-                "applied_to_index": False,
-                "note": "Near-dup ciftleri kalite/lisans secimi gerektirdigi icin indekse UYGULANMADI; yalniz rapor.",
+                "note": "Ciftler near_dup_keep ile bilesenlere ayrilip indekse uygulandi (bkz. near_duplicate_removed).",
             },
         },
         "partition_proof": {
-            "formula": "total = holdout + exact_dup + benchmark_in_index + train_final",
+            "formula": "total = holdout + exact_dup + benchmark_in_index + near_dup + train_final",
             "total": total_tokens,
             "sum": partition,
             "ok": partition == total_tokens,

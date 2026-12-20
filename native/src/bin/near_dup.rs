@@ -195,6 +195,7 @@ fn main() -> Result<(), String> {
     let bucket_cap: usize = get("--bucket-cap").and_then(|s| s.parse().ok()).unwrap_or(256);
     let sort_chunk: usize = get("--sort-chunk").and_then(|s| s.parse().ok()).unwrap_or(2_000_000);
     let out_json = get("--out");
+    let pairs_out = get("--pairs-out");
     let work_dir = PathBuf::from(
         get("--work-dir")
             .unwrap_or_else(|| std::env::temp_dir().join("bozkurt_near_dup").to_string_lossy().into_owned()),
@@ -319,6 +320,12 @@ fn main() -> Result<(), String> {
     let mut candidate_pairs: u64 = 0;
     let mut confirmed_pairs: u64 = 0;
     let mut last: Option<u128> = None;
+    let mut pairs_writer = match &pairs_out {
+        Some(path) => Some(BufWriter::new(
+            fs::File::create(path).map_err(|e| format!("{path}: {e}"))?,
+        )),
+        None => None,
+    };
     const VERIFY_BATCH: usize = 1 << 18;
     let mut block: Vec<u128> = Vec::with_capacity(VERIFY_BATCH);
     loop {
@@ -356,7 +363,18 @@ fn main() -> Result<(), String> {
                 Ok(signature_jaccard(&sa, &sb) >= 0.8)
             })
             .collect();
-        confirmed_pairs += confirmed?.iter().filter(|&&x| x).count() as u64;
+        let confirmed = confirmed?;
+        confirmed_pairs += confirmed.iter().filter(|&&x| x).count() as u64;
+        if let Some(w) = pairs_writer.as_mut() {
+            for (rec, ok) in block.iter().zip(confirmed.iter()) {
+                if *ok {
+                    write_u128(w, *rec)?;
+                }
+            }
+        }
+    }
+    if let Some(mut w) = pairs_writer {
+        w.flush().map_err(|e| e.to_string())?;
     }
 
     println!(
