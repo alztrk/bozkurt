@@ -66,6 +66,26 @@ kalan kazanç alanı elementwise/copy kernel'lerinin birleştirilmesi (native CU
 ve daha büyük matmul'ler. Bu, PyTorch seviyesinde yapılabileceklerin sınırına
 yakın olduğumuzu gösteriyor.
 
+## Native CUDA (Ajan 1) - ilk sonuc
+
+`native/cuda/fused_rmsnorm/` (izole, mevcut kod degismedi). CUDA 13.2 nvcc +
+torch cu128 + MSVC 14.51 ile SM86'ya derlendi ve calisti. Ortaya cikan gercek
+hatalar ve cozumleri: `/Zc:preprocessor` (MSVC), Windows basliklarinin `small`
+makrosu -> CUDA basliklarindan once `#undef small/min/max`, `.cu` dosyasi torch
+basligindan arindirildi.
+
+Olcum (B=8, S=512, N=512, 50 warmup + 200 iter, CUDA event):
+| dtype | yol | eager ms | fused ms | hizlanma |
+|---|---|---|---|---|
+| fp32 | forward | 0,5235 | 0,2208 | 2,37x |
+| fp32 | fwd+bwd | 1,8598 | 0,4654 | **4,00x** |
+| bf16 | forward | 0,2511 | 0,1325 | 1,89x |
+| bf16 | fwd+bwd | 0,9593 | 0,3358 | **2,86x** |
+
+Dogruluk fp32: dx 1,4e-06, dw 1,1e-04. bf16 farki cikis yuvarlamasindan
+(goreli ~3,9e-03, ortalama 8,4e-04). Bu mikrobenchmark; uctan uca egitim
+kazanci olarak sunulmuyor - entegrasyon ve A/B egitim olcumu henuz yapilmadi.
+
 ## Sonraki deneyler
 
 1. CUDA Graphs (adım başına yüzlerce launch'ı tek grafa indirmek en büyük kaldıraç).
