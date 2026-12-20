@@ -66,6 +66,7 @@ class TokenBatcher:
         response_marker: list[int] | None = None,
         separator_newline_ids: set[int] | None = None,
         separator_colon_ids: set[int] | None = None,
+        shard_weights: list[float] | np.ndarray | None = None,
     ) -> None:
         if not shards:
             raise ValueError("shard listesi bos olamaz")
@@ -84,6 +85,16 @@ class TokenBatcher:
         valid = self._lengths > sequence_length
         # Uniform pencere orneklemesi: agirlik gecerli pencere sayisiyla orantili.
         weights = np.where(valid, self._lengths - sequence_length, 0).astype(np.float64)
+        if shard_weights is not None:
+            # Dil/alan dengeleme: pencere sayisi agirligi ek carpanla olceklenir.
+            extra = np.asarray(shard_weights, dtype=np.float64)
+            if extra.shape != weights.shape:
+                raise ValueError("shard_weights her shard icin tek deger olmali")
+            if np.any(extra < 0) or not np.isfinite(extra).all():
+                raise ValueError("shard_weights negatif veya sonlu olmayan deger iceremez")
+            weights = weights * extra
+        if weights.sum() <= 0:
+            raise ValueError("shard agirliklari toplami pozitif olmali")
         self._weights = weights / weights.sum()
         self._max_offsets = np.where(valid, self._lengths - sequence_length - 1, 0)
         self._document_pool: list[tuple[int, int, int]] | None = None
