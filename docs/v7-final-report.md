@@ -114,14 +114,15 @@ Aynı model (50m), veri, sıra, batch 8, seq 512, BF16:
 | Metrik | Python | Native |
 |---|---|---|
 | Veri mikro ölçümü | 0,1 ms/batch (~50,9M tok/s) | 0,02 ms/batch (~188,6M tok/s) |
-| Eğitim tok/s (steady) | 28.263 | 28.406 |
+| Eğitim tok/s (200 adım, medyan) | ölçülmedi | ~25.600 |
+| En iyi bulunan ayar (fused RMSNorm + RoPE cache) | - | 32.071 |
 | GPU veri bekleme | %0,19 (maks %0,49) | **%0,06 (maks %0,10)** |
 | VRAM tepe | 2,99 GiB | 2,99 GiB |
 | GPU util ort. | ~%23-24 | ~%23 |
 
-Batch taraması (native, 50m, seq 512, BF16, 40 adım): batch 8 -> 28.406 tok/s
-(2,99 GiB) | batch 16 -> 27.906 tok/s (4,72 GiB) | batch 32 -> 21.310 tok/s
-(8,01 GiB). Batch 8 en iyi; büyütmek bu modelde hızı düşürüyor.
+Batch taraması (native, 50m, seq 512, BF16): 40 adımlık ölçümler ısınma
+nedeniyle yanıltıcıydı ve geri çekildi. 200 adımda batch 8 ~25.600,
+batch 32 ~24.500 tok/s (gürültü içinde); ayrıntı `docs/gpu-optimization.md`.
 
 Yorum: veri hattı 3,7x hızlı ama uçtan uca eğitim +%0,5; bu boyutta darboğaz
 GPU/CPU adım işi, veri değil. Mikrobenchmark hızlanması GPU hızlanması olarak
@@ -131,13 +132,15 @@ raporlanmıyor.
 
 - Model: `50m` yapılandırması, gerçek parametre **50.148.864** (embedding dahil).
 - Precision: BF16 autocast; batch 8; sequence length 512 (adım başına 4.096 token).
-- Ölçülen gerçek hız: **28.406 token/s** (native; steady-state medyan).
+- Ölçülen gerçek hız: **~25.600 token/s** (native, 200 adım medyan; 40 adımlık
+  28.406 değeri ısınma nedeniyle geri çekildi).
 - Formül: `FLOPs = 6 · N · T` (ileri + geri, attention terimi ihmal) →
-  `6 · 50.148.864 · 28.406 = 8,55 TFLOPS`.
+  `6 · 50.148.864 · 25.600 = 7,70 TFLOPS`.
 - Tepe varsayımı: `28 SM · 1024 FLOP/SM/çevrim · 1,81 GHz = 51,8 TFLOPS`
   (Ampere BF16 tensor, seyrek olmayan). Bu bir varsayımdır; kartın tam
   çevrim hızına ve tensor çekirdek yapılandırmasına bağlıdır.
-- **MFU = 8,55 / 51,8 ≈ %16,5.** GPU utilization ortalaması ~%23 ile tutarlıdır.
+- **MFU = 7,70 / 51,8 ≈ %14,9.** GPU utilization ortalaması ~%23 ile tutarlıdır.
+  Fused RMSNorm + RoPE cache ile 32.071 tok/s -> %18,6 (ölçüldü).
 - Kısa koşu (40 adım) olduğu için ısınma ve çekirdek başlatma maliyeti
   MFU'yu olduğundan düşük gösterebilir; daha uzun koşuda bir miktar artabilir
   (ölçülmedi, iddia edilmiyor).

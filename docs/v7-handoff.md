@@ -66,19 +66,20 @@ SFT 72,7M, RLVR 14,48B, 5 ayrık MoE uzmanı (bölüşüm kanıtı OK).
 
 ## 4. GPU performans desteği (ölçülmüş)
 
-- 50m model, BF16, batch 8, seq 512: **28.406 tok/s**, MFU **%16,5**
-  (6NT = 8,55 TFLOPS; tepe varsayımı 51,8 TFLOPS), GPU util ~%23,
-  VRAM 2,99 GiB.
+- 50m model, BF16, batch 8, seq 512: **~25.600 tok/s** (200 adım medyan),
+  MFU **%14,9** (6NT = 7,70 TFLOPS; tepe varsayımı 51,8 TFLOPS),
+  GPU util ~%23, VRAM 2,99 GiB.
+- Fused RMSNorm + RoPE cache ile **32.071 tok/s** (MFU ~%18,6) - en iyi bulunan ayar.
 - Veri bekleme: Python %0,19, native %0,06 (maks %0,10) → veri hattı darboğaz
   değil; **%1 hedefi karşılandı**.
 - Darboğaz GPU adım işi. Önerilen sıra: (1) `--compile-model` ile torch.compile,
   (2) daha büyük batch/seq ile occupancy, (3) fused CE / fused RMSNorm gibi
   mevcut hızlı yolları açmak. Hızlı CUDA/PyTorch yollarını yalnız dil tercihi
   için Rust'a çevirmeyin; veri tarafı zaten native ve sınırda değil.
-- Batch taraması (50m, seq 512, BF16, native, 40 adım): batch 8 -> 28.406 tok/s
-  (2,99 GiB), batch 16 -> 27.906 tok/s (4,72 GiB), batch 32 -> 21.310 tok/s
-  (8,01 GiB). Bu model için batch 8 en iyi; büyütmek hızı düşürüyor. Daha uzun
-  koşu ve seq 1024/2048 taraması eğitim ajanının işi.
+- Batch taraması (50m, seq 512, BF16, native): 40 adımlık ölçümler yanıltıcı
+  (ısınma). 200 adımda batch 8 ~25.600, batch 32 ~24.500 tok/s (gürültü
+  içinde); batch 32 8,01 GiB VRAM harcar. Ayrıntı: `docs/gpu-optimization.md`.
+- Fused RMSNorm ~+%15, fused RMSNorm + RoPE cache birlikte ~+%25 (32.071 tok/s).
 - Checkpoint yazma/yükleme süresi kısa koşuda ölçüldü; safetensors akışı
   doğrulandı (bozuk dosya checksum ile reddedilir, `load_latest_valid` kurtarır).
 
