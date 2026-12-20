@@ -641,6 +641,37 @@ Karar: optimizer payı %20 ile anlamlı darboğazdı; çekirdek geliştirildi ve
 pay %7'ye indi. Daha ileri native çalışma gerekmiyor. NorMuon ikincil aday
 olarak kalıyor (NS maliyeti düşürülmeden varsayılan yapılmamalı).
 
+### 4.18 P0-native: 50M/150M doğrulama, dtype, checkpoint, CUDA Graphs
+
+`scripts/bench_sf_native.py` (tek GPU, izole). Saf optimizer adımı (aynı
+parametre şekilleri ve gradyanlar, 30 iterasyon):
+
+| model | mimari | PyTorch SF | native SF | fused AdamW | hızlanma |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 50M | dense | 18,35 ms | **6,03 ms** | 5,34 ms | 3,04× |
+| 50M | hybrid_fp | 21,76 ms | **7,18 ms** | 5,79 ms | 3,03× |
+| 150M | dense | 49,05 ms | **13,80 ms** | 13,67 ms | 3,55× |
+| 150M | hybrid_fp | 46,95 ms | **13,62 ms** | 14,65 ms | 3,45× |
+
+Native, her iki ölçekte de fused AdamW seviyesinde; PyTorch SF'ye göre
+3–3,6× hızlı. 150M'de kazanç daha büyük çünkü Python döngüsünün parametre
+başına yükü parametre sayısıyla doğrusal büyürken kernel tek geçişte kalıyor.
+
+Doğruluk ve dayanıklılık:
+
+- **Dtype**: fp32 parametrede native kabul edilir ve state fp32 kalır
+  (`z`, `exp_avg_sq`); bf16 parametrede native reddeder (0/2) ve PyTorch
+  yoluna düşer. Üretimde parametreler fp32 olduğundan state her zaman
+  fp32'dir.
+- **Checkpoint/resume**: native ile 20 adım + kayıt + 20 adım, kesintisiz
+  40 adımla 1,5e-8 içinde eşdeğer (safetensors biçimli state_dict).
+- **CUDA Graphs**: native adımlar grafe alınabiliyor; replay ile eager
+  yürütme arasında fark 0,0 (p, z, v bit düzeyinde aynı). Sınır: grafikte
+  host tarafındaki `k`, `ckp1`, `weight_sum` donar; tam eğitim grafiği için
+  bu skalerlerin cihazda tutulması veya parça parça yeniden yakalama gerekir.
+- **Varsayılan**: pilot uzantı varsa native adımı otomatik açar
+  (`--no-native-sf` kapatır, `--native-sf` zorlar).
+
 ## 5. Sonuç ve öneriler
 
 1. **Eşit token/FLOP:** NorMuon@0,002 en iyi optimizer (50M: 6,05 vs AdamW

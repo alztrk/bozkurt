@@ -72,7 +72,8 @@ def tokens_to_target(row: dict, target: float) -> int | None:
     return None
 
 
-def summarize(groups: dict[str, list[dict]], target: float | None = None) -> list[dict]:
+def summarize(groups: dict[str, list[dict]], target: float | None = None,
+              peak_tflops: float | None = None) -> list[dict]:
     fastest = None
     for rows in groups.values():
         for row in rows:
@@ -94,6 +95,12 @@ def summarize(groups: dict[str, list[dict]], target: float | None = None) -> lis
         wall, _ = mean_std([r["wall_seconds"] for r in ok])
         vram, _ = mean_std([r["peak_vram_gib"] for r in ok])
         gnorm, _ = mean_std([r["grad_norm_mean"] for r in ok if r["grad_norm_mean"]])
+        # MFU: yalniz model FLOP'u (optimizer ek hesabi haric) / egitim suresi.
+        tflops, _ = mean_std([
+            r.get("flops_per_step", 0.0) * r.get("steps", 1)
+            / max(r.get("train_seconds", 1e-9), 1e-9) / 1e12 for r in ok])
+        mfu = (tflops / peak_tflops * 100.0
+               if peak_tflops else None)
         spikes = sum(r.get("loss_spikes", 0) + r.get("grad_spikes", 0) for r in ok)
         nonfinite = sum(r.get("nonfinite", 0) for r in ok)
         eq_wall = None
@@ -112,6 +119,7 @@ def summarize(groups: dict[str, list[dict]], target: float | None = None) -> lis
             "tokens_to_target": to_target,
             "bpb": bpb, "bpb_std": bpb_std, "tr_bpb": tr, "en_bpb": en,
             "tokens_per_second": tps, "wall_seconds": wall,
+            "model_tflops": tflops, "mfu": mfu,
             "peak_vram_gib": vram, "grad_norm_mean": gnorm,
             "stability_events": spikes, "nonfinite": nonfinite,
             "loss_at_equal_wall": eq_wall,
@@ -136,6 +144,12 @@ def to_markdown(summary: list[dict]) -> str:
             f"{row['wall_seconds']:.1f} | {row['peak_vram_gib']:.2f} | "
             f"{row['grad_norm_mean']:.3f} | {row['stability_events']} |"
         )
+    if any(row.get("mfu") is not None for row in summary):
+        lines += ["", "| ad | model TFLOP/s | MFU % |", "|---|---:|---:|"]
+        for row in summary:
+            if row.get("mfu") is not None:
+                lines.append(f"| {row['name']} | {row['model_tflops']:.2f} | "
+                             f"{row['mfu']:.1f} |")
     if any(row.get("tokens_to_target") is not None for row in summary):
         lines += ["", "| ad | hedefe ulaşan token |", "|---|---:|"]
         for row in summary:
@@ -154,9 +168,12 @@ def main() -> int:
     parser.add_argument("--target", type=float, default=None,
                         help="hedef val loss: ilk ulaşma tokenini de raporla")
     parser.add_argument("--json-out", type=Path, default=None)
+    parser.add_argument("--peak-tflops", type=float, default=None,
+                        help="teorik tepe TFLOPS: MFU sutunu eklenir")
     args = parser.parse_args()
     rows = load_rows(args.results)
-    summary = summarize(group_by_name(rows), target=args.target)
+    summary = summarize(group_by_name(rows), target=args.target,
+                        peak_tflops=args.peak_tflops)
     if args.sort == "bpb":
         summary.sort(key=lambda r: r.get("bpb", float("inf")))
     elif args.sort == "speed":

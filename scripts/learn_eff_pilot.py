@@ -100,6 +100,7 @@ class Variant:
     scale_embedding: bool = False
     embed_scale_exp: float | None = None
     objective: str = "ce"
+    ce_fp32: bool = True
     z_loss: float = 0.0
     focal_gamma: float = 0.0
     loss_weight_power: float = 0.0
@@ -118,6 +119,7 @@ class Variant:
     sf_anneal_steps: int = 0
     c_warmup: int = 0
     polyak_beta: float = 0.0
+    warmup_steps: int | None = None
     freeze_layers_frac: float = 0.0
     freeze_until_frac: float = 0.0
     steps: int | None = None
@@ -590,7 +592,7 @@ def apply_init(model: CausalTransformer, variant: str) -> None:
 # --- Kayip fonksiyonlari ---------------------------------------------------------
 
 def _hidden_ce_chunks(hidden, embedding_weight, targets, softcap, chunk_tokens,
-                      need_lse: bool = False):
+                      need_lse: bool = False, ce_fp32: bool = True):
     flat_h = hidden.reshape(-1, hidden.shape[-1])
     flat_t = targets.reshape(-1)
     for start in range(0, flat_t.shape[0], chunk_tokens):
@@ -600,7 +602,10 @@ def _hidden_ce_chunks(hidden, embedding_weight, targets, softcap, chunk_tokens,
         logits = F.linear(h, embedding_weight)
         if softcap is not None:
             logits = softcap * torch.tanh(logits / softcap)
-        logits = logits.float()
+        if ce_fp32:
+            logits = logits.float()
+        # ce_fp32=False: bf16 logits dogrudan CE'ye verilir; CE icte fp32
+        # birikim yapar ve buyuk logits tensorsunun fp32 kopyasi olusmaz.
         ce = F.cross_entropy(logits, t, reduction="none")
         # lse yalnizca z-loss istenirse hesaplanir (tam sozluk uzerinde pahali).
         lse = torch.logsumexp(logits, dim=-1) if need_lse else None
@@ -617,7 +622,8 @@ def compute_loss(model: CausalTransformer, inputs, targets, variant: Variant,
     z_sum = hidden.new_zeros(())
     chunks = 0
     for ce, lse in _hidden_ce_chunks(hidden, embedding_weight, targets, softcap,
-                                    4096, need_lse=variant.z_loss > 0.0):
+                                    4096, need_lse=variant.z_loss > 0.0,
+                                    ce_fp32=variant.ce_fp32):
         weight = torch.ones_like(ce)
         if variant.focal_gamma > 0.0:
             prob = torch.exp(-ce.detach())
@@ -929,7 +935,8 @@ def run_variant(variant: Variant, data: PilotData, args: argparse.Namespace,
 
     autocast_ctx = make_autocast_ctx(args)
     steps = variant.steps if variant.steps is not None else args.steps
-    warmup = max(1, int(steps * variant.warmup_frac))
+    warmup = (variant.warmup_steps if variant.warmup_steps is not None
+              else max(1, int(steps * variant.warmup_frac)))
     flops_step = estimate_flops_per_step(cfg, seq_len, batch)
     optimizer_flops = (
         newton_schulz_flops(model, iterations=variant.ns_steps)
@@ -953,6 +960,10 @@ def run_variant(variant: Variant, data: PilotData, args: argparse.Namespace,
     if frozen_params:
         for p in frozen_params:
             p.requires_grad_(False)
+    # FP16 + dinamik loss scaling (yalniz fp16 autocast ile ve istenirse).
+    scaler = torch.amp.GradScaler(
+        "cuda", enabled=(args.autocast == "fp16"
+                         and args.loss_scale == "dynamic"))
     started = time.perf_counter()
     for step in range(steps):
         while current_stage < len(stages) - 1 and step >= stage_boundaries[current_stage]:
@@ -977,11 +988,17 @@ def run_variant(variant: Variant, data: PilotData, args: argparse.Namespace,
             targets = targets.cuda(non_blocking=True)
             with autocast_ctx():
                 loss = compute_loss(model, inputs, targets, variant, step, steps)
-            (loss / variant.grad_accum).backward()
+            scaled = loss / variant.grad_accum
+            if scaler.is_enabled():
+                scaler.scale(scaled).backward()
+            else:
+                scaled.backward()
             step_loss += float(loss.detach()) / variant.grad_accum
             tokens += inputs.numel()
         if variant.grad_centralize:
             centralize_gradients_(model.parameters())
+        if scaler.is_enabled():
+            scaler.unscale_(optimizer)
         max_norm = variant.grad_clip if variant.grad_clip is not None else float("inf")
         grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm)
         if variant.agc_clip is not None:
@@ -990,10 +1007,19 @@ def run_variant(variant: Variant, data: PilotData, args: argparse.Namespace,
         if not math.isfinite(grad_value) or not math.isfinite(step_loss):
             nonfinite += 1
             optimizer.zero_grad(set_to_none=True)
+            if scaler.is_enabled():
+                scaler.update()
+                continue  # fp16 tasmasi normaldir; kosu durdurulmaz
             break
         grad_norms.append(grad_value)
         losses.append(step_loss)
-        if isinstance(optimizer, ScheduleFreePlus):
+        if scaler.is_enabled():
+            if isinstance(optimizer, ScheduleFreePlus):
+                optimizer.step(function_value=step_loss)
+            else:
+                scaler.step(optimizer)
+            scaler.update()
+        elif isinstance(optimizer, ScheduleFreePlus):
             optimizer.step(function_value=step_loss)
         else:
             optimizer.step()
@@ -1075,6 +1101,7 @@ def run_variant(variant: Variant, data: PilotData, args: argparse.Namespace,
         "seed": seed, "steps": steps, "tokens": tokens, "seq": seq_len,
         "batch": batch, "grad_accum": variant.grad_accum,
         "model_size": args.model_size, "params": cfg.parameter_count,
+        "autocast": args.autocast, "loss_scale": args.loss_scale,
         "flops_per_step": flops_step,
         "optimizer_flops_per_step": round(optimizer_flops),
         "total_flops": stage_flops + optimizer_flops * steps,
@@ -1129,8 +1156,12 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--eval-every", type=int, default=0)
     parser.add_argument("--autocast", choices=("bf16", "fp16"),
                         default="bf16", help="T4 icin fp16 kullanin")
+    parser.add_argument("--loss-scale", choices=("none", "dynamic"),
+                        default="none", help="fp16 icin dinamik loss scaling")
     parser.add_argument("--native-sf", action="store_true",
-                        help="native CUDA Schedule-Free adimini kullan")
+                        help="native CUDA Schedule-Free adimini zorla")
+    parser.add_argument("--no-native-sf", action="store_true",
+                        help="native adimi kapat (varsayilan: varsa acik)")
     parser.add_argument("--eval-seqs", nargs="+", type=int, default=None,
                         help="egitimden sonra ek baglam uzunluklari")
     parser.add_argument("--domains", nargs="+", default=list(DEFAULT_DOMAINS))
@@ -1153,15 +1184,23 @@ def parse_args(argv=None) -> argparse.Namespace:
 
 def main(argv=None) -> int:
     args = parse_args(argv)
-    if args.native_sf:
-        sys.path.insert(0, str(ROOT / "native" / "cuda" / "schedulefree"))
-        import sf_ops  # noqa: E402
-
-        if not sf_ops.available():
+    if not args.no_native_sf:
+        # Basarili yapilandirmada varsayilan: uzanti varsa native adim acilir.
+        sf_ops = None
+        sf_dir = ROOT / "native" / "cuda" / "schedulefree"
+        if sf_dir.exists():
+            sys.path.insert(0, str(sf_dir))
+            try:
+                import sf_ops  # noqa: E402
+            except Exception:  # noqa: BLE001 - uzanti yoksa saf PyTorch
+                sf_ops = None
+        if sf_ops is not None and sf_ops.available():
+            set_native_step(sf_ops.native_step)
+            print("native Schedule-Free adimi etkin", flush=True)
+        elif args.native_sf:
             raise SystemExit(
-                f"native SF uzantisi yuklenemedi: {sf_ops.load_error()}")
-        set_native_step(sf_ops.native_step)
-        print("native Schedule-Free adimi etkin", flush=True)
+                "native SF uzantisi yuklenemedi: "
+                f"{None if sf_ops is None else sf_ops.load_error()}")
     if args.noise_scale:
         if not torch.cuda.is_available():
             raise SystemExit("GPU gerekli (CUDA bulunamadi)")
