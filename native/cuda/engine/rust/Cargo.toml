@@ -1,0 +1,13 @@
+[package]
+name = "bozkurt-cuda"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+links = "bozkurt_cuda"
+description = "Minimal Rust FFI for the Bozkurt CUDA engine C ABI"
+
+[lib]
+name = "bozkurt_cuda"
+crate-type = ["rlib"]
+
+[dependencies]

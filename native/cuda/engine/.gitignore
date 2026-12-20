@@ -1,0 +1,9 @@
+build/
+build_torch/
+rust/target/
+*.pyd
+*.lib
+*.o
+*.obj
+*.exp
+__pycache__/
