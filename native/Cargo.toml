@@ -89,6 +89,7 @@ fancy-regex = "0.14"
 zstd = "0.13"
 serde_json = "1"
 memmap2 = "0.9"
+rayon = "1"
 pyo3 = { version = "0.26", features = ["extension-module", "abi3-py312"], optional = true }
 numpy = { version = "0.26", optional = true }
 ndarray = { version = "0.16", optional = true }

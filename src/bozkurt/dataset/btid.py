@@ -76,10 +76,10 @@ def load_shard(path: str | Path, expected_fingerprint: int | None = None) -> Tok
     )
 
 
-def load_shards(directory: str | Path) -> list[TokenShard]:
+def load_shards(directory: str | Path, expected_fingerprint: int | None = None) -> list[TokenShard]:
     """Dizin agacindaki tum .btok shard'larini (recursive) sirali yukler."""
     paths = sorted(Path(directory).rglob("*.btok"))
-    return [load_shard(path) for path in paths]
+    return [load_shard(path, expected_fingerprint=expected_fingerprint) for path in paths]
 
 
 def fingerprint_of_vocab(vocab_path: str | Path) -> int:

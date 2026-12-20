@@ -350,8 +350,8 @@ fn main() -> Result<(), String> {
     let workers: usize = get("--workers").and_then(|s| s.parse().ok()).unwrap_or(8);
     let containment = args.iter().any(|a| a == "--containment");
     let include_eval = args.iter().any(|a| a == "--include-eval");
-    if exclude_index.is_some() && text_corpus_dir.is_some() {
-        return Err("--exclude-index yalniz --corpus (BTID) modunda desteklenir".into());
+    if exclude_index.is_some() && text_corpus_dir.is_none() && corpus_dir.is_none() {
+        return Err("--exclude-index icin --corpus ya da --text-corpus gerekli".into());
     }
 
     let vocab = read_vocab(Path::new(&vocab_path))?;
@@ -423,6 +423,17 @@ fn main() -> Result<(), String> {
             let mut files = Vec::new();
             walk_text_files(Path::new(dir), include_eval, &mut files)?;
             files.sort();
+            if let Some(path) = get("--dump-files") {
+                let mut w = BufWriter::new(
+                    fs::File::create(&path).map_err(|e| format!("dosya listesi: {e}"))?,
+                );
+                for (i, p) in files.iter().enumerate() {
+                    let rel = p.strip_prefix(Path::new(dir)).unwrap_or(p);
+                    writeln!(w, "{i}\t{}", rel.to_string_lossy().replace('\\', "/"))
+                        .map_err(|e| e.to_string())?;
+                }
+                w.flush().map_err(|e| e.to_string())?;
+            }
             println!("staging metin dosyasi: {}", files.len());
             files
         }
@@ -492,6 +503,7 @@ fn main() -> Result<(), String> {
                             )?;
                         }
                     } else {
+                        let mut record_no: u32 = 0;
                         for_each_record(&text_files[i], |record| {
                             if max_docs > 0 && docs_done.load(Ordering::Relaxed) as usize >= max_docs {
                                 return Ok(false);
@@ -500,7 +512,14 @@ fn main() -> Result<(), String> {
                             vocab_ref.encode_into(record, &mut tokbuf);
                             docs_done.fetch_add(1, Ordering::Relaxed);
                             tokens_done.fetch_add(tokbuf.len() as u64, Ordering::Relaxed);
-                            process_document(&tokbuf, ctx, &mut local, &mut contained, None)?;
+                            process_document(
+                                &tokbuf,
+                                ctx,
+                                &mut local,
+                                &mut contained,
+                                Some((i as u32, record_no, tokbuf.len() as u32)),
+                            )?;
+                            record_no = record_no.saturating_add(1);
                             Ok(true)
                         })?;
                     }
