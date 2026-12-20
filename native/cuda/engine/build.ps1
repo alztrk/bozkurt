@@ -98,7 +98,7 @@ $nvccArgs = @(
     "-I$CudaHome\include"
 ) + $gencodes
 
-$cuSources = @("bozkurt_cuda_common.cu", "bozkurt_workspace.cu", "bozkurt_swiglu.cu")
+$cuSources = @("bozkurt_cuda_common.cu", "bozkurt_workspace.cu", "bozkurt_swiglu.cu", "bozkurt_wkv7.cu")
 $cuObjects = @()
 
 foreach ($src in $cuSources) {

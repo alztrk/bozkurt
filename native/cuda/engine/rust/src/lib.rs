@@ -190,6 +190,130 @@ extern "C" {
         n: i64,
         dtype: BkDtype,
     ) -> BkStatus;
+
+    pub fn bozkurt_wkv7_state_bytes(batch: i64, heads: i64, head_size: i64) -> usize;
+    pub fn bozkurt_wkv7_checkpoint_bytes(
+        batch: i64,
+        seq_len: i64,
+        heads: i64,
+        head_size: i64,
+        chunk_len: i64,
+    ) -> usize;
+    pub fn bozkurt_wkv7_workspace_bytes(
+        batch: i64,
+        seq_len: i64,
+        heads: i64,
+        head_size: i64,
+        chunk_len: i64,
+    ) -> usize;
+    pub fn bozkurt_wkv7_check_dims(
+        batch: i64,
+        seq_len: i64,
+        heads: i64,
+        head_size: i64,
+        chunk_len: i64,
+        dtype: BkDtype,
+    ) -> BkStatus;
+
+    #[link_name = "bozkurt_wkv7_forward"]
+    #[allow(clippy::too_many_arguments)]
+    fn wkv7_forward_raw(
+        ctx: *const BkCtx,
+        r: *const c_void,
+        w: *const c_void,
+        k: *const c_void,
+        v: *const c_void,
+        a: *const c_void,
+        b: *const c_void,
+        y: *mut c_void,
+        sa: *mut c_void,
+        s_ckpt: *mut c_void,
+        batch: i64,
+        seq_len: i64,
+        heads: i64,
+        head_size: i64,
+        chunk_len: i64,
+        dtype: BkDtype,
+    ) -> BkStatus;
+
+    #[link_name = "bozkurt_wkv7_backward"]
+    #[allow(clippy::too_many_arguments)]
+    fn wkv7_backward_raw(
+        ctx: *const BkCtx,
+        r: *const c_void,
+        w: *const c_void,
+        k: *const c_void,
+        v: *const c_void,
+        a: *const c_void,
+        b: *const c_void,
+        dy: *const c_void,
+        sa: *const c_void,
+        s_ckpt: *const c_void,
+        dr: *mut c_void,
+        dw: *mut c_void,
+        dk: *mut c_void,
+        dv: *mut c_void,
+        da: *mut c_void,
+        db: *mut c_void,
+        batch: i64,
+        seq_len: i64,
+        heads: i64,
+        head_size: i64,
+        chunk_len: i64,
+        dtype: BkDtype,
+    ) -> BkStatus;
+
+    #[link_name = "bozkurt_wkv7_forward_state"]
+    #[allow(clippy::too_many_arguments)]
+    fn wkv7_forward_state_raw(
+        ctx: *const BkCtx,
+        r: *const c_void,
+        w: *const c_void,
+        k: *const c_void,
+        v: *const c_void,
+        a: *const c_void,
+        b: *const c_void,
+        y: *mut c_void,
+        s_in: *const f32,
+        s_out: *mut f32,
+        sa: *mut c_void,
+        s_ckpt: *mut c_void,
+        batch: i64,
+        seq_len: i64,
+        heads: i64,
+        head_size: i64,
+        chunk_len: i64,
+        dtype: BkDtype,
+    ) -> BkStatus;
+
+    #[link_name = "bozkurt_wkv7_backward_state"]
+    #[allow(clippy::too_many_arguments)]
+    fn wkv7_backward_state_raw(
+        ctx: *const BkCtx,
+        r: *const c_void,
+        w: *const c_void,
+        k: *const c_void,
+        v: *const c_void,
+        a: *const c_void,
+        b: *const c_void,
+        dy: *const c_void,
+        sa: *const c_void,
+        s_ckpt: *const c_void,
+        ds_out: *const f32,
+        ds_in: *mut f32,
+        dr: *mut c_void,
+        dw: *mut c_void,
+        dk: *mut c_void,
+        dv: *mut c_void,
+        da: *mut c_void,
+        db: *mut c_void,
+        batch: i64,
+        seq_len: i64,
+        heads: i64,
+        head_size: i64,
+        chunk_len: i64,
+        dtype: BkDtype,
+    ) -> BkStatus;
 }
 
 /// Raw-pointer forward launch (the caller owns the buffers).
@@ -243,6 +367,174 @@ pub fn swiglu_forward_f32(
             BkDtype::Fp32,
         )
     }
+}
+
+// ---------------------------------------------------------------------------
+// WKV-7 (RWKV-7 time-mix)
+// ---------------------------------------------------------------------------
+// Buffer layouts follow bozkurt_cuda.h: r..b, y, dy and the gradients are
+// contiguous [B,T,H,N]; sa is [B,T,H,N] fp32; s_ckpt is [B,H,T/chunk,N,N]
+// fp32; state buffers are [B,H,N,N] fp32, row-major S.
+
+/// fp32 bytes of one `[B,H,N,N]` state (0 when the shape is invalid).
+pub fn wkv7_state_bytes(batch: i64, heads: i64, head_size: i64) -> usize {
+    unsafe { bozkurt_wkv7_state_bytes(batch, heads, head_size) }
+}
+
+/// fp32 bytes of `s_ckpt` `[B,H,T/chunk,N,N]` (0 when `T % chunk != 0`).
+pub fn wkv7_checkpoint_bytes(
+    batch: i64,
+    seq_len: i64,
+    heads: i64,
+    head_size: i64,
+    chunk_len: i64,
+) -> usize {
+    unsafe { bozkurt_wkv7_checkpoint_bytes(batch, seq_len, heads, head_size, chunk_len) }
+}
+
+/// Scratch bytes the kernels need beyond the caller's activations (0 in v1).
+pub fn wkv7_workspace_bytes(
+    batch: i64,
+    seq_len: i64,
+    heads: i64,
+    head_size: i64,
+    chunk_len: i64,
+) -> usize {
+    unsafe { bozkurt_wkv7_workspace_bytes(batch, seq_len, heads, head_size, chunk_len) }
+}
+
+/// Host-only shape/dtype validation; never touches the GPU.
+pub fn wkv7_check_dims(
+    batch: i64,
+    seq_len: i64,
+    heads: i64,
+    head_size: i64,
+    chunk_len: i64,
+    dtype: BkDtype,
+) -> BkStatus {
+    unsafe {
+        bozkurt_wkv7_check_dims(batch, seq_len, heads, head_size, chunk_len, dtype)
+    }
+}
+
+/// Raw-pointer WKV-7 forward launch (the caller owns every buffer).
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn wkv7_forward(
+    ctx: &BkCtx,
+    r: *const c_void,
+    w: *const c_void,
+    k: *const c_void,
+    v: *const c_void,
+    a: *const c_void,
+    b: *const c_void,
+    y: *mut c_void,
+    sa: *mut c_void,
+    s_ckpt: *mut c_void,
+    batch: i64,
+    seq_len: i64,
+    heads: i64,
+    head_size: i64,
+    chunk_len: i64,
+    dtype: BkDtype,
+) -> BkStatus {
+    wkv7_forward_raw(
+        ctx, r, w, k, v, a, b, y, sa, s_ckpt, batch, seq_len, heads, head_size,
+        chunk_len, dtype,
+    )
+}
+
+/// Raw-pointer WKV-7 backward launch.
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn wkv7_backward(
+    ctx: &BkCtx,
+    r: *const c_void,
+    w: *const c_void,
+    k: *const c_void,
+    v: *const c_void,
+    a: *const c_void,
+    b: *const c_void,
+    dy: *const c_void,
+    sa: *const c_void,
+    s_ckpt: *const c_void,
+    dr: *mut c_void,
+    dw: *mut c_void,
+    dk: *mut c_void,
+    dv: *mut c_void,
+    da: *mut c_void,
+    db: *mut c_void,
+    batch: i64,
+    seq_len: i64,
+    heads: i64,
+    head_size: i64,
+    chunk_len: i64,
+    dtype: BkDtype,
+) -> BkStatus {
+    wkv7_backward_raw(
+        ctx, r, w, k, v, a, b, dy, sa, s_ckpt, dr, dw, dk, dv, da, db, batch,
+        seq_len, heads, head_size, chunk_len, dtype,
+    )
+}
+
+/// Raw-pointer WKV-7 forward with state carry (`s_in`/`s_out` may be null).
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn wkv7_forward_state(
+    ctx: &BkCtx,
+    r: *const c_void,
+    w: *const c_void,
+    k: *const c_void,
+    v: *const c_void,
+    a: *const c_void,
+    b: *const c_void,
+    y: *mut c_void,
+    s_in: *const f32,
+    s_out: *mut f32,
+    sa: *mut c_void,
+    s_ckpt: *mut c_void,
+    batch: i64,
+    seq_len: i64,
+    heads: i64,
+    head_size: i64,
+    chunk_len: i64,
+    dtype: BkDtype,
+) -> BkStatus {
+    wkv7_forward_state_raw(
+        ctx, r, w, k, v, a, b, y, s_in, s_out, sa, s_ckpt, batch, seq_len,
+        heads, head_size, chunk_len, dtype,
+    )
+}
+
+/// Raw-pointer WKV-7 backward with state gradients (`ds_out`/`ds_in` may be null).
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn wkv7_backward_state(
+    ctx: &BkCtx,
+    r: *const c_void,
+    w: *const c_void,
+    k: *const c_void,
+    v: *const c_void,
+    a: *const c_void,
+    b: *const c_void,
+    dy: *const c_void,
+    sa: *const c_void,
+    s_ckpt: *const c_void,
+    ds_out: *const f32,
+    ds_in: *mut f32,
+    dr: *mut c_void,
+    dw: *mut c_void,
+    dk: *mut c_void,
+    dv: *mut c_void,
+    da: *mut c_void,
+    db: *mut c_void,
+    batch: i64,
+    seq_len: i64,
+    heads: i64,
+    head_size: i64,
+    chunk_len: i64,
+    dtype: BkDtype,
+) -> BkStatus {
+    wkv7_backward_state_raw(
+        ctx, r, w, k, v, a, b, dy, sa, s_ckpt, ds_out, ds_in, dr, dw, dk, dv,
+        da, db, batch, seq_len, heads, head_size, chunk_len, dtype,
+    )
 }
 
 /// Queries the SM version of `device_index` (0 based).
@@ -299,5 +591,17 @@ mod tests {
         assert_eq!(BkStatus::Ok.message(), "ok");
         assert_eq!(BkStatus::UnsupportedArch.message(), "unsupported SM architecture (need SM80+)");
         assert!(compiled_archs().starts_with("80,86,89,90"));
+    }
+
+    // Host-only WKV-7 helpers: no GPU context is created.
+    #[test]
+    fn wkv7_size_helpers_and_validation() {
+        assert_eq!(wkv7_state_bytes(2, 3, 64), 2 * 3 * 64 * 64 * 4);
+        assert_eq!(wkv7_state_bytes(0, 3, 64), 0);
+        assert_eq!(wkv7_checkpoint_bytes(2, 32, 3, 64, 16), 2 * 3 * 2 * 64 * 64 * 4);
+        assert_eq!(wkv7_checkpoint_bytes(2, 33, 3, 64, 16), 0);
+        assert_eq!(wkv7_workspace_bytes(2, 32, 3, 64, 16), 0);
+        assert_eq!(wkv7_check_dims(2, 32, 3, 64, 16, BkDtype::Fp32), BkStatus::Ok);
+        assert_eq!(wkv7_check_dims(2, 32, 3, 32, 16, BkDtype::Fp32), BkStatus::InvalidArg);
     }
 }
