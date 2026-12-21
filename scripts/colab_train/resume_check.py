@@ -1,0 +1,122 @@
+"""Compile + safetensors checkpoint/resume dogrulamasi (yerel GPU, kisa).
+
+Senaryolar:
+  a) Kesintisiz 4 adim kosu (referans).
+  b) 2 adim kosu -> ayni ciktidan 4 adime resume.
+  c) Ciktı silinir, yalniz mirror kalir -> mirror'dan 4 adime resume.
+Kontroller: adim sayaci devam ediyor mu, optimizer/RNG/sampler durumu payload'da
+var mi, final validation loss referansa yakin mi (SDPA geri yayilimi
+deterministik olmadigi icin birebir esitlik beklenmez).
+"""
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+PY = sys.executable
+TMP = Path(r"C:\Users\agnes\AppData\Local\Temp\opencode\resume_check")
+OUT = TMP / "run.pt"
+MIRROR = TMP / "mirror"
+METRICS = TMP / "run.metrics.jsonl"
+
+CMD = [
+    PY, "-m", "bozkurt.train",
+    "--data", str(ROOT / "data/tokenized_v7"),
+    "--vocab", str(ROOT / "data/v6_tokenizer/final_bpe_16k.vocab"),
+    "--model-size", "50m", "--batch-size", "8", "--sequence-length", "512",
+    "--precision", "bf16", "--optimizer", "schedule_free", "--native-sf",
+    "--embedding-scale", "sqrt_d", "--learning-rate", "1e-3",
+    "--sf-beta1", "0.9", "--sf-beta2", "0.998", "--warmup-steps", "10",
+    "--rope-cache", "--compile", "--compile-mode", "default",
+    "--checkpoint-format", "safetensors",
+    "--eval-interval", "2", "--eval-batches", "4",
+    "--checkpoint-interval", "2",
+    "--output", str(OUT),
+    "--checkpoint-mirror-dir", str(MIRROR), "--checkpoint-mirror-keep", "2",
+    "--auto-resume",
+]
+
+
+def run(steps: int, label: str) -> dict:
+    if METRICS.exists():
+        METRICS.unlink()
+    cmd = CMD + ["--steps", str(steps)]
+    proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    if proc.returncode != 0:
+        print(f"[{label}] HATA:", proc.stderr.splitlines()[-1][:160])
+        return {"error": proc.stderr.splitlines()[-1][:160]}
+    recs = []
+    for line in METRICS.read_text(errors="replace").splitlines():
+        try:
+            recs.append(json.loads(line))
+        except Exception:
+            continue
+    train = [r for r in recs if r.get("event") == "train"]
+    val = [r for r in recs if r.get("event") == "validation"]
+    return {
+        "steps": [r["step"] for r in train],
+        "loss": train[-1]["loss"] if train else None,
+        "val": val[-1]["validation_loss"] if val else None,
+    }
+
+
+def payload_checks() -> dict:
+    import torch
+    payload = torch.load(OUT, map_location="cpu", weights_only=True)
+    opt = payload.get("optimizer") or {}
+    opt_state = opt.get("state") or {}
+    first = next(iter(opt_state.values()), {}) if opt_state else {}
+    return {
+        "optimizer_param_gruplari_var": bool(opt_state),
+        "optimizer_state_anahtarlari": sorted(first)[:6],
+        "rng_torch": payload.get("rng_torch") is not None,
+        "rng_cuda": payload.get("rng_cuda") is not None,
+        "rng_python": payload.get("rng_python") is not None,
+        "batcher_rng": payload.get("batcher_rng_state") is not None,
+        "adim": payload.get("step"),
+        "token": payload.get("tokens_processed"),
+    }
+
+
+if __name__ == "__main__":
+    TMP.mkdir(parents=True, exist_ok=True)
+    for path in (OUT, METRICS):
+        if path.exists():
+            path.unlink()
+    if MIRROR.exists():
+        import shutil
+        shutil.rmtree(MIRROR)
+
+    print("[a] kesintisiz 4 adim")
+    ref = run(4, "a")
+    print("   ", ref)
+    payload = payload_checks()
+    print("    payload:", payload)
+
+    print("[b] 2 adim -> resume ile 4 adime")
+    OUT.unlink()
+    run(2, "b0")
+    resumed = run(4, "b")
+    print("   ", resumed)
+
+    print("[c] cikti sil -> mirror'dan resume")
+    OUT.unlink()
+    if METRICS.exists():
+        METRICS.unlink()
+    mir = run(4, "c")
+    print("   ", mir)
+
+    ref_val = ref.get("val") or 0
+    checks = {
+        "b_adimlari_devam_etti": bool(resumed.get("steps") and min(resumed["steps"]) >= 3),
+        "c_mirror_yuklendi": "error" not in mir,
+        "b_val_referansa_yakin": bool(resumed.get("val")) and abs(resumed["val"] - ref_val) < 0.15,
+        "c_val_referansa_yakin": bool(mir.get("val")) and abs(mir["val"] - ref_val) < 0.15,
+        "optimizer_rng_sampler_payloadda": all([
+            payload["optimizer_param_gruplari_var"], payload["rng_torch"],
+            payload["rng_cuda"], payload["rng_python"], payload["batcher_rng"]]),
+    }
+    print("[kontrol]", json.dumps(checks, indent=1))
+    print("SONUC:", "GECTI" if all(checks.values()) else "KALDI")

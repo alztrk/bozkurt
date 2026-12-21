@@ -12,6 +12,7 @@ TOKEN = os.environ["HF_TOKEN"]
 INTERVAL = int(os.environ.get("SYNC_INTERVAL", "600"))
 
 api = HfApi(token=TOKEN)
+api.create_repo(CKPT_REPO, repo_type="dataset", private=True, exist_ok=True)
 last_upload = 0.0
 while not (WORK / "stop_sync").exists():
     if MIRROR.is_dir() and any(MIRROR.glob("*.pt")):
