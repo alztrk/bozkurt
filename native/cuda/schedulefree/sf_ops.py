@@ -28,19 +28,25 @@ _load_attempted = False
 
 
 def _jit_build():
-    os.environ.setdefault("TORCH_CUDA_ARCH_LIST", "8.6")
+    if torch.cuda.is_available():
+        major, minor = torch.cuda.get_device_capability()
+    else:
+        major, minor = 8, 6
+    arch = f"{major}.{minor}"
+    os.environ.setdefault("TORCH_CUDA_ARCH_LIST", arch)
     from torch.utils.cpp_extension import load
 
+    extra_cuda_cflags = [
+        "-O3",
+        f"-gencode=arch=compute_{major}{minor},code=sm_{major}{minor}",
+    ]
+    if os.name == "nt":
+        extra_cuda_cflags += ["-Xcompiler", "/Zc:preprocessor"]
     _BUILD_DIR.mkdir(parents=True, exist_ok=True)
     return load(
         name=_MODULE_NAME,
         sources=[str(_HERE / "sf_adamw.cu"), str(_HERE / "sf_adamw.cpp")],
-        extra_cuda_cflags=[
-            "-O3",
-            "-gencode=arch=compute_86,code=sm_86",
-            "-Xcompiler",
-            "/Zc:preprocessor",
-        ],
+        extra_cuda_cflags=extra_cuda_cflags,
         extra_cflags=["/O2"] if os.name == "nt" else ["-O3"],
         build_directory=str(_BUILD_DIR),
         verbose=False,

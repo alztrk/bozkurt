@@ -109,3 +109,15 @@ yeniden hesaplanmalidir.)
 
 Okuma: throughput esit (gurultu icinde) ve VRAM esit; ayni token butcesinde SF loss'u belirgin dusuk.
 Native SF adimi dogrulandi: sf_step_backend=native, 80/80 kabul (sessiz fallback yok).
+
+## Colab otomasyonu (scripts/colab_train)
+
+`auto_train.sh` (WSL) GPU acilinca egitimi otomatik baslatir ve oturum duserse devam ettirir:
+
+- Oturum yoksa A100 -> G4 dener (`PREMIUM_WAIT_MIN`, varsayilan 45 dk), sonra T4'e duser.
+- `build_train_bundle.py` paketi uretir; `vm_setup.py` veriyi HF private repodan indirir,
+  egitimi arka planda baslatir; `vm_ckpt_sync.py` checkpointleri 10 dk'da bir HF'ye yazar.
+- `vm_status.py` 5 dk'da bir denetlenir; oturum duserse ayni akis en son checkpoint'ten surer.
+
+Not: native SF kerneli artik cihaz mimarisine gore derlenir (eskiden `sm_86`'ya sabit ve
+MSVC bayragi kosulsuzdu; A100/Linux'ta derlenemezdi). Windows/SM86 yolu degismedi (test edildi).
