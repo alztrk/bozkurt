@@ -38,7 +38,7 @@ def main() -> int:
 
     tail = []
     if TRAIN_LOG.exists():
-        tail = TRAIN_LOG.read_text(errors="replace").splitlines()[-25:]
+        tail = TRAIN_LOG.read_text(errors="replace").splitlines()[-50:]
 
     done = (not running) and total > 0 and step >= total
     payload = {
