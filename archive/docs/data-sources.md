@@ -61,7 +61,7 @@ kararı için temel envanterdir.
 |---|---|---|
 | tokenizer, ana indeks, havuz manifestleri | public | ✅ `alztrk/bozkurt-v7-tokenizer-index` |
 | `tokenized_v7`, `v7_index` | private yedek | ✅ `alztrk/bozkurt-v7-tokenized` (35 GB doğrulandı) |
-| `data/filtered` (73 GB ham metin) | private yedek + sonra diskten sil | yükleniyor |
+| `data/filtered` (78 GB ham metin) | arsiv iptal, yerelde silindi | HF private kotasi yetmedi; `tokenized_v7` metni birebir geri verebildigi icin kayip yok |
 | Holdout (`subsets_v7/holdout`, `notes/holdout.packed`) | private yedek; **asla public** | yükleniyor |
 | `data/dataset_expansion` (staging) | yerelde kalır (havuzlar işaret ediyor) | - |
 | `data/benchmarks` | hiç yüklenmez (kontaminasyon) | - |
