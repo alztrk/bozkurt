@@ -54,3 +54,15 @@ kararı için temel envanterdir.
   `alztrk/bozkurt-v7-tokenizer-index`.
 - Tam corpus `alztrk/bozkurt-v7-tokenized` reposunda **private** yedektir;
   public'e açmadan önce kaynak başına lisans uyumluluğu netleşmeli.
+
+## Yedekleme durumu (kararlar, 21.12.2026)
+
+| Veri | Karar | HF |
+|---|---|---|
+| tokenizer, ana indeks, havuz manifestleri | public | ✅ `alztrk/bozkurt-v7-tokenizer-index` |
+| `tokenized_v7`, `v7_index` | private yedek | ✅ `alztrk/bozkurt-v7-tokenized` (35 GB doğrulandı) |
+| `data/filtered` (73 GB ham metin) | private yedek + sonra diskten sil | yükleniyor |
+| Holdout (`subsets_v7/holdout`, `notes/holdout.packed`) | private yedek; **asla public** | yükleniyor |
+| `data/dataset_expansion` (staging) | yerelde kalır (havuzlar işaret ediyor) | - |
+| `data/benchmarks` | hiç yüklenmez (kontaminasyon) | - |
+
