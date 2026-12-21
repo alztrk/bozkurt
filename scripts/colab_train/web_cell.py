@@ -32,3 +32,11 @@ subprocess.run(
 
 # --- DURUM HUCresi (ayri calistirilabilir) ---------------------------------
 # subprocess.run([sys.executable, f"{ROOT}/scripts/colab_train/vm_status.py"])
+
+# --- CANLI IZLEME HUCresi (durdurmak icin huc bitirme dugmesi) ---------------
+# import time
+# while True:
+#     print(subprocess.run(
+#         ["tail", "-n", "20", "/content/work/train.log"],
+#         capture_output=True, text=True).stdout)
+#     time.sleep(30)
