@@ -775,6 +775,51 @@ Okuma:
   hassas bir değişken değil. Uzun koşularda warmup'ı oransal büyütmek
   gereksiz; ~1000 sabit adım (veya %5–10 tavanlı) yeterli.
 
+### 4.23 P1: 200M-token uzun doğrulama ve aşırı öğrenme sınırı
+
+En iyi aday (SF + √d, native), 50M model, 97.656 adım = 200M token; her
+10.000 adımda 2-batch doğrulama (gürültülü, eğilim için):
+
+| token | 20,5M | 41,0M | 61,4M | 81,9M | 102,4M | 122,9M | 143,4M | 163,8M | 184,3M |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| val loss | 4,6261 | 4,3513 | **4,3065** | 4,3688 | 4,4824 | 4,6295 | 4,7849 | 4,9733 | 5,1420 |
+
+Son 8-batch değerlendirme (200M token): val 4,7265, BPB 1,8946
+(TR 1,5884 / EN 2,1237), 31.866 tok/sn, duvar 6294 s, VRAM 1,61 GiB,
+MFU %40,9, gnorm ortalama 1,41 (maks 6,09), nonfinite 0.
+
+Okuma:
+
+- Doğrulama ~61M token'da (2-batch) en düşük, sonra tekdüze kötüleşiyor:
+  16,7M token'lık eğitim havuzunda faydalı bütçe ~50–60M token (~3,5 epoch).
+  200M token = ~12 epoch ve belirgin aşırı öğrenme.
+- Bu yüzden 200M koşusu "daha iyi model" değil, veri sınırının ölçümüdür.
+  Yeni veri toplama kapsam dışı olduğu için daha uzun bütçe önerilmez.
+- 2-batch eğri ile 8-batch final değerleri farklı değerlendirme boyutlarıdır;
+  mutlak değerler değil, eğrinin şekli yorumlanmalı.
+
+### 4.24 P4: nihai değerlendirme tablosu
+
+Pratik bf16 tepe ölçümü: 4096³ matmul, RTX 3060, 23,53 TFLOP/s (MFU paydası).
+
+| aday | bütçe | val loss | BPB | TR BPB | EN BPB | tok/sn | duvar s | VRAM GiB | MFU % | gnorm | nonfinite |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| SF + √d (3 seed) | 50M tok | **3,9112 ± 0,0636** | **1,5428** | 1,3737 | 1,7131 | 28.369 | 1772 | 1,61 | 36,4 | 1,12 | 0 |
+| AdamW WSD + d^1 (3 seed) | 50M tok | 4,1695 ± 0,0626 | 1,6445 | 1,4918 | 1,7933 | 29.080 | 1757 | 1,60 | 37,3 | 0,84 | 0 |
+| SF + √d + ilerlemeli (1 seed) | 50M tok | 3,8494 | 1,5428 | 1,3302 | 1,7158 | 21.995 | 2279 | 1,60 | 28,2 | 1,17 | 0 |
+| SF + √d (150M, 1 seed) | 20M tok | **4,1352** | **1,6191** | 1,4643 | 1,8038 | 9.837 | 2036 | 4,12 | 36,1 | 1,15 | 0 |
+| AdamW WSD + d^1 (150M, 1 seed) | 20M tok | 4,5543 | 1,7834 | 1,6712 | 1,9583 | 9.758 | 2053 | 4,12 | 35,9 | 3,98 | 0 |
+| SF + √d (200M token) | 200M tok | 4,7265 | 1,8946 | 1,5884 | 2,1237 | 31.866 | 6294 | 1,61 | 40,9 | 1,41 | 0 |
+
+Optimizer/kernel süreleri (saf adım): 50M'de native 6,03 ms (PyTorch SF
+18,35; fused AdamW 5,34); 150M'de native 13,80 ms (PyTorch SF 49,05; fused
+AdamW 13,67). Checkpoint/resume farkı 1,5e-8. Hedefe ulaşma: 200M koşusunda
+4,31 hedefine 61,44M token'da ulaşıldı.
+
+Not: "olay" (spike) sayacı uzun koşularda eğitim kaybı düşerken sık tetiklenir
+ve karşılaştırma için güvenilir değildir; kararlılık için nonfinite=0 ve
+gradyan normu kullanılmalı.
+
 ## 5. Sonuç ve öneriler
 
 1. **Eşit token/FLOP:** NorMuon@0,002 en iyi optimizer (50M: 6,05 vs AdamW
@@ -817,6 +862,14 @@ Okuma:
     (−0,42 nat); tok/sn eşit, WSD'nin gradyan normu 3,5× yüksek.
 18. **Warmup:** sabit 500 / sabit 2000 / oransal %10 arasındaki fark ≤0,008
     nat (10M token). Uzun koşuda warmup'ı oransal büyütmek gereksiz.
+19. **200M-token:** aşırı öğrenme; doğrulama ~61M token'da en iyi (4,31),
+    200M sonunda 4,73. Sabit V7 havuzunda faydalı bütçe ~50–60M token.
+20. **MFU:** %28–41 (ölçülen pratik bf16 tepe 23,53 TFLOP/s). SF+√d %36,4
+    (50M) ve %36,1 (150M); ilerlemeli bağlam %28,2.
+
+**Nihai tarif (ölçülen):** Schedule-Free AdamW + native CUDA kernel, lr 1e-3,
+beta2 0,998, ~1000 adım warmup, sabit program, gömme p=0,5; bütçe ~50M token
+(veri havuzu sınırı). 150M'de aynı tarif 0,42 nat önde.
 
 **Önerilen 50M tarifi (ölçülen):** Schedule-Free AdamW, LR 1e-3, beta2 0,998,
 warmup %5–10, sabit program (kendi ortalamasını tutar), gömme p=0,5; isteğe
@@ -853,3 +906,11 @@ koşuda toparlanıp toparlanmadığı; native kernelin çok-seed eşdeğerliği.
   aşaması yalnız 400 adım görür.
 - Native kernel PyTorch yoluyla bit düzeyinde aynıdır (bench), ama uçtan uca
   600 adım karşılaştırması tek seed'dir.
+- 150M ve 200M koşuları tek seed'dir; 200M doğrulama eğrisi 2-batch
+  tahminidir (final değer 8-batch).
+- MFU, tek ölçümlük pratik bf16 matmul tepesine (23,53 TFLOP/s) göredir;
+  teorik tepe değildir.
+- P3 (MoE ve alternatif mimariler) bu oturumda tamamlanmadı: MoE modülü
+  (`src/bozkurt/model/moe.py`) modele bağlı değil; entegrasyon paylaşılan
+  mimari dosyalarını değiştirir ve bu oturumun GPU kuyruğu P1/P2 ile doluydu.
+  Mevcut GQA/RWKV-7/hibrit attention deneyleri korunuyor.
