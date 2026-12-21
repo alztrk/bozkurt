@@ -57,7 +57,7 @@ except Exception as exc:  # ilk kosuda repo bos olabilir
     print("[hucre] checkpoint aynasi yok:", type(exc).__name__)
 
 # --- egitim (arka planda; hücre kesilse bile oturum boyunca surer) ----------
-running = out("pgrep -f 'bozkurt.train --data' || true")
+running = out("pgrep -f '[b]ozkurt.train --data' || true")
 if running:
     print("[hucre] egitim zaten calisiyor, PID:", running)
 else:
@@ -76,7 +76,7 @@ else:
     print(sh(train))
 
 # --- checkpoint senkronu (10 dk'da bir HF'ye) ------------------------------
-sync_running = out("pgrep -f 'vm_ckpt_sync' || true")
+sync_running = out("pgrep -f '[v]m_ckpt_sync' || true")
 if sync_running:
     print("[hucre] senkron zaten calisiyor, PID:", sync_running)
 else:
