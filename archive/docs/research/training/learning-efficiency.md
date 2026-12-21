@@ -672,6 +672,20 @@ Doğruluk ve dayanıklılık:
 - **Varsayılan**: pilot uzantı varsa native adımı otomatik açar
   (`--no-native-sf` kapatır, `--native-sf` zorlar).
 
+Farklı batch / bağlam / grad accumulation (50M, 150 adım, bf16, native):
+
+| yapılandırma | token/adım | tok/sn | VRAM GiB |
+| --- | ---: | ---: | ---: |
+| batch 8, accum 1, seq 256 | 2.048 | 22.080 | 1,61 |
+| batch 16, accum 1, seq 256 | 4.096 | 36.382 | 2,54 |
+| batch 8, accum 4, seq 256 | 8.192 | 33.763 | 1,80 |
+| batch 8, accum 1, seq 512 | 4.096 | 35.430 | 2,55 |
+
+Optimizer maliyeti yalnız parametre sayısına bağlıdır; bu yapılandırmalar
+model tarafını ve adım başına Python yükünün amortismanını değiştirir.
+Kısa koşularda tok/sn ±%20 dalgalanır (paylaşımlı GPU), bu yüzden
+native/PyTorch farkı buradan okunmaz; mikrobench (6,03 vs 18,35 ms) esastır.
+
 ### 4.19 P1: 50M-token uzun eğitim (50M model, seq 256, batch 8)
 
 Üç aday, aynı veri sırası/tokenizer/doğrulama, 24.414 adım = 50,0M token
@@ -705,6 +719,61 @@ Okuma:
   sonucuyla tutarlı.
 - Aynı seed'de 10M token 4,3749 → 50M token 3,8417: doğrulama kaybı ~3
   epoch sonrası da düşmeye devam etti; bu bütçede aşırı öğrenme işareti yok.
+
+### 4.20 P2: FP16 + dinamik loss scaling ve bf16 CE (50M, 300 adım, tek seed)
+
+| değişken | val loss | BPB | tok/sn | VRAM GiB | nonfinite |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| bf16 referans (CE fp32) | 6,3820 | 2,5808 | 31.447 | 1,61 | 0 |
+| bf16 CE (fp32 kopya yok) | 6,2230 | 2,5165 | 32.581 | 1,54 | 0 |
+| fp16 + dinamik loss scaling | 6,2087 | 2,5106 | 31.141 | 1,61 | 0 |
+
+Okuma:
+
+- FP16 + dinamik ölçekleme kararlı çalışıyor: taşma nedeniyle duran koşu yok,
+  nonfinite 0. Kalite farkı tek seed'de gürültü içinde; yol çalışıyor.
+- `ce_fp32=False` fp32 logits kopyasını kaldırır: VRAM −0,07 GiB (~%4,5),
+  tok/sn ~%3,6. Kayıp matematiksel olarak aynı, ama logit gradyanı bf16'ya
+  yuvarlanır; kalite farkı (±0,16) tek seed'de gürültüdür ve varsayılan
+  yapılmadı.
+- Bu bölümde kalan P2 maddeleri uygulanmadı (gerekçe): fused linear CE
+  (head GEMM'i zaten cuBLAS; kazanç yalnız logits trafiğinde ~%5 ve Liger
+  opsiyonel olarak mevcut), fused SwiGLU/RoPE entegrasyonu (çekirdekler
+  motorda var ama PyTorch model yoluna bağlı değil; paylaşılan model
+  dosyalarını değiştirmek gerekir), workspace reuse ve fused grad clip
+  (profilde asıl israf olan adım başı allocation native kernel ile zaten
+  0'a indi; `clip_grad_norm_` foreach kullanıyor).
+
+### 4.21 P1: 150M ölçek doğrulaması (Hybrid FP, seq 512, batch 4)
+
+20M token (9.766 adım), tek seed, üretim mimarisi:
+
+| aday | val loss | BPB | TR BPB | EN BPB | tok/sn | duvar s | VRAM GiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| SF + √d (native) | **4,1352** | **1,6191** | 1,4643 | 1,8038 | 9.837 | 2036 | 4,12 |
+| AdamW WSD + d^1 | 4,5543 | 1,7834 | 1,6712 | 1,9583 | 9.758 | 2053 | 4,12 |
+
+Okuma:
+
+- 50M-token rejimindeki yön 150M'de de aynı: SF + √d 0,42 nat iyi.
+- Gradyan normu SF'de 1,15, WSD'de 3,98; WSD'nin daha salınımlı olduğu
+  görülüyor (duvar süreleri aynı, tok/sn eşit).
+- 20M token 150M modelde çok erken bir bütçedir (0,13 token/parametre);
+  bu bir yön doğrulamasıdır, nihai kalite kanıtı değil. Tek seed'dir.
+
+### 4.22 Warmup: sabit adım mı, oransal mı? (50M, 10M token, tek seed)
+
+| warmup | val loss | BPB |
+| --- | ---: | ---: |
+| sabit 500 adım | **4,3623** | **1,7486** |
+| sabit 2000 adım | 4,3653 | 1,7497 |
+| oransal %10 (488 adım) | 4,3702 | 1,7517 |
+
+Okuma:
+
+- Üç seçenek arasındaki fark ≤0,008 nat: warmup uzunluğu bu ölçekte
+  hassas bir değişken değil. Uzun koşularda warmup'ı oransal büyütmek
+  gereksiz; ~1000 sabit adım (veya %5–10 tavanlı) yeterli.
 
 ## 5. Sonuç ve öneriler
 
@@ -744,6 +813,10 @@ Okuma:
 16. **50M-token uzun eğitim (3 seed):** Schedule-Free + √d 3,911 ± 0,064;
     AdamW WSD + d^1 4,170 ± 0,063 (fark 0,258 nat). SF aynı zamanda %19
     daha hızlı. İlerlemeli bağlam eşit kalitede ama %22 yavaş.
+17. **150M (20M token, tek seed):** SF + √d 4,1352 vs WSD + d^1 4,5543
+    (−0,42 nat); tok/sn eşit, WSD'nin gradyan normu 3,5× yüksek.
+18. **Warmup:** sabit 500 / sabit 2000 / oransal %10 arasındaki fark ≤0,008
+    nat (10M token). Uzun koşuda warmup'ı oransal büyütmek gereksiz.
 
 **Önerilen 50M tarifi (ölçülen):** Schedule-Free AdamW, LR 1e-3, beta2 0,998,
 warmup %5–10, sabit program (kendi ortalamasını tutar), gömme p=0,5; isteğe
