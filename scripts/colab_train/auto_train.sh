@@ -32,7 +32,7 @@ ensure_session() {
     local deadline=$(( $(date +%s) + PREMIUM_WAIT_MIN * 60 ))
     while true; do
         local gpu out extra label
-        for gpu in A100 H100 G4 L4; do
+        for gpu in A100 G4 L4; do
             for extra in "" "--high-mem true"; do
                 if [ "$gpu" != "A100" ] && [ -n "$extra" ]; then continue; fi
                 label="$gpu${extra:+ (high-mem)}"
