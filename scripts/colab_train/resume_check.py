@@ -9,6 +9,7 @@ var mi, final validation loss referansa yakin mi (SDPA geri yayilimi
 deterministik olmadigi icin birebir esitlik beklenmez).
 """
 import json
+import os
 import re
 import subprocess
 import sys
@@ -20,6 +21,7 @@ TMP = Path(r"C:\Users\agnes\AppData\Local\Temp\opencode\resume_check")
 OUT = TMP / "run.pt"
 MIRROR = TMP / "mirror"
 METRICS = TMP / "run.metrics.jsonl"
+USE_COMPILE = os.environ.get("RESUME_CHECK_COMPILE", "1") == "1"
 
 CMD = [
     PY, "-m", "bozkurt.train",
@@ -29,7 +31,7 @@ CMD = [
     "--precision", "bf16", "--optimizer", "schedule_free", "--native-sf",
     "--embedding-scale", "sqrt_d", "--learning-rate", "1e-3",
     "--sf-beta1", "0.9", "--sf-beta2", "0.998", "--warmup-steps", "10",
-    "--rope-cache", "--compile", "--compile-mode", "default",
+    "--rope-cache",
     "--checkpoint-format", "safetensors",
     "--eval-interval", "2", "--eval-batches", "4",
     "--checkpoint-interval", "2",
@@ -37,6 +39,8 @@ CMD = [
     "--checkpoint-mirror-dir", str(MIRROR), "--checkpoint-mirror-keep", "2",
     "--auto-resume",
 ]
+if USE_COMPILE:
+    CMD += ["--compile", "--compile-mode", "default"]
 
 
 def run(steps: int, label: str) -> dict:
