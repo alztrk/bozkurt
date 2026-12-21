@@ -69,7 +69,7 @@ train = (
     "--rope-cache --eval-interval 5000 --eval-batches 10 --checkpoint-interval 5000 "
     f"--output {WORK}/50m_pretrain.pt "
     f"--checkpoint-mirror-dir {WORK}/mirror --checkpoint-mirror-keep 2 "
-    f"--auto-resume > {WORK}/train.log 2>&1 & echo egitim PID $!"
+    f"--auto-resume > {WORK}/train.log 2>&1 < /dev/null & echo egitim PID $!"
 )
 print(sh(train))
 
@@ -78,7 +78,7 @@ os.environ.update(CKPT_REPO="alztrk/bozkurt-50m-pretrain",
 if not out("pgrep -f '[v]m_ckpt_sync' || true"):
     print(sh(f"cd /content/bozkurt && nohup {sys.executable} "
              f"scripts/colab_train/vm_ckpt_sync.py "
-             f"> {WORK}/sync.log 2>&1 & echo senkron PID $!"))
+             f"> {WORK}/sync.log 2>&1 < /dev/null & echo senkron PID $!"))
 else:
     print("[hucre] senkron zaten calisiyor")
 
