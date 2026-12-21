@@ -17,7 +17,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PY = sys.executable
-TMP = Path(r"C:\Users\agnes\AppData\Local\Temp\opencode\resume_check")
+TMP = Path(os.environ.get(
+    "RESUME_CHECK_TMP", r"C:\Users\agnes\AppData\Local\Temp\opencode\resume_check"))
+DATA = Path(os.environ.get("RESUME_CHECK_DATA", str(ROOT / "data/tokenized_v7")))
+VOCAB = Path(os.environ.get(
+    "RESUME_CHECK_VOCAB", str(ROOT / "data/v6_tokenizer/final_bpe_16k.vocab")))
 OUT = TMP / "run.pt"
 MIRROR = TMP / "mirror"
 METRICS = TMP / "run.metrics.jsonl"
@@ -25,8 +29,8 @@ USE_COMPILE = os.environ.get("RESUME_CHECK_COMPILE", "1") == "1"
 
 CMD = [
     PY, "-m", "bozkurt.train",
-    "--data", str(ROOT / "data/tokenized_v7"),
-    "--vocab", str(ROOT / "data/v6_tokenizer/final_bpe_16k.vocab"),
+    "--data", str(DATA),
+    "--vocab", str(VOCAB),
     "--model-size", "50m", "--batch-size", "8", "--sequence-length", "512",
     "--precision", "bf16", "--optimizer", "schedule_free", "--native-sf",
     "--embedding-scale", "sqrt_d", "--learning-rate", "1e-3",
