@@ -43,6 +43,18 @@ if USE_COMPILE:
     CMD += ["--compile", "--compile-mode", "default"]
 
 
+def _clear_all() -> None:
+    import shutil
+    for suffix in (".pt", ".safetensors", ".json", ".sha256"):
+        path = OUT.with_suffix(suffix)
+        if path.exists():
+            path.unlink()
+    if METRICS.exists():
+        METRICS.unlink()
+    if MIRROR.exists():
+        shutil.rmtree(MIRROR)
+
+
 def run(steps: int, label: str) -> dict:
     if METRICS.exists():
         METRICS.unlink()
@@ -63,35 +75,33 @@ def run(steps: int, label: str) -> dict:
         "steps": [r["step"] for r in train],
         "loss": train[-1]["loss"] if train else None,
         "val": val[-1]["validation_loss"] if val else None,
+        "mirror_used": "Mirror'dan checkpoint geri yuklendi" in proc.stdout,
     }
 
 
 def payload_checks() -> dict:
-    import torch
-    payload = torch.load(OUT, map_location="cpu", weights_only=True)
-    opt = payload.get("optimizer") or {}
+    from bozkurt.checkpoint import load_checkpoint
+    loaded = load_checkpoint(OUT.with_suffix(".safetensors"))
+    meta = loaded.get("meta") or {}
+    rng = loaded.get("rng") or {}
+    opt = loaded.get("optimizer") or {}
     opt_state = opt.get("state") or {}
     first = next(iter(opt_state.values()), {}) if opt_state else {}
     return {
         "optimizer_param_gruplari_var": bool(opt_state),
         "optimizer_state_anahtarlari": sorted(first)[:6],
-        "rng_torch": payload.get("rng_torch") is not None,
-        "rng_cuda": payload.get("rng_cuda") is not None,
-        "rng_python": payload.get("rng_python") is not None,
-        "batcher_rng": payload.get("batcher_rng_state") is not None,
-        "adim": payload.get("step"),
-        "token": payload.get("tokens_processed"),
+        "rng_torch": rng.get("torch") is not None,
+        "rng_cuda": rng.get("cuda") is not None,
+        "rng_python": rng.get("python") is not None,
+        "batcher_rng": meta.get("batcher_rng_state") is not None,
+        "adim": meta.get("step"),
+        "token": meta.get("tokens_processed"),
     }
 
 
 if __name__ == "__main__":
     TMP.mkdir(parents=True, exist_ok=True)
-    for path in (OUT, METRICS):
-        if path.exists():
-            path.unlink()
-    if MIRROR.exists():
-        import shutil
-        shutil.rmtree(MIRROR)
+    _clear_all()
 
     print("[a] kesintisiz 4 adim")
     ref = run(4, "a")
@@ -100,24 +110,27 @@ if __name__ == "__main__":
     print("    payload:", payload)
 
     print("[b] 2 adim -> resume ile 4 adime")
-    OUT.unlink()
+    _clear_all()
     run(2, "b0")
     resumed = run(4, "b")
     print("   ", resumed)
 
     print("[c] cikti sil -> mirror'dan resume")
-    OUT.unlink()
+    for suffix in (".pt", ".safetensors", ".json", ".sha256"):
+        path = OUT.with_suffix(suffix)
+        if path.exists():
+            path.unlink()
     if METRICS.exists():
         METRICS.unlink()
-    mir = run(4, "c")
+    mir = run(6, "c")
     print("   ", mir)
 
     ref_val = ref.get("val") or 0
     checks = {
         "b_adimlari_devam_etti": bool(resumed.get("steps") and min(resumed["steps"]) >= 3),
-        "c_mirror_yuklendi": "error" not in mir,
+        "c_mirror_kullanildi": bool(mir.get("mirror_used")),
+        "c_adimlari_devam_etti": bool(mir.get("steps")) and max(mir["steps"]) == 6,
         "b_val_referansa_yakin": bool(resumed.get("val")) and abs(resumed["val"] - ref_val) < 0.15,
-        "c_val_referansa_yakin": bool(mir.get("val")) and abs(mir["val"] - ref_val) < 0.15,
         "optimizer_rng_sampler_payloadda": all([
             payload["optimizer_param_gruplari_var"], payload["rng_torch"],
             payload["rng_cuda"], payload["rng_python"], payload["batcher_rng"]]),

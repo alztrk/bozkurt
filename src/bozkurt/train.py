@@ -621,6 +621,13 @@ def _restore_latest_valid_mirror(output: Path, mirror_dir: Path) -> Path | None:
         temporary = output.with_suffix(output.suffix + ".tmp")
         shutil.copyfile(copy_path, temporary)
         temporary.replace(output)
+        # coklu dosya formatlarinin yan parcalari da geri yuklenir
+        for suffix in (".json", ".sha256"):
+            companion = copy_path.with_suffix(suffix)
+            if companion.exists():
+                tmp = output.with_suffix(suffix + ".tmp")
+                shutil.copyfile(companion, tmp)
+                tmp.replace(output.with_suffix(suffix))
         print(f"Mirror'dan checkpoint geri yuklendi: {copy_path}", flush=True)
         return output
     return None
@@ -643,6 +650,14 @@ def _mirror_checkpoint(source: Path, mirror_dir: Path, step: int, keep: int,
     temporary = target.with_suffix(".pt.tmp")
     shutil.copyfile(source, temporary)
     temporary.replace(target)
+    # coklu dosya formatlari (safetensors: .json + .sha256) birlikte aynalanir
+    for suffix in (".json", ".sha256"):
+        companion = source.with_suffix(suffix)
+        if companion.exists():
+            dest = target.with_suffix(suffix)
+            dest_tmp = dest.with_suffix(dest.suffix + ".tmp")
+            shutil.copyfile(companion, dest_tmp)
+            dest_tmp.replace(dest)
     sidecar = target.with_suffix(".pt.sha256")
     side_tmp = sidecar.with_suffix(".sha256.tmp")
     side_tmp.write_text(f"{_sha256_file(target)}  {target.name}\n", encoding="utf-8")
@@ -650,7 +665,8 @@ def _mirror_checkpoint(source: Path, mirror_dir: Path, step: int, keep: int,
     copies = sorted(mirror_dir.glob(f"{stem}-step*.pt"))
     for stale in copies[:-keep] if keep > 0 else copies:
         stale.unlink(missing_ok=True)
-        stale.with_suffix(".pt.sha256").unlink(missing_ok=True)
+        for suffix in (".pt.sha256", ".json", ".sha256"):
+            stale.with_suffix(suffix).unlink(missing_ok=True)
     return target
 
 
@@ -987,6 +1003,14 @@ def train(settings: TrainSettings) -> Path:
                 os.link(settings.output, snapshot)
             except OSError:
                 shutil.copyfile(settings.output, snapshot)
+            for suffix in (".json", ".sha256"):
+                companion = settings.output.with_suffix(suffix)
+                if companion.exists():
+                    snap_companion = snapshot.with_suffix(suffix)
+                    try:
+                        os.link(companion, snap_companion)
+                    except OSError:
+                        shutil.copyfile(companion, snap_companion)
         except Exception as exc:  # noqa: BLE001
             _mirror_failed(step, exc)
             return
@@ -1002,6 +1026,8 @@ def train(settings: TrainSettings) -> Path:
                 _mirror_failed(step, exc)
             finally:
                 snapshot.unlink(missing_ok=True)
+                for suffix in (".json", ".sha256"):
+                    snapshot.with_suffix(suffix).unlink(missing_ok=True)
 
         mirror_executor.submit(_job)
     response_marker = None
@@ -1746,6 +1772,10 @@ def main() -> None:
         auto_resume=args.auto_resume,
         resume=args.resume, init_from=args.init_from,
     )
+    if settings.checkpoint_format == "safetensors":
+        # safetensors yazici uzantiyi .safetensors'a cevirir; ayna ve
+        # resume ayni yolu kullansin diye cikti adi burada hizalanir.
+        settings.output = settings.output.with_suffix(".safetensors")
     output = train(settings)
     print(f"tamam: {output}")
 
