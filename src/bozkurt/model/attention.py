@@ -31,6 +31,26 @@ def _window_mask_mod(window_size: int):
 
     return mask_mod
 
+
+def _expand_kv(key: Tensor, value: Tensor, n_heads: int) -> tuple[Tensor, Tensor]:
+    """GQA icin KV baslarini SDPA'nin hizli cekirdeklerine hazirla.
+
+    Olculdu (RTX 3060, torch 2.11+cu128, Windows, bf16, B8 H8 KV4 T512 D64):
+    `enable_gqa=True` yogun girdide math backend'e dusuyor (5,78 ms), KV
+    genisletilince mem-efficient cekirdek calisiyor (0,15 ms, ~38x). Genisletme
+    yalnizca KV uzerindedir ve Q'ya gore kucuktur (KV = Q / tekrar sayisi).
+    """
+    kv_heads = key.shape[1]
+    if kv_heads == n_heads:
+        return key, value
+    if n_heads % kv_heads:
+        raise ValueError(f"n_heads {n_heads} n_kv_heads {kv_heads} ile tam bolunmeli")
+    repeat = n_heads // kv_heads
+    return (
+        key.repeat_interleave(repeat, dim=1),
+        value.repeat_interleave(repeat, dim=1),
+    )
+
 KeyValue = tuple[Tensor, Tensor]
 
 
@@ -504,11 +524,10 @@ class SelfAttention(nn.Module):
         else:
             key = key_pre
 
-        enable_gqa = self.n_kv_heads != self.n_heads
+        key, value_all = _expand_kv(key, value_all, self.n_heads)
         if key_padding_mask is None and seq_len == 1:
             attended = F.scaled_dot_product_attention(
                 query, key, value_all, dropout_p=0.0, is_causal=False,
-                enable_gqa=enable_gqa,
             )
         else:
             key_pos = torch.arange(total_presented, device=device).view(1, 1, 1, -1)
@@ -519,7 +538,7 @@ class SelfAttention(nn.Module):
                 mask = mask & key_padding_mask
             attended = F.scaled_dot_product_attention(
                 query, key, value_all, attn_mask=mask, dropout_p=0.0,
-                is_causal=False, enable_gqa=enable_gqa,
+                is_causal=False,
             )
         if self.gate_proj is not None:
             gate = torch.sigmoid(self.gate_proj(x)).transpose(1, 2).unsqueeze(-1)
@@ -674,14 +693,14 @@ class SelfAttention(nn.Module):
         total_len = key.shape[2]
         enable_gqa = self.n_kv_heads != self.n_heads
         if key_padding_mask is None and self.window_size is None and absolute_offset == 0:
+            k, v = _expand_kv(key, value, self.n_heads)
             return F.scaled_dot_product_attention(
-                query, key, value, dropout_p=0.0, is_causal=True,
-                enable_gqa=enable_gqa,
+                query, k, v, dropout_p=0.0, is_causal=True,
             )
         if key_padding_mask is None and self.window_size is None and seq_len == 1:
+            k, v = _expand_kv(key, value, self.n_heads)
             return F.scaled_dot_product_attention(
-                query, key, value, dropout_p=0.0, is_causal=False,
-                enable_gqa=enable_gqa,
+                query, k, v, dropout_p=0.0, is_causal=False,
             )
         if (
             self.window_backend == "flex"
@@ -744,7 +763,7 @@ class SelfAttention(nn.Module):
     ) -> Tensor:
         seq_len = query.shape[2]
         total_len = key.shape[2]
-        enable_gqa = self.n_kv_heads != self.n_heads
+        key, value = _expand_kv(key, value, self.n_heads)
         # Saklanan anahtarlar mutlak konumlarda: en eskisi offset - stored_past_len.
         key_start = absolute_offset - stored_past_len
         positions = key_start + torch.arange(total_len, device=query.device)
@@ -761,7 +780,6 @@ class SelfAttention(nn.Module):
                 attn_mask=allowed,
                 dropout_p=0.0,
                 is_causal=False,
-                enable_gqa=enable_gqa,
             )
         return F.scaled_dot_product_attention(
             query,
@@ -770,5 +788,4 @@ class SelfAttention(nn.Module):
             attn_mask=allowed.view(1, 1, seq_len, total_len),
             dropout_p=0.0,
             is_causal=False,
-            enable_gqa=enable_gqa,
         )

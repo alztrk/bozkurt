@@ -346,3 +346,19 @@ koşunun medyanı. base = 10 koşunun medyanı. 200 adımda aralık içi saçıl
 - Tekrar turu (2. ABBA) çöpe atıldı: aynı anda başka bir süreç (`learn_eff_pilot.py`, PID 3228)
   GPU'yu kullanıyordu ve base dahil tüm kollar 15-18k tok/s'ye düştü. Süreç başka oturumun işi
   olduğu için durdurulmadı; ilk turun verisi temiz GPU'da alındı.
+
+## GQA hizli yol duzeltmesi (olculdu, 2026-12-21)
+
+Sorun: SDPA nable_gqa=True + yogun girdi bu PyTorch derlemesinde (Windows, flash
+attention yok) math backend'e dusuyordu. Mikro olcum (RTX 3060, bf16, B8 H8 KV4 T512 D64):
+math 5,78 ms vs KV genisletilmis 0,15 ms (~38x). Fused cekirdekler yogun girdide
+q/k/v ayni bas sayisini istiyor; cozum kucuk KV genisletmesi (repeat_interleave).
+
+Uctan uca mimari matrisi (50M, seq 512, 300 adim, 3 seed, bf16):
+- duzeltme oncesi GQA: 4.364 tok/s (MHA 10.150)
+- duzeltme sonrasi GQA: 8.619 tok/s, VRAM 1419 MB, KV 18,9 MB, val 7,8582
+- MHA: 10.021 tok/s, VRAM 1522 MB, KV 37,7 MB, val 7,9145
+
+Karar: GQA kalite esit ama egitimde ~%14 yavas (genisletme kopyasi attention
+tasarrufundan buyuk); yalniz inference KV cache'ini yariya indiriyor. Kullanici
+kuralina gore varsayilan MHA kalir; GQA n_kv_heads ile acilabilir.
