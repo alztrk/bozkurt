@@ -1,22 +1,24 @@
 """Colab web notebook'unda calistirilacak hucre (A100 vb. hazir oturum icin).
 
 Kullanim:
-  1. Colab'da soldaki anahtar simgesi -> Secrets -> HF_TOKEN adinda secret ekle
-     (https://huggingface.co/settings/tokens - "write" yetkili token).
-  2. Bu hucreyi notebook'a yapistir ve calistir.
-  3. Egitim arka planda baslar; ilerlemek icin asagidaki STATUS hucrelerini
-     kullanabilirsin (ya da CLI'dan vm_status.py).
+  1. Bu hucreyi notebook'a yapistir ve calistir.
+  2. Istenen HF token'ini gir (https://huggingface.co/settings/tokens -
+     "write" yetkili token; gizli sekilde okunur, notebook'a yazilmaz).
+  3. Egitim arka planda baslar; ilerlemek icin asagidaki DURUM hucresini
+     kullanabilirsin.
 
 Egitim oturum boyunca arka planda surer; checkpointler 10 dk'da bir HF
 private repoya yazilir, oturum dusse bile kaldigi yerden devam eder.
 """
+import getpass
 import os
 import subprocess
 import sys
 
-from google.colab import userdata  # noqa: E402 - yalniz Colab'da var
-
-os.environ["HF_TOKEN"] = userdata.get("HF_TOKEN")
+TOKEN = getpass.getpass("HF_TOKEN (write yetkili): ").strip()
+if not TOKEN:
+    raise SystemExit("token gerekli")
+os.environ["HF_TOKEN"] = TOKEN
 os.environ["BOZKURT_SF_BUILD"] = "1"
 
 ROOT = "/content/bozkurt"
