@@ -22,13 +22,16 @@ DATA_DIR = Path("/content/data")
 BUNDLE = Path("/content/colab_train_bundle.zip")
 
 DATA_REPO = "alztrk/bozkurt-v7-tokenized"
-CKPT_REPO = "alztrk/bozkurt-50m-pretrain"
+CKPT_REPO = os.environ.get("CKPT_REPO", "alztrk/bozkurt-50m-pretrain")
 HF_TOKEN = os.environ.get("HF_TOKEN", "")
 
-MODEL_SIZE = "50m"
-TOTAL_STEPS = 244141          # 1.0B token / 4096 token-adim
-BATCH_SIZE = 8
-SEQ_LEN = 512
+MODEL_SIZE = os.environ.get("TRAIN_MODEL_SIZE", "50m")
+TOTAL_STEPS = int(os.environ.get("TRAIN_STEPS", "244141"))
+BATCH_SIZE = int(os.environ.get("TRAIN_BATCH_SIZE", "8"))
+SEQ_LEN = int(os.environ.get("TRAIN_SEQ_LEN", "512"))
+LEARNING_RATE = os.environ.get("TRAIN_LR", "1e-3")
+WARMUP = int(os.environ.get("TRAIN_WARMUP", "1000"))
+COMPILE = os.environ.get("TRAIN_COMPILE", "0") == "1"
 
 OUTPUT = WORK / "50m_pretrain.pt"
 MIRROR = WORK / "mirror"
@@ -141,9 +144,9 @@ def main() -> int:
             "--optimizer", "schedule_free",
             "--native-sf",
             "--embedding-scale", "sqrt_d",
-            "--learning-rate", "1e-3",
+            "--learning-rate", LEARNING_RATE,
             "--sf-beta1", "0.9", "--sf-beta2", "0.998",
-            "--warmup-steps", "1000",
+            "--warmup-steps", str(WARMUP),
             "--rope-cache",
             "--eval-interval", str(interval),
             "--eval-batches", "10",
@@ -153,6 +156,8 @@ def main() -> int:
             "--checkpoint-mirror-keep", "2",
             "--auto-resume",
         ]
+        if COMPILE:
+            cmd += ["--compile", "--compile-mode", "default"]
         log("egitim baslatiliyor: " + " ".join(cmd[3:9]))
         with open(TRAIN_LOG, "ab") as logf:
             proc = subprocess.Popen(
