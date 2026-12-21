@@ -99,3 +99,13 @@ yeniden hesaplanmalidir.)
 - GQA: 50M'de secildi mi? Hayir - %14 yavas (olculdu).
 - Fused SwiGLU uctan uca: +%3,4, VRAM -0,14 GiB (ABBA, 200 adim, olculdu).
 - GQA SDPA hizli yol duzeltmesi: op duzeyinde 5,78 -> 0,15 ms (olculdu).
+
+## Uretim A/B dogrulamasi (RTX 3060, 220 adim, warmup 20, ABBA, 2026-12-21)
+
+| Model | Baseline (AdamW+WSD+linear gomme, lr 3e-3) | SF+native+sqrt_d (lr 1e-3) | Oran | Loss (base -> SF) |
+| --- | ---: | ---: | ---: | --- |
+| 50M | 27.138 tok/s | 26.778 tok/s | 0,987 | 6,091/6,129 -> 5,824/5,846 |
+| 150M | 11.439 tok/s | 11.511 tok/s | 1,006 | 6,502/6,525 -> 6,340/6,368 |
+
+Okuma: throughput esit (gurultu icinde) ve VRAM esit; ayni token butcesinde SF loss'u belirgin dusuk.
+Native SF adimi dogrulandi: sf_step_backend=native, 80/80 kabul (sessiz fallback yok).
