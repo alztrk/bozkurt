@@ -9,6 +9,7 @@ import math
 import sys
 from pathlib import Path
 
+import pytest
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,3 +76,22 @@ def test_scale_is_d_model_exponent():
         scaled = model.token_embedding(ids)
     torch.testing.assert_close(scaled, raw * math.pow(32, 0.25),
                                atol=0, rtol=0)
+
+
+def test_embedding_scale_config_matches_legacy_sqrt_d_flag():
+    ids = torch.randint(0, 64, (3, 8))
+    torch.manual_seed(0)
+    legacy = _model(scale_embedding_by_sqrt_d=True)
+    torch.manual_seed(0)
+    modern = _model(embedding_scale="sqrt_d")
+    with torch.no_grad():
+        torch.testing.assert_close(modern(ids), legacy(ids), atol=0, rtol=0)
+
+
+def test_embedding_scale_exponents_and_conflict():
+    assert _config().embedding_scale_exponent is None
+    assert _config(embedding_scale="sqrt_d").embedding_scale_exponent == 0.5
+    assert _config(embedding_scale="linear").embedding_scale_exponent == 1.0
+    assert _config(scale_embedding_by_sqrt_d=True).embedding_scale_exponent == 0.5
+    with pytest.raises(ValueError):
+        _config(scale_embedding_by_sqrt_d=True, embedding_scale="linear")

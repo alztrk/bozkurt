@@ -7,6 +7,7 @@ adimi geri yukler; --init-from yalnizca agirliklari alir (yeni asama baslangici)
 import argparse
 import json
 import math
+import os
 import pickle
 import random
 import sys
@@ -31,6 +32,7 @@ from bozkurt.dataset import TokenBatcher, load_shards, split_train_validation
 from bozkurt.dataset.native_batcher import NativeTokenBatcher, available as native_batcher_available
 from bozkurt.model.transformer import CausalTransformer
 from bozkurt.model.ternary import QuantizedLinear, _row_alpha
+from bozkurt.optimizer import ScheduleFreeAdamW, set_native_step
 
 
 @dataclass(slots=True)
@@ -62,6 +64,14 @@ class TrainSettings:
     muon_lr: float = 0.02
     muon_ns: str = "quintic"
     weight_decay: float = 0.01
+    # Schedule-Free (yalniz optimizer_name == "schedule_free" iken kullanilir).
+    sf_beta1: float = 0.9
+    sf_beta2: float = 0.998
+    sf_r: float = 0.0
+    sf_weight_lr_power: float = 2.0
+    native_sf: bool = False
+    # Gomme cikti olcegi: none | sqrt_d | linear.
+    embedding_scale: str = "none"
     quant_anneal_steps: int = 0
     quant_snap: float = 0.0
     mtp_weight: float = 0.0
@@ -214,6 +224,135 @@ def apply_completion_mask_targets(targets: torch.Tensor, mask: torch.Tensor) -> 
 LR_SCHEDULES = ("cosine", "linear", "wsd")
 WSD_DECAYS = ("exponential", "linear")
 SEQ_BATCH_MODES = ("constant-tokens", "constant-batch")
+OPTIMIZER_CHOICES = ("adamw", "normuon", "schedule_free")
+EMBEDDING_SCALES = ("none", "sqrt_d", "linear")
+_NATIVE_SF_DIR = (
+    Path(__file__).resolve().parents[2] / "native" / "cuda" / "schedulefree"
+)
+
+
+@dataclass
+class NativeStepStats:
+    """Native SF adiminin gercek kullanim sayaclari (dürüst raporlama icin)."""
+
+    calls: int = 0
+    accepted: int = 0
+
+
+def _load_sf_ops():
+    """native/cuda/schedulefree/sf_ops modulunu yukler; yoksa None."""
+    if not _NATIVE_SF_DIR.exists():
+        return None
+    import importlib
+
+    added = str(_NATIVE_SF_DIR) not in sys.path
+    if added:
+        sys.path.insert(0, str(_NATIVE_SF_DIR))
+    try:
+        return importlib.import_module("sf_ops")
+    except Exception:  # noqa: BLE001 - uzanti yoksa saf PyTorch yolu
+        return None
+    finally:
+        if added:
+            sys.path.remove(str(_NATIVE_SF_DIR))
+
+
+def native_sf_requested(cli_flag: bool) -> bool:
+    """--native-sf bayragi veya BOZKURT_SF_NATIVE ortam degiskeni."""
+    return bool(cli_flag) or os.environ.get(
+        "BOZKURT_SF_NATIVE", "").strip().lower() in ("1", "true", "yes")
+
+
+def configure_schedulefree_native(
+    enabled: bool,
+) -> tuple[str, NativeStepStats | None]:
+    """Native SF adimini baglar; (rapor yolu, sayaclar) dondurur.
+
+    Uzanti yoksa acikca uyari verir ve PyTorch yoluna duser; bu durumda
+    "native" raporlanmaz. Uzanti varsa ilk adimdan sonra gercek kabul
+    sayacina gore "native"/"pytorch" olarak kesinlesir (baslangicta
+    "pending").
+    """
+    if not enabled:
+        set_native_step(None)
+        return "pytorch", None
+    sf_ops = _load_sf_ops()
+    if sf_ops is None:
+        print(
+            "UYARI: native Schedule-Free uzantisi bulunamadi "
+            f"({_NATIVE_SF_DIR}); PyTorch optimizer yolu kullanilacak.",
+            file=sys.stderr, flush=True,
+        )
+        set_native_step(None)
+        return "pytorch", None
+    try:
+        available = bool(sf_ops.available())
+    except Exception as exc:  # noqa: BLE001 - yukleme hatasi fallback
+        available = False
+        error: object = exc
+    else:
+        error = sf_ops.load_error() if hasattr(sf_ops, "load_error") else None
+    if not available:
+        print(
+            f"UYARI: native Schedule-Free uzantisi yuklenemedi ({error}); "
+            "PyTorch optimizer yolu kullanilacak.",
+            file=sys.stderr, flush=True,
+        )
+        set_native_step(None)
+        return "pytorch", None
+    stats = NativeStepStats()
+    base_step = sf_ops.native_step
+
+    def counting_step(*args, **kwargs) -> bool:
+        stats.calls += 1
+        accepted = bool(base_step(*args, **kwargs))
+        stats.accepted += int(accepted)
+        return accepted
+
+    set_native_step(counting_step)
+    return "pending", stats
+
+
+def assert_fp32_optimizer_state(optimizer, model=None) -> None:
+    """Parametreler ve optimizer state'inin fp32 kaldigini dogrular.
+
+    Karisik hassasiyet (bf16 autocast) yalnizca aktivasyonlari etkiler;
+    agirliklar ve moment tamponlari fp32 kalmali (native kernel de bunu
+    gerektirir).
+    """
+    if model is not None:
+        for name, parameter in model.named_parameters():
+            if parameter.dtype != torch.float32:
+                raise AssertionError(
+                    f"parametre fp32 degil: {name} ({parameter.dtype})")
+    for group in optimizer.param_groups:
+        for parameter in group["params"]:
+            for key, value in optimizer.state.get(parameter, {}).items():
+                if (torch.is_tensor(value) and value.is_floating_point()
+                        and value.dtype != torch.float32):
+                    raise AssertionError(
+                        f"optimizer state fp32 degil: {key} ({value.dtype})")
+
+
+def export_inference_weights(model, optimizer=None) -> dict[str, torch.Tensor]:
+    """Cikarim icin agirlik kopyasi; Schedule-Free'de x (ortalama) noktasi.
+
+    Model ve optimizer durumu disariya sizmaz: eval'e gecici gecilir ve
+    egitim modundaysa geri donulur.
+    """
+    schedule_free = isinstance(optimizer, ScheduleFreeAdamW)
+    was_training = bool(
+        schedule_free and optimizer.param_groups[0].get("train_mode"))
+    if schedule_free:
+        optimizer.eval()
+    try:
+        return {
+            name: tensor.detach().clone()
+            for name, tensor in model.state_dict().items()
+        }
+    finally:
+        if schedule_free and was_training:
+            optimizer.train()
 
 
 def _linear_warmup(step: int, settings: TrainSettings) -> float:
@@ -528,6 +667,10 @@ def _resolve_config(settings: TrainSettings) -> ModelConfig:
         # egitim checkpoint config'ini kuculmez (baglam modeli config'te kalir).
     if settings.gradient_checkpointing:
         config = replace(config, gradient_checkpointing=True)
+    if settings.embedding_scale not in EMBEDDING_SCALES:
+        raise ValueError(f"bilinmeyen embedding_scale: {settings.embedding_scale}")
+    if settings.embedding_scale != "none":
+        config = replace(config, embedding_scale=settings.embedding_scale)
     return config
 
 
@@ -548,6 +691,10 @@ def train(settings: TrainSettings) -> Path:
         raise ValueError("steps/batch_size pozitif olmali")
     if settings.lr_schedule not in LR_SCHEDULES:
         raise ValueError(f"bilinmeyen lr_schedule: {settings.lr_schedule}")
+    if settings.optimizer_name not in OPTIMIZER_CHOICES:
+        raise ValueError(f"bilinmeyen optimizer_name: {settings.optimizer_name}")
+    if settings.embedding_scale not in EMBEDDING_SCALES:
+        raise ValueError(f"bilinmeyen embedding_scale: {settings.embedding_scale}")
     if settings.wsd_decay not in WSD_DECAYS:
         raise ValueError(f"bilinmeyen wsd_decay: {settings.wsd_decay}")
     if settings.seq_batch_mode not in SEQ_BATCH_MODES:
@@ -668,6 +815,19 @@ def train(settings: TrainSettings) -> Path:
         )
         quant_scale = config.quant_lr_scale if config.ternary_weights else 1.0
         lr_scales = [settings.muon_lr / settings.learning_rate * quant_scale, 1.0, 1.0]
+    elif settings.optimizer_name == "schedule_free":
+        # Schedule-Free: harici LR programi yok; warmup optimizer'in kendi
+        # warmup_steps'iyle yapilir (uretim tarifi ~1000).
+        optimizer = ScheduleFreeAdamW(
+            model.parameters(),
+            lr=settings.learning_rate,
+            betas=(settings.sf_beta1, settings.sf_beta2),
+            weight_decay=settings.weight_decay,
+            warmup_steps=settings.warmup_steps,
+            r=settings.sf_r,
+            weight_lr_power=settings.sf_weight_lr_power,
+        )
+        lr_scales = [1.0]
     elif config.ternary_weights:
         embed_id = id(model.token_embedding.weight)
         quant_params, other_params = [], []
@@ -694,6 +854,14 @@ def train(settings: TrainSettings) -> Path:
             fused=(device.type == "cuda"),
         )
 
+    schedule_free_active = isinstance(optimizer, ScheduleFreeAdamW)
+    sf_backend = "pytorch"
+    sf_native_stats = None
+    if schedule_free_active:
+        sf_backend, sf_native_stats = configure_schedulefree_native(settings.native_sf)
+    else:
+        set_native_step(None)
+
     start_step = 0
     tokens_processed = 0
     restored_batcher_state = None
@@ -716,6 +884,9 @@ def train(settings: TrainSettings) -> Path:
         restored_phase_index = int(saved_settings.get("seq_phase_index", 0))
         model.load_state_dict(payload["model"])
         optimizer.load_state_dict(payload["optimizer"])
+        if schedule_free_active:
+            # Checkpoint eval (x) modunda kaydedilir; egitim y (gradyan) noktasindan surer.
+            optimizer.train()
         start_step = int(payload["step"])
         tokens_processed = int(payload["tokens_processed"])
         random.setstate(payload["rng_python"])
@@ -959,6 +1130,10 @@ def train(settings: TrainSettings) -> Path:
         "seed": settings.seed, "resume": bool(settings.resume),
         "init_from": bool(settings.init_from),
         "lr_schedule": settings.lr_schedule,
+        "lr_schedule_applied": "none" if schedule_free_active else settings.lr_schedule,
+        "optimizer": settings.optimizer_name,
+        "sf_step_backend": sf_backend,
+        "embedding_scale": config.embedding_scale,
         "seq_schedule": settings.seq_schedule,
         "seq_batch_mode": settings.seq_batch_mode,
     })
@@ -991,6 +1166,8 @@ def train(settings: TrainSettings) -> Path:
         # Validation: temsilci stream pencereleri, her olcumde ayni sabit tohumlu
         # orneklem (reset) - dokuman-baslangici yanliligi yok. Her uzunluk ayri
         # raporlanir; boylece sabit ve progressive kosular ayni olcutle karsilastirilir.
+        if schedule_free_active:
+            optimizer.eval()  # dogrulama ortalama x agirliklariyla
         model.eval()
         measured: list[float] = []
         for length in validation_lengths:
@@ -1061,6 +1238,8 @@ def train(settings: TrainSettings) -> Path:
                 "validation_loss": mean_loss, "tokens_processed": tokens_processed,
             })
         model.train()
+        if schedule_free_active:
+            optimizer.train()  # egitim y (gradyan) noktasindan surer
 
     def checkpoint_payload(step: int) -> dict:
         return {
@@ -1089,12 +1268,27 @@ def train(settings: TrainSettings) -> Path:
                 "muon_ns": settings.muon_ns,
                 "weight_decay": settings.weight_decay,
                 "lr_schedule": settings.lr_schedule,
+                "embedding_scale": config.embedding_scale,
+                "sf_step_backend": sf_backend,
                 "seq_schedule": settings.seq_schedule,
                 "seq_batch_mode": settings.seq_batch_mode,
                 "seq_phase_index": current_phase_index,
                 "batcher_weights_version": 2,  # pencere-sayisi agirliklari (bkz. batcher)
             },
         }
+
+    def save_checkpoint(step: int) -> None:
+        # Schedule-Free checkpoint'i eval (x = ortalama) agirliklariyla yazilir;
+        # state_dict tensorleri parametrelerle ayni bellegi paylastigi icin
+        # train() geri donusu yazimdan SONRA yapilir. Resume train() ile doner.
+        if schedule_free_active:
+            optimizer.eval()
+        try:
+            _save_checkpoint(settings.output, checkpoint_payload(step),
+                             safetensors=settings.checkpoint_format == "safetensors")
+        finally:
+            if schedule_free_active:
+                optimizer.train()
 
     # Kumülatif sonluluk bayraklari: senkron olmadan birikir, log/checkpoint'te tek seferde okunur.
     loss_ok = torch.ones((), device=device)
@@ -1139,9 +1333,15 @@ def train(settings: TrainSettings) -> Path:
                         current_batch_size * current_seq_len * settings.gradient_accumulation
                     ),
                 })
-        lr = _lr_at(step - 1, settings)
-        for group, scale in zip(optimizer.param_groups, lr_scales):
-            group["lr"] = lr * scale
+        if schedule_free_active:
+            # Sabit program: harici LR scheduler uygulanmaz. Warmup
+            # optimizer'in kendi warmup_steps'iyle yapilir.
+            optimizer.train()
+            lr = settings.learning_rate
+        else:
+            lr = _lr_at(step - 1, settings)
+            for group, scale in zip(optimizer.param_groups, lr_scales):
+                group["lr"] = lr * scale
         if settings.quant_anneal_steps > 0:
             anneal_t = min(1.0, step / settings.quant_anneal_steps)
             for module in raw_model.modules():
@@ -1256,6 +1456,27 @@ def train(settings: TrainSettings) -> Path:
                 "optimizer guncellemesi atlandi, onceki checkpoint korunuyor"
             )
         optimizer.step()
+        if sf_native_stats is not None and sf_backend == "pending":
+            # Gercek kabul sayacina gore raporla: native reddettiyse "native" denmez.
+            sf_backend = "native" if sf_native_stats.accepted > 0 else "pytorch"
+            metrics.write({
+                "event": "sf_step_backend", "step": step, "backend": sf_backend,
+                "native_calls": sf_native_stats.calls,
+                "native_accepted": sf_native_stats.accepted,
+            })
+            if sf_native_stats.accepted == 0:
+                # Reddin nedeni (cihaz/dtype) adimlar arasinda degismez; bosuna
+                # parametre basina cagri yapmayi surdurme.
+                set_native_step(None)
+                print(
+                    "UYARI: native Schedule-Free adimi hicbir parametrede kabul "
+                    "edilmedi (cihaz/dtype uygun degil); PyTorch yolu kullanildi.",
+                    file=sys.stderr, flush=True,
+                )
+        if settings.precision == "bf16" and step == start_step + 1:
+            # Karisik hassasiyet altinda agirliklar ve optimizer state fp32 kalmali.
+            assert_fp32_optimizer_state(optimizer, raw_model)
+            metrics.write({"event": "fp32_state_check", "step": step, "status": "ok"})
         for module in raw_model.modules():
             if isinstance(module, QuantizedLinear):
                 module.update_ema()
@@ -1274,7 +1495,10 @@ def train(settings: TrainSettings) -> Path:
             record = {
                 "event": "train", "step": step,
                 "loss": loss_value,
-                "learning_rate": lr,
+                "learning_rate": (
+                    optimizer.param_groups[0].get("scheduled_lr", lr)
+                    if schedule_free_active else lr
+                ),
                 "gradient_norm_pre_clip": grad_norm_value,
                 "tokens_processed": tokens_processed,
                 "tokens_per_second": interval_tokens / elapsed,
@@ -1299,8 +1523,7 @@ def train(settings: TrainSettings) -> Path:
         if settings.checkpoint_interval > 0 and step % settings.checkpoint_interval == 0:
             if float(loss_ok.item()) == 0.0 or float(grad_ok.item()) == 0.0:
                 raise RuntimeError(f"sonlu olmayan deger; checkpoint kaydedilmedi (adim {step})")
-            _save_checkpoint(settings.output, checkpoint_payload(step),
-                             safetensors=settings.checkpoint_format == "safetensors")
+            save_checkpoint(step)
             maybe_mirror(step)
 
     if batch_queue is not None:
@@ -1309,14 +1532,16 @@ def train(settings: TrainSettings) -> Path:
     if profiler is not None:
         profiler.__exit__(None, None, None)
         print(profiler.key_averages().table(sort_by="self_cuda_time_total", row_limit=30))
-    _save_checkpoint(settings.output, checkpoint_payload(settings.steps),
-                     safetensors=settings.checkpoint_format == "safetensors")
+    save_checkpoint(settings.steps)
     maybe_mirror(settings.steps)
     if mirror_executor is not None:
         mirror_executor.shutdown(wait=True)
         if mirror_failures:
             raise RuntimeError(
                 "checkpoint aynalama basarisizliklari: " + "; ".join(mirror_failures))
+    if sf_native_stats is not None:
+        # Global hook'u temizle: ayni surecte sonraki kosular saf PyTorch baslasin.
+        set_native_step(None)
     return settings.output
 
 
@@ -1376,7 +1601,19 @@ def main() -> None:
     parser.add_argument("--quant-debias", action="store_true")
     parser.add_argument("--ternary-plus", action="store_true",
                         help="Ternary++ preseti (SubLN+debias+EMA+EWGS; --quant-scheme ile sema)")
-    parser.add_argument("--optimizer", choices=("adamw", "normuon"), default="adamw")
+    parser.add_argument("--optimizer", choices=("adamw", "normuon", "schedule_free"),
+                        default="adamw")
+    parser.add_argument("--native-sf", action="store_true",
+                        help="Schedule-Free native CUDA adimini kullan "
+                             "(uzanti yoksa uyariyla PyTorch yoluna duser)")
+    parser.add_argument("--sf-beta1", type=float, default=0.9,
+                        help="Schedule-Free birinci moment katsayisi")
+    parser.add_argument("--sf-beta2", type=float, default=0.998,
+                        help="Schedule-Free ikinci moment katsayisi (uretim tarifi 0,998)")
+    parser.add_argument("--embedding-scale", choices=("none", "sqrt_d", "linear"),
+                        default="none",
+                        help="Gomme cikti olcegi: none | sqrt_d (d^0.5) | linear (d); "
+                             "uretim icin sqrt_d")
     parser.add_argument("--muon-lr", type=float, default=0.02)
     parser.add_argument("--muon-ns", choices=("quintic", "cubic"), default="quintic",
                         help="NS ortogonalizasyon bicimi (cubic: arXiv:2606.00371)")
@@ -1458,6 +1695,7 @@ def main() -> None:
             rope_cache=args.rope_cache,
             loop_detach_between=args.loop_detach_between,
         )
+    native_sf = native_sf_requested(args.native_sf)
     settings = TrainSettings(
         data_dir=args.data, output=args.output, steps=args.steps,
         vocab=args.vocab, index_manifest=args.index_manifest,
@@ -1488,6 +1726,10 @@ def main() -> None:
         optimizer_name=args.optimizer,
         muon_lr=args.muon_lr,
         muon_ns=args.muon_ns,
+        sf_beta1=args.sf_beta1,
+        sf_beta2=args.sf_beta2,
+        native_sf=native_sf,
+        embedding_scale=args.embedding_scale,
         weight_decay=args.weight_decay,
         quant_anneal_steps=args.quant_anneal_steps,
         quant_snap=args.quant_snap,
