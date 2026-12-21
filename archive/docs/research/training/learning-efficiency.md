@@ -672,6 +672,40 @@ Doğruluk ve dayanıklılık:
 - **Varsayılan**: pilot uzantı varsa native adımı otomatik açar
   (`--no-native-sf` kapatır, `--native-sf` zorlar).
 
+### 4.19 P1: 50M-token uzun eğitim (50M model, seq 256, batch 8)
+
+Üç aday, aynı veri sırası/tokenizer/doğrulama, 24.414 adım = 50,0M token
+(eğitim havuzunun ~3 epoch'u; doğrulama ayrı). Tek seed ön eleme:
+
+| aday | val loss | BPB | TR BPB | EN BPB | tok/sn | duvar s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| SF + √d (native) | **3,8417** | **1,5398** | 1,3186 | 1,7055 | 28.369 | 1768 |
+| SF + √d + ilerlemeli bağlam | 3,8494 | 1,5428 | 1,3302 | 1,7158 | 21.995 | 2279 |
+| AdamW WSD + d^1 | 4,1044 | 1,6451 | 1,4369 | 1,7965 | 23.737 | 2113 |
+
+İlerlemeli bağlam eşit kalitede (0,008 nat, gürültü) ama %22 daha yavaş;
+eşit GPU süresinde geride kaldığı için finalist doğrulamasına alınmadı.
+WSD tek farklı optimizer olarak 0,26 nat geride.
+
+Üç seed (17 / 1017 / 2017, aynı bütçe):
+
+| aday | val loss (3 seed) | std | BPB | TR BPB | EN BPB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SF + √d (native) | **3,9112** | 0,0636 | **1,5428** | 1,3737 | 1,7131 |
+| AdamW WSD + d^1 | 4,1695 | 0,0626 | 1,6445 | 1,4918 | 1,7933 |
+
+Okuma:
+
+- 0,258 nat fark, seed standart sapmasının ~4 katı ve ortalamanın standart
+  hatasının (~0,036) ~7 katı: Schedule-Free + √d 50M-token rejiminde de
+  WSD'den belirgin şekilde iyi.
+- Aynı zamanda %19 daha hızlı (28,4k vs 23,7k tok/sn): eşit token ve eşit
+  GPU süresinde avantaj aynı yönde.
+- İlerlemeli bağlam uzun koşuda da kazanç getirmedi; kısa bütçedeki P5
+  sonucuyla tutarlı.
+- Aynı seed'de 10M token 4,3749 → 50M token 3,8417: doğrulama kaybı ~3
+  epoch sonrası da düşmeye devam etti; bu bütçede aşırı öğrenme işareti yok.
+
 ## 5. Sonuç ve öneriler
 
 1. **Eşit token/FLOP:** NorMuon@0,002 en iyi optimizer (50M: 6,05 vs AdamW
@@ -707,6 +741,9 @@ Doğruluk ve dayanıklılık:
     1,9497 vs 1,9500); önceki pozitif bulgu tekrarlanmadı.
 15. **Native Schedule-Free:** optimizer payı %20,1 → %7,4; bit düzeyinde
     eşdeğer, 3,4–3,65× hızlı. Pilot `--native-sf` ile kullanır.
+16. **50M-token uzun eğitim (3 seed):** Schedule-Free + √d 3,911 ± 0,064;
+    AdamW WSD + d^1 4,170 ± 0,063 (fark 0,258 nat). SF aynı zamanda %19
+    daha hızlı. İlerlemeli bağlam eşit kalitede ama %22 yavaş.
 
 **Önerilen 50M tarifi (ölçülen):** Schedule-Free AdamW, LR 1e-3, beta2 0,998,
 warmup %5–10, sabit program (kendi ortalamasını tutar), gömme p=0,5; isteğe
