@@ -22,6 +22,9 @@ TARGET_STEPS = os.environ.get("TRAIN_STEPS", "76294")
 state = json.load(open(f"{WORK}/state_mid.json"))
 pid = int(state["pid"])
 
+# VM'deki kod guncel olsun (ab_flash_attention.py bu oturumda eklendi)
+subprocess.run(["git", "-C", ROOT, "pull", "--ff-only"], check=False)
+
 
 def last_step() -> int:
     recs = []
