@@ -15,6 +15,13 @@ PY=/home/agnes/.local/share/uv/tools/google-colab-cli/bin/python
 TOKEN_FILE=/mnt/c/Users/agnes/.cache/huggingface/token
 LOG="$BASE/monitor_train.log"
 
+# ayni anda ikinci bir bekci egitim baslatmasin
+exec 9>/tmp/bozkurt_monitor.lock
+if ! flock -n 9; then
+    echo "[monitor] zaten calisiyor, cikiliyor"
+    exit 0
+fi
+
 log() { echo "[$(date +%H:%M:%S)] $*" | tee -a "$LOG"; }
 
 adopt() { "$PY" "$BASE/adopt_web_session.py" "$SESSION" "$1" 2>/dev/null | tail -1; }
