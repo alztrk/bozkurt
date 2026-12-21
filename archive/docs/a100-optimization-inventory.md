@@ -16,8 +16,14 @@ Tarih: 2026-12-22. Ortam: Colab A100-SXM4-80GB (SM80), Colab CLI oturumu
 | Ayar | Sonuç | Not |
 |---|---|---|
 | `bf16` | temel | A100'de bf16 tensor core; fp16 ile eşit tepe, daha kararlı |
-| `torch.compile` default | **170K → 303K tok/s (+%78)** | 16K batch'te |
-| Batch 8K / 16K / 32K / 65K | 153,7K / 170,4K / 172,6K / 163,1K | compile'sız; 32K'da doygunluk |
+| `torch.compile` default | **170K → 303K tok/s (+%78%)** | 16K batch'te |
+| 32K + compile | 298,2K tok/s (12,6 GiB) | 16K'yı geçmedi |
+| 65K + compile | 262,0K tok/s (24,3 GiB) | belirgin düşüş |
+| Batch 8K / 16K / 32K / 65K (compile'sız) | 153,7K / 170,4K / 172,6K / 163,1K | 32K'da doygunluk |
+| `--compile-mode max-autotune-no-cudagraphs` | 311,7K tok/s | default'a göre +%2,4 (tek ölçüm, gürültü sınırında) |
+| `--compile-mode reduce-overhead` | **çalışmıyor** | CUDA Graphs çıktı tensörünü ezme hatası; kod tarafı düzeltmesi gerekir |
+| `--fused-rms-norm` (compile altında) | 304,0K vs 304,6K | kazanç yok - compile zaten füzyon yapıyor; kapalı kalır |
+| SDPA backend | **mem-efficient** (flash değil) | `fmha_cutlassF...sm80`; FA2'yi zorlayıp ölçmek açık aday |
 | LR 1e-3 / 1,5e-3 / 2e-3 | val 2,943 / **2,910** / 2,916 | 62M token, tek seed |
 | `--native-sf` | backend=native doğrulandı | 80/80 çağrı kabul; sessiz fallback yok |
 | `--rope-cache` | açık | 3060'ta +%25'in parçasıydı |
@@ -28,13 +34,10 @@ Tarih: 2026-12-22. Ortam: Colab A100-SXM4-80GB (SM80), Colab CLI oturumu
 
 | Ayar | Neden | Durum |
 |---|---|---|
-| 32K ve 65K + compile | Doygunluk noktası compile ile değişiyor mu? | `sweep_a100.py` hazır, eğitim bitince koşacak |
-| `--compile-mode reduce-overhead` | CUDA Graphs; 50M'de launch-bound kısım için | A/B yapılacak (statik şekil şartı sağlanıyor) |
-| `--compile-mode max-autotune-no-cudagraphs` | Triton GEMM autotune | A/B yapılacak |
-| `--fused-rms-norm` | 3060'ta +%15'ti; compile altında fark? | A/B yapılacak (şu an kapalı) |
-| `--fused-ce` (Liger) | LM head + CE maliyeti | A/B yapılacak; liger-kernel kurulumu gerekir |
-| SDPA backend doğrulaması | FA2 gerçekten seçiliyor mu? | GPU boşken tek seferlik kontrol |
-| seq 2048 + compile | Uzun bağlam maliyeti (128K hattı için girdi) | Ertelendi - faz ayrı planda |
+| FlashAttention-2'yi zorlamak | SDPA şu an mem-efficient seçiyor | `torch.nn.attention.sdpa_kernel` ile zorlayıp tok/s ölçülecek |
+| `--fused-ce` (Liger) | LM head + CE maliyeti | liger-kernel kurulumu gerekir; A/B yapılmadı |
+| `max-autotune` tekrarı | +%2,4 tek ölçüm | ABBA tekrarı olmadan üretim tarifine alınmaz |
+| seq 2048 + compile | Uzun bağlam maliyeti | Midtraining fazında ölçülüyor |
 
 ## Elenenler (ölçüldü veya geçersiz)
 
@@ -58,13 +61,14 @@ WSL2'yi Triton/SSM işleri için birincil yol olarak kaydetmişti. Yerel
 `torch.compile` testleri için WSL ortamı kurulabilir - üretim hattı A100'de
 olduğu için bu yalnız geliştirme hızı kazandırır.
 
-## Sıradaki deney sırası (A100 boşken, toplam ~15 dk hedef)
+## Sıradaki deney sırası (A100 boşken)
 
-1. `sweep_a100.py`: 32K + 65K compile (hazır).
-2. compile mode A/B: default vs reduce-overhead vs max-autotune-no-cudagraphs.
-3. fused-rms-norm açık/kapalı (compile altında).
-4. fused-ce açık/kapalı.
-5. SDPA backend raporu (flash/mem_efficient/math).
+1. FlashAttention-2 zorlama A/B'si (SDPA backend'i şu an mem-efficient).
+2. `max-autotune-no-cudagraphs` ABBA tekrarı (+%2,4 şüpheli).
+3. `--fused-ce` (Liger) A/B'si - kurulum gerektirir.
+
+Koşuldu ve kapandı: 32K/65K compile süpürmesi; compile-mode (reduce-overhead
+uyumsuz, max-autotune +%2,4); fused-rms-norm (kazanç yok).
 
 Kural: her deney ABBA/aynı seed, eşzamanlı GPU işi yok, kazanç ancak
 gürültü dışında üretim tarifine girer.
