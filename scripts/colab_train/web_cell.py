@@ -25,6 +25,7 @@ print("[hucre] HF token:", "hazir" if TOKEN else "YOK")
 
 sh("test -d /content/bozkurt || git clone --depth 1 "
    "https://github.com/alztrk/bozkurt /content/bozkurt")
+sh("python -c 'import ninja' 2>/dev/null || pip install -q ninja")
 
 from huggingface_hub import snapshot_download  # noqa: E402
 

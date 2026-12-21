@@ -66,6 +66,12 @@ def main() -> int:
         log("paket aciliyor")
         run(["unzip", "-q", "-o", str(BUNDLE), "-d", "/content"])
 
+    # native CUDA uzantisi icin ninja gerekli
+    import importlib.util
+    if importlib.util.find_spec("ninja") is None:
+        log("ninja kuruluyor")
+        run([sys.executable, "-m", "pip", "install", "-q", "ninja"])
+
     from huggingface_hub import snapshot_download
 
     data_path = DATA_DIR / "tokenized_v7"
