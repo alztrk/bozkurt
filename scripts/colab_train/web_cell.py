@@ -15,12 +15,11 @@ out = ip.getoutput
 
 os.environ["BOZKURT_SF_BUILD"] = "1"
 os.environ["PYTHONPATH"] = "/content/bozkurt/src"
-TOKEN = os.environ.get("HF_TOKEN")
+TOKEN = os.environ.get("HF_TOKEN", "")
 if not TOKEN:
-    from google.colab import userdata
-    TOKEN = userdata.get("HF_TOKEN")
+    raise SystemExit("[hucre] HF_TOKEN ortam degiskeni yok - Colab Secrets'taki HF_TOKEN'i ortama aktar")
 os.environ["HF_TOKEN"] = TOKEN
-print("[hucre] HF token:", "hazir" if TOKEN else "YOK")
+print("[hucre] HF token:", "hazir")
 
 sh("test -d /content/bozkurt || git clone --depth 1 "
    "https://github.com/alztrk/bozkurt /content/bozkurt")
