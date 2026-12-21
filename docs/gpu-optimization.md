@@ -362,3 +362,35 @@ Uctan uca mimari matrisi (50M, seq 512, 300 adim, 3 seed, bf16):
 Karar: GQA kalite esit ama egitimde ~%14 yavas (genisletme kopyasi attention
 tasarrufundan buyuk); yalniz inference KV cache'ini yariya indiriyor. Kullanici
 kuralina gore varsayilan MHA kalir; GQA n_kv_heads ile acilabilir.
+
+## P2 batch taramasi ve P3 optimizer (RTX 3060, 50M, 4M token, tek seed, arm A)
+
+P2 - batch token (seq 512, grad-accum 2):
+
+| batch token | tok/s | VRAM GiB | val loss |
+|---:|---:|---:|---:|
+| 2.048 | 15.240 | 1,41 | 6,2985 |
+| 4.096 | 20.365 | 1,96 | 6,3459 |
+| 8.192 | 24.056 | 3,05 | 6,5612 |
+| 16.384 | 23.517 | 4,64 | 6,9339 |
+
+Okuma: hiz 8.192'de doyuyor; ayni tokenda buyuk batch = daha az optimizer adimi
+oldugu icin kalite dusuyor. Secim "esit GPU suresinde kalite" ekseninde yapilmali;
+kademeli buyuyen batch (progressive batch) henuz harness'ta yok.
+
+P3 - optimizer (batch 4.096, her biri kendi LR'iyla):
+
+| optimizer | LR | tok/s | VRAM GiB | val loss |
+|---|---:|---:|---:|---:|
+| AdamW WSD | 3e-3 | 21.152 | 1,96 | 6,8191 |
+| Schedule-Free AdamW | 1e-3 | 20.834 | 1,97 | **6,3008** |
+| SCALE | 1e-3 | 22.577 | 1,59 | 7,4051 |
+| Schedule-Free+ | 2,5e-3 | 19.514 | 2,54 | 8,2616 |
+
+Dürüst notlar: tek seed; SF+ LR taranmadi (2,5e-3 varsayim); SCALE CPU taramada
+en iyi 1e-3'u bulmustu. SF+ belirgin kotu - daha uzun kosu/LR taramasi olmadan
+elenmis sayilmaz ama oncelik hak etmiyor. SCALE'in VRAM avantaji var (1,59 GiB).
+Schedule-Free loss avantaji onceki 3-seed sonuclariyla tutarli.
+
+Duzeltmeler: harness'ta SF+ `function_value` ve SCALE parametre gruplari
+(main/secondary/oned, col_dim) artik gercekten bagli.

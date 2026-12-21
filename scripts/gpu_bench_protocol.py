@@ -71,6 +71,7 @@ from bozkurt.dataset import (  # noqa: E402
     load_shard,
 )
 from bozkurt.model.transformer import CausalTransformer  # noqa: E402
+from bozkurt.optimizer import ScheduleFreePlus  # noqa: E402
 from bozkurt.train import (  # noqa: E402
     _lr_at,  # uretim LR formulu ile birebir ayni kalsin diye ozel fonksiyon
     chunked_cross_entropy,
@@ -593,8 +594,22 @@ def build_optimizer(
             model.parameters(), lr=learning_rate, weight_decay=weight_decay)
     from bozkurt.optimizer import SCALE
 
-    return SCALE(
-        model.parameters(), lr=learning_rate, weight_decay=weight_decay)
+    embedding = getattr(model, "token_embedding", None)
+    embed_id = id(embedding.weight) if embedding is not None else -1
+    main_matrix, main_embed, oned = [], [], []
+    for _name, param in model.named_parameters():
+        if param.ndim < 2:
+            oned.append(param)
+        elif id(param) == embed_id:
+            main_embed.append(param)
+        else:
+            main_matrix.append(param)
+    groups = [
+        {"params": main_matrix, "role": "main", "col_dim": 1},
+        {"params": main_embed, "role": "main", "col_dim": 0},
+        {"params": oned, "role": "oned", "col_dim": 1},
+    ]
+    return SCALE(groups, lr=learning_rate, weight_decay=weight_decay)
 
 
 def run_single(
@@ -798,7 +813,11 @@ def run_single(
             optimizer_started = time.perf_counter()
             grad_norm = torch.nn.utils.clip_grad_norm_(
                 model.parameters(), args.max_grad_norm)
-            optimizer.step()
+            if isinstance(optimizer, ScheduleFreePlus):
+                # Polyak adimi kayip degerini ister (resmi arayuz).
+                optimizer.step(function_value=float(micro_loss) / phase.grad_accum)
+            else:
+                optimizer.step()
             _sync(device)
             optimizer_s = time.perf_counter() - optimizer_started
 
