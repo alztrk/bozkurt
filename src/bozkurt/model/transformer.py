@@ -86,8 +86,11 @@ class CausalTransformer(nn.Module):
         hidden = self.token_embedding(input_ids)
         if torch.is_autocast_enabled(input_ids.device.type):
             hidden = hidden.to(torch.get_autocast_dtype(input_ids.device.type))
-        if self.config.scale_embedding_by_sqrt_d:
+        exponent = self.config.embedding_scale_exponent
+        if exponent == 0.5:
             hidden = hidden * math.sqrt(self.config.d_model)
+        elif exponent is not None:
+            hidden = hidden * (self.config.d_model ** exponent)
 
         presents: list[KeyValue] = []
         for loop_index in range(self.config.loop_count):

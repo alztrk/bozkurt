@@ -51,6 +51,9 @@ class ModelConfig:
     qk_norm: bool = False
     sandwich_norm: bool = False
     scale_embedding_by_sqrt_d: bool = False
+    # Gomme cikti olcegi: none | sqrt_d (d^0.5) | linear (d^1).
+    # Eski bool alan geriye uyumluluk icin korunur (True = sqrt_d).
+    embedding_scale: Literal["none", "sqrt_d", "linear"] = "none"
     gated_attention: bool = False
     # --- Konum deseni: kismi RoPE ve NoPE katmanlari ---
     rope_fraction: float = 1.0
@@ -167,6 +170,25 @@ class ModelConfig:
             raise ValueError("quant_anneal_steps/quant_snap negatif olmamali")
         if self.quant_lr_scale <= 0.0:
             raise ValueError("quant_lr_scale pozitif olmali")
+        if self.embedding_scale not in ("none", "sqrt_d", "linear"):
+            raise ValueError("embedding_scale 'none', 'sqrt_d' veya 'linear' olmali")
+        if self.scale_embedding_by_sqrt_d and self.embedding_scale == "linear":
+            raise ValueError(
+                "scale_embedding_by_sqrt_d ile embedding_scale='linear' celisiyor"
+            )
+
+    @property
+    def embedding_scale_exponent(self) -> float | None:
+        """Gomme cikti olcegi ussu; None = olcekleme yok.
+
+        `embedding_scale` acik deger tasir; eski `scale_embedding_by_sqrt_d`
+        bayragi yalnizca yeni alan 'none' iken sqrt_d anlamina gelir.
+        """
+        if self.embedding_scale == "sqrt_d":
+            return 0.5
+        if self.embedding_scale == "linear":
+            return 1.0
+        return 0.5 if self.scale_embedding_by_sqrt_d else None
 
     @property
     def head_dim(self) -> int:
