@@ -19,6 +19,31 @@ from bozkurt.model.norm import RMSNorm
 from bozkurt.model.rope import RotaryEmbedding, apply_rotary_embedding
 from bozkurt.model.ternary import make_linear
 
+import os
+from contextlib import nullcontext
+
+# BOZKURT_SDPA_BACKEND=flash|efficient|cudnn|math ile SDPA backend'i zorlanir.
+# Varsayilan: bos -> PyTorch kendi secer (davranis degismez). Zorlama, sessiz
+# fallback'i onlemek icin olcumlerde kullanilir (desteklenmeyen kombinasyonda
+# sdpa_kernel istisna firlatir).
+_SDPA_BACKEND = os.environ.get("BOZKURT_SDPA_BACKEND", "")
+_SDPA_BACKENDS = {
+    "flash": "FLASH_ATTENTION",
+    "efficient": "EFFICIENT_ATTENTION",
+    "cudnn": "CUDNN_ATTENTION",
+    "math": "MATH",
+}
+
+
+def _sdpa_ctx():
+    if not _SDPA_BACKEND:
+        return nullcontext()
+    name = _SDPA_BACKENDS.get(_SDPA_BACKEND.lower())
+    backend = getattr(torch.nn.attention.SDPBackend, name or "", None)
+    if backend is None:
+        raise ValueError(f"bilinmeyen/desteklenmeyen SDPA backend: {_SDPA_BACKEND}")
+    return torch.nn.attention.sdpa_kernel(backend)
+
 
 _FLEX_MASK_CACHE: dict[tuple[int, int, int, torch.device], object] = {}
 _FLEX_EAGER_WARNED = False
@@ -694,14 +719,16 @@ class SelfAttention(nn.Module):
         enable_gqa = self.n_kv_heads != self.n_heads
         if key_padding_mask is None and self.window_size is None and absolute_offset == 0:
             k, v = _expand_kv(key, value, self.n_heads)
-            return F.scaled_dot_product_attention(
-                query, k, v, dropout_p=0.0, is_causal=True,
-            )
+            with _sdpa_ctx():
+                return F.scaled_dot_product_attention(
+                    query, k, v, dropout_p=0.0, is_causal=True,
+                )
         if key_padding_mask is None and self.window_size is None and seq_len == 1:
             k, v = _expand_kv(key, value, self.n_heads)
-            return F.scaled_dot_product_attention(
-                query, k, v, dropout_p=0.0, is_causal=False,
-            )
+            with _sdpa_ctx():
+                return F.scaled_dot_product_attention(
+                    query, k, v, dropout_p=0.0, is_causal=False,
+                )
         if (
             self.window_backend == "flex"
             and self.window_size is not None
