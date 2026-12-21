@@ -14,6 +14,7 @@ set -u
 SESSION="${SESSION:-bozkurt-train}"
 PREMIUM_WAIT_MIN="${PREMIUM_WAIT_MIN:-45}"
 MAX_HOURS="${MAX_HOURS:-20}"
+ALLOW_T4="${ALLOW_T4:-0}"   # 1: premium yoksa T4'e dus; 0: yalniz A100/G4 bekle
 POLL_SEC="${POLL_SEC:-300}"
 
 BASE="${BASE:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
@@ -29,7 +30,7 @@ ensure_session() {
         return 0
     fi
     local deadline=$(( $(date +%s) + PREMIUM_WAIT_MIN * 60 ))
-    while [ "$(date +%s)" -lt "$deadline" ]; do
+    while true; do
         local gpu out
         for gpu in A100 G4; do
             out=$(colab new --session "$SESSION" --gpu "$gpu" 2>&1)
@@ -39,6 +40,12 @@ ensure_session() {
             fi
             log "$gpu yok: $(echo "$out" | tail -1 | cut -c1-90)"
         done
+        if [ "$ALLOW_T4" != "1" ] && [ "$(date +%s)" -ge "$deadline" ]; then
+            log "premium kapasite yok; T4 fallback kapali (ALLOW_T4=0), beklemeye devam"
+            deadline=$(( $(date +%s) + PREMIUM_WAIT_MIN * 60 ))
+        elif [ "$ALLOW_T4" = "1" ] && [ "$(date +%s)" -ge "$deadline" ]; then
+            break
+        fi
         sleep 90
     done
     log "premium kapasite yok, T4 fallback"
