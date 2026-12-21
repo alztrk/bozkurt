@@ -1,0 +1,179 @@
+"""Colab VM'inde egitimi hazirlar ve arka planda baslatir (idempotent).
+
+Kabuk tarafindan `colab exec -s <oturum> --env HF_TOKEN=... -f vm_setup.py`
+ile cagrilir. Her cagrida:
+  1. paket zipini acar (varsa),
+  2. veri yoksa HF private repodan indirir (tokenized_v7),
+  3. checkpoint aynasini HF'den indirir (varsa),
+  4. egitim zaten calisiyorsa dokunmaz; degilse arka planda baslatir,
+  5. checkpoint senkron dongusunu arka planda baslatir.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path("/content/bozkurt")
+WORK = Path("/content/work")
+DATA_DIR = Path("/content/data")
+BUNDLE = Path("/content/colab_train_bundle.zip")
+
+DATA_REPO = "alztrk/bozkurt-v7-tokenized"
+CKPT_REPO = "alztrk/bozkurt-50m-pretrain"
+HF_TOKEN = os.environ.get("HF_TOKEN", "")
+
+MODEL_SIZE = "50m"
+TOTAL_STEPS = 244141          # 1.0B token / 4096 token-adim
+BATCH_SIZE = 8
+SEQ_LEN = 512
+
+OUTPUT = WORK / "50m_pretrain.pt"
+MIRROR = WORK / "mirror"
+TRAIN_LOG = WORK / "train.log"
+SYNC_LOG = WORK / "sync.log"
+STATE = WORK / "state.json"
+
+
+def log(msg: str) -> None:
+    print(f"[vm] {msg}", flush=True)
+
+
+def run(cmd, **kwargs):
+    log("calistir: " + " ".join(str(c) for c in cmd[:6]))
+    return subprocess.run(cmd, check=True, **kwargs)
+
+
+def accelerator() -> str:
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+            capture_output=True, text=True, check=True).stdout.strip()
+        return out.splitlines()[0]
+    except Exception:
+        return "bilinmiyor"
+
+
+def main() -> int:
+    WORK.mkdir(parents=True, exist_ok=True)
+    if not HF_TOKEN:
+        log("HF_TOKEN yok")
+        return 2
+
+    if BUNDLE.exists():
+        log("paket aciliyor")
+        run(["unzip", "-q", "-o", str(BUNDLE), "-d", "/content"])
+
+    from huggingface_hub import snapshot_download
+
+    data_path = DATA_DIR / "tokenized_v7"
+    if not data_path.is_dir():
+        log("tokenized_v7 indiriliyor (33 GB)")
+        snapshot_download(
+            repo_id=DATA_REPO, repo_type="dataset", token=HF_TOKEN,
+            allow_patterns=["tokenized_v7/**"], local_dir=str(DATA_DIR))
+    else:
+        log("tokenized_v7 zaten var")
+
+    try:
+        snapshot_download(
+            repo_id=CKPT_REPO, repo_type="dataset", token=HF_TOKEN,
+            allow_patterns=["mirror/*"], local_dir=str(WORK))
+        log("checkpoint aynasi indirildi")
+    except Exception as exc:  # repo henuz yok ya da bos
+        log(f"checkpoint aynasi yok: {type(exc).__name__}")
+
+    gpu = accelerator()
+    per_step = BATCH_SIZE * SEQ_LEN
+    interval = 5000 if "A100" in gpu or "H100" in gpu else 2441
+    log(f"GPU: {gpu}; checkpoint/eval araligi {interval} adim")
+
+    env = dict(
+        os.environ,
+        PYTHONPATH=str(ROOT / "src"),
+        PYTHONUNBUFFERED="1",
+        BOZKURT_SF_BUILD="1",
+        HF_TOKEN=HF_TOKEN,
+    )
+
+    pid = None
+    if STATE.exists():
+        try:
+            pid = json.loads(STATE.read_text()).get("pid")
+        except Exception:
+            pid = None
+    alive = False
+    if pid:
+        try:
+            os.kill(int(pid), 0)
+            alive = True
+        except OSError:
+            alive = False
+    if alive:
+        log(f"egitim zaten calisiyor (PID {pid})")
+    else:
+        cmd = [
+            sys.executable, "-m", "bozkurt.train",
+            "--data", str(data_path),
+            "--vocab", str(ROOT / "data/v6_tokenizer/final_bpe_16k.vocab"),
+            "--model-size", MODEL_SIZE,
+            "--steps", str(TOTAL_STEPS),
+            "--batch-size", str(BATCH_SIZE),
+            "--sequence-length", str(SEQ_LEN),
+            "--precision", "bf16",
+            "--optimizer", "schedule_free",
+            "--native-sf",
+            "--embedding-scale", "sqrt_d",
+            "--learning-rate", "1e-3",
+            "--sf-beta1", "0.9", "--sf-beta2", "0.998",
+            "--warmup-steps", "1000",
+            "--rope-cache",
+            "--eval-interval", str(interval),
+            "--eval-batches", "10",
+            "--checkpoint-interval", str(interval),
+            "--output", str(OUTPUT),
+            "--checkpoint-mirror-dir", str(MIRROR),
+            "--checkpoint-mirror-keep", "2",
+            "--auto-resume",
+        ]
+        log("egitim baslatiliyor: " + " ".join(cmd[3:9]))
+        with open(TRAIN_LOG, "ab") as logf:
+            proc = subprocess.Popen(
+                cmd, cwd=str(ROOT), env=env, stdout=logf,
+                stderr=subprocess.STDOUT, start_new_session=True)
+        pid = proc.pid
+        STATE.write_text(json.dumps({
+            "pid": pid, "gpu": gpu, "started": time.time(),
+            "steps": TOTAL_STEPS, "per_step": per_step,
+        }))
+        log(f"egitim arka planda (PID {pid})")
+        time.sleep(20)
+        tail = "\n".join(TRAIN_LOG.read_text(errors="replace").splitlines()[-6:])
+        log("ilk cikti:\n" + tail)
+
+    sync_pid_file = WORK / "sync.pid"
+    sync_alive = False
+    if sync_pid_file.exists():
+        try:
+            os.kill(int(sync_pid_file.read_text().strip()), 0)
+            sync_alive = True
+        except OSError:
+            sync_alive = False
+    if not sync_alive:
+        sync_script = Path(__file__).resolve().parent / "vm_ckpt_sync.py"
+        with open(SYNC_LOG, "ab") as logf:
+            sp = subprocess.Popen(
+                [sys.executable, str(sync_script)],
+                env=dict(os.environ, HF_TOKEN=HF_TOKEN, CKPT_REPO=CKPT_REPO,
+                         MIRROR=str(MIRROR), WORK=str(WORK)),
+                stdout=logf, stderr=subprocess.STDOUT, start_new_session=True)
+        sync_pid_file.write_text(str(sp.pid))
+        log(f"checkpoint senkronu basladi (PID {sp.pid})")
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
