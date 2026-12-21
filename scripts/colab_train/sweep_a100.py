@@ -21,7 +21,7 @@ BASE = [
     "--sf-beta1", "0.9", "--sf-beta2", "0.998", "--warmup-steps", "100",
     "--sequence-length", "512", "--rope-cache",
     "--eval-interval", "100000", "--eval-batches", "1",
-    "--checkpoint-interval", "100000", "--steps", "80",
+    "--checkpoint-interval", "100000", "--steps", "220",
 ]
 
 CONFIGS = [
@@ -29,8 +29,9 @@ CONFIGS = [
     ("bt8192", ["--batch-size", "16"]),
     ("bt16384", ["--batch-size", "32"]),
     ("bt32768", ["--batch-size", "64"]),
+    ("bt65536", ["--batch-size", "128"]),
     ("bt16384_compile", ["--batch-size", "32", "--compile",
-                         "--compile-mode", "reduce-overhead"]),
+                         "--compile-mode", "default"]),
 ]
 
 env = dict(os.environ, PYTHONPATH=f"{ROOT}/src", BOZKURT_SF_BUILD="1",
@@ -59,7 +60,7 @@ for name, extra in CONFIGS:
                 continue
             if rec.get("event") == "train":
                 recs.append(rec)
-    speeds = [r["tokens_per_second"] for r in recs[20:] if "tokens_per_second" in r]
+    speeds = [r["tokens_per_second"] for r in recs[1:] if "tokens_per_second" in r]
     vram = max((r.get("peak_vram_gib") or 0) for r in recs) if recs else 0
     results[name] = {
         "tok_s": sum(speeds) / len(speeds) if speeds else 0,
