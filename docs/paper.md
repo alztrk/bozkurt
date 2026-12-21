@@ -6,7 +6,8 @@ Bağımsız araştırmacılar (kurum bağımsız, 1–2 kişilik çalışma)
 
 ## Özet
 
-Türkçe ve İngilizce için sıfırdan eğitilen, 50M–1B parametre aralığında yoğun (dense) ve
+Türkçe ve İngilizce için sıfırdan eğitilen, 50M–1B parametre aralığı için tasarlanmış
+(bu çalışmada 50M ve 150M eğitildi; 1B konfigürasyonu hazırdır) yoğun (dense) ve
 yalnızca nedensel (decoder-only) bir dil modeli ailesi olan Bozkurt'u sunuyoruz.
 Model, tokenizer, veri filtresi, alt küme seçimi ve paketleme dahil hattın tüm
 bileşenleri tarafımızca geliştirilmiş, hesaplama yoğun veri araçları Rust ile
@@ -38,8 +39,8 @@ hibrit dikkat; veri hattı; Rust
 ### Abstract (EN)
 
 We introduce Bozkurt, a family of dense decoder-only language models
-(50M–1B parameters) trained from scratch for Turkish and English on a
-single GPU. All components of the pipeline - model, tokenizer, corpus
+(50M–1B parameter family; 50M and 150M are trained here) for Turkish and English,
+trained from scratch on a single GPU. All components of the pipeline - model, tokenizer, corpus
 filter, subset selection and packaging - are our own, with the
 compute-intensive data tools implemented in Rust. The architecture
 combines hybrid attention (local GQA with a sliding window and periodic
@@ -383,6 +384,12 @@ NorMuon (muon-lr 0,002; cubic-NS5). A100 (40 GB) üzerinde 50M'de
 ~308K token/sn, 150M'de ~118K token/sn ölçülmüştür
 (efektif ~118-127 TFLOPS).
 
+Güncel üretim tarifi (V7, Aralık 2026) bu v4/v5 koşularından sonradır ve
+farklıdır: Schedule-Free AdamW + native CUDA adım çekirdeği + √d gömme
+ölçeği, harici LR zamanlaması yok (SF ortalamayı kendi tutar); A100 80GB'ta
+`torch.compile` ile 16K token/adım batch'inde 303K token/sn (compile'sız
+170K). Bağlam 512'den 2048'e aşamalı uzatılır. Ayrıntı ve ölçümler §5.8'de.
+
 Eğitim dinamikleri tarafında üç karar öne çıkar. Birincisi,
 karışık kesinlik (bf16 autocast + fp32 ana ağırlıklar) derleme
 (`torch.compile`) ve Liger fused cross-entropy ile birlikte
@@ -424,7 +431,8 @@ devamı ve sonuçların denetlenebilirliğini sağlar.
 Hiperparametreler ve donanım:
 
 Hesap maliyeti, Colab'ın kredi birimiyle (CU — compute unit)
-ölçülür: bir A100 oturumu saatte yaklaşık 9,59 CU yazar. Metindeki
+ölçülür: A100 40 GB oturumu saatte yaklaşık 9,59 CU yazar; A100 80 GB
+High-RAM oturumunda Aralık 2026'da 13,10 CU/saat ölçülmüştür. Metindeki
 "~47 CU" gibi ifadeler yaklaşık 4,9 saatlik bulut GPU süresi
 demektir; dolar karşılığı dönemsel aboneliğe göre değişir.
 
@@ -436,7 +444,8 @@ demektir; dolar karşılığı dönemsel aboneliğe göre değişir.
 | Öğrenme hızı | 3e-4, cosine → %10'u, warmup 100 |
 | Optimizer | NorMuon, muon-lr 0,002, cubic-NS5, WD 0,01 |
 | v4 süresi | 5,0B token, ~308K tok/sn, ~4,6 saat |
-| v5 süresi | 2,29B token, ~118K tok/s, ~5,4 saat (sürüyor) |
+| v5 süresi | 2,29B token, ~118K tok/s, ~5,4 saat (tamamlandı) |
+| v7 süresi (A100 80GB) | 1,0B token, ~303K tok/s, ~55 dk (Schedule-Free + native kernel + compile) |
 
 Değerlendirme protokolünün gerekçesi: tek metrik hiçbir koşuda
 yeterli olmadı. (i) Holdout kategori kaybı, modelin hiç görmediği
@@ -729,6 +738,45 @@ asıl değer, her kararın ölçülebilir olması ve hata kayıtlarının
 şeffaflığıdır. Bu çerçeve, 150M ve ötesi için de aynı disiplinin
 sürdürüleceğini garanti eder.
 
+### 5.8 V7 üretim fazı (Aralık 2026): Schedule-Free, A100 ve bağlam uzatma
+
+V7 derlemi (sözlük fingerprint 14006730773891962284) üzerinde yürütülen üretim
+fazının ölçülmüş özeti aşağıdadır; ayrıntılar `docs/production-configs.md`,
+`docs/gpu-optimization.md` ve `docs/a100-optimization-inventory.md` dosyalarındadır.
+
+**Optimizer.** Eşit bütçeli P3 pilotunda (50M, 4M token, tek tohum) Schedule-Free
+AdamW 6,3008 nat ile en iyi, AdamW/WSD 6,8191, SCALE 7,4051 ve Schedule-Free+
+8,2616 aldı. Üretim tarifi: Schedule-Free AdamW + native CUDA adım çekirdeği
+(backend sessizce PyTorch'a düşmüyor; koşuda `native` doğrulandı, 80/80 çağrı) +
+√d gömme ölçeği, harici LR zamanlaması yok.
+
+**A100 hızı.** 50M, bf16, A100-SXM4-80GB: `torch.compile` 16K token/adım batch'te
+170,4K → **303,4K token/sn** (+%78). Batch taraması (compile'sız) 8K/16K/32K/65K
+için 153,7K/170,4K/172,6K/163,1K; compile ile 32K 298,2K ve 65K 262,0K kaldı -
+hız 32K'da doyuyor, en iyisi 16K. LR pilotu (62M token/kol): 1e-3, 1,5e-3 ve 2e-3
+için holdout kaybı 2,943 / **2,910** / 2,916.
+
+**1B token koşusu.** 61.035 adım, ortalama 301,6K token/sn, son eğitim kaybı
+1,97, gradyan normu ortalama 0,24 (maks 1,53), tepe VRAM 6,8 GiB, NaN/Inf yok.
+
+**Bağlam uzatma (midtraining).** Düşük LR'li (3e-4) 200M token'lık faz ile bağlam
+512'den 2048'e uzatıldı (config sınırı 2048; YaRN gerekmez). Holdout (en/general,
+8×4 pencere): seq 512 kaybı 2,799 → 2,800 (değişmedi), seq 2048 kaybı
+**4,413 → 3,293** (ppl 82,5 → 26,9). Model uzun bağlamı kullanmayı öğrenirken
+kısa bağlamı korumuştur.
+
+**Değerlendirme (1B checkpoint, 12 doküman/grup).** Bits/byte: EN 1,09-1,42;
+TR 2,52-2,93. Gramer minimal çift testi 55/107 (%51; şans ~%50). Üretim
+problarında İngilizce akıcı ama olgu zayıf, Türkçe ise tekrara düşmektedir.
+SFT verisi (Dolly-15k, V7) 3,32M token'dır ve TR talimat verisi havuzda yalnız
+~93K tokendır - Türkçe talimat yeteneği için veri sınırı gerçektir.
+
+**Dürüst okuma.** §5.4'teki eski sürüm skorları (v5: 99/107) farklı sözlük, veri
+karışımı ve ölçekle ölçülmüştür; bu satırlarla doğrudan karşılaştırılamaz. 1B
+token, bir değerlendirme kilometre taşıdır, kapasite sınırı değil: TR tarafında
+gramer ve üretim henüz zayıftır; çözüm daha fazla token, SFT ve diyalog
+verisinden geçer.
+
 ## 6. Tartışma
 
 Küçük ölçekte en büyük kazançlar optimizasyondan (NorMuon, −0,39 nat)
@@ -781,7 +829,7 @@ ile birlikte belgelenir.
 
 ## 7. Sınırlılıklar ve gelecek iş
 
-- 150M koşusu (2,29B token) sürmektedir; tam Chinchilla bütçesi
+- 150M koşusu (2,29B token) tamamlanmıştır; tam Chinchilla bütçesi
   (3B token) mevcut bakiyeyi aşmaktadır.
 - Uzun bağlam (seq 4096+), bounded-KV ve aşamalı bağlam müfredatı
   (SkyLadder) ayrı hat olarak planlanmıştır.
@@ -842,7 +890,7 @@ ve completion-only SFT kaybı geçerli token sayısına göre
 normalize ediliyor. Chunked CE artık backward'da parça
 checkpoint'i kullanır; packed export debias katsayılarını saklar
 ve learn-scale eşdeğerliği sayısal doğrulamadan geçer.
-168 birim testi yeşildir.
+168 birim testi yeşildir (Aralık 2026 itibarıyla 372).
 
 İkinci denetim turu (2026-12-15): Rust çekirdeği ve veri hattı
 satır satır yeniden denetlendi. Öne çıkan düzeltmeler: subset
@@ -916,6 +964,17 @@ python -m bozkurt.train \
 python scripts/ref_benchmark.py eval
 ```
 
+V7 üretim tarifi (A100 80GB; Schedule-Free + native CUDA kernel + compile):
+
+```bash
+python -m bozkurt.train \
+  --data data/tokenized_v7 --vocab data/v6_tokenizer/final_bpe_16k.vocab \
+  --model-size 50m --steps 61035 --batch-size 32 --sequence-length 512 \
+  --optimizer schedule_free --native-sf --embedding-scale sqrt_d \
+  --learning-rate 1.5e-3 --sf-beta1 0.9 --sf-beta2 0.998 --warmup-steps 1000 \
+  --rope-cache --compile
+```
+
 ## Ek: Hesap bütçesi
 
 | Koşu | Token | Süre (yaklaşık) | Not |
@@ -925,7 +984,7 @@ python scripts/ref_benchmark.py eval
 | v4 (50M akıcılık) | 5,0B | ~4,6 sa | ~47 CU (blok toplamı) |
 | SFT denemesi | 35M işlenen | ~25 dk | ~6 CU (denemeler dahil) |
 | Ternary teşhis pilotları | 131M × 2 | ~25 dk | anneal + deadzone ölçümü |
-| v5 (150M) | 2,29B | ~5,4 sa | sürüyor |
+| v5 (150M) | 2,29B | ~5,4 sa | tamamlandı |
 
 Toplam bakiye yönetimi: her koşu öncesi kalan CU, adım hedefini
 belirler; hedef, bakiyeyi aşmayacak şekilde seçilir ve periyodik
@@ -1018,6 +1077,6 @@ checkpoint yedekleri ilerlemeyi güvenceye alır.
 - Kudo & Richardson, SentencePiece (arXiv:1808.06292).
 - Cobbe vd., Training Verifiers to Solve Math Word Problems
   (GSM8K, arXiv:2110.14168).
-- Hendrycks vd., MATH (arXiv:2103.038ec).
+- Hendrycks vd., MATH (arXiv:2103.03874).
 - Schweter & Stahl, BERTurk (dbmdz/bert-base-turkish-cased):
   Türkçe önceden eğitilmiş model örneği.
