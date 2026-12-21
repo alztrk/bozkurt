@@ -21,11 +21,15 @@ from bozkurt.config import get_model_config  # noqa: E402
 from bozkurt.model.transformer import CausalTransformer  # noqa: E402
 
 
-def bench(seq: int, steps: int, backend: str | None, batch: int) -> dict:
+def bench(seq: int, steps: int, backend: str | None, batch: int,
+          gqa: bool = False) -> dict:
     device = torch.device("cuda")
     config = get_model_config("50m")
     from dataclasses import replace
-    config = replace(config, max_seq_len=seq)
+    overrides = {"max_seq_len": seq}
+    if gqa:
+        overrides["n_kv_heads"] = max(1, config.n_heads // 2)
+    config = replace(config, **overrides)
     torch.manual_seed(0)
     model = CausalTransformer(config).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4)
@@ -55,7 +59,7 @@ def bench(seq: int, steps: int, backend: str | None, batch: int) -> dict:
         torch.cuda.synchronize()
         elapsed = time.time() - start
     tokens = steps * batch * seq
-    return {"seq": seq, "backend": backend or "varsayilan",
+    return {"seq": seq, "backend": backend or "varsayilan", "gqa": gqa,
             "tok_s": round(tokens / elapsed, 1), "loss": round(float(loss), 4)}
 
 
@@ -64,22 +68,29 @@ def main() -> int:
     parser.add_argument("--seq", type=int, nargs="+", default=[512, 2048])
     parser.add_argument("--steps", type=int, default=30)
     parser.add_argument("--batch", type=int, default=8)
+    parser.add_argument("--gqa", action="store_true",
+                        help="GQA varyantini da olc (n_kv = n_heads/2)")
     parser.add_argument("--out", type=Path, default=Path("data/notes/ab_flash.json"))
     args = parser.parse_args()
 
     if not torch.cuda.is_available():
         print("CUDA yok")
         return 1
+    backends = ["FLASH_ATTENTION", "EFFICIENT_ATTENTION"]
+    if hasattr(torch.nn.attention.SDPBackend, "CUDNN_ATTENTION"):
+        backends.append("CUDNN_ATTENTION")
+    backends.append(None)
     rows = []
     for seq in args.seq:
-        for backend in ("FLASH_ATTENTION", "EFFICIENT_ATTENTION", None):
-            try:
-                row = bench(seq, args.steps, backend, args.batch)
-            except Exception as exc:  # noqa: BLE001
-                row = {"seq": seq, "backend": backend or "varsayilan",
-                       "error": f"{type(exc).__name__}: {exc}"[:160]}
-            rows.append(row)
-            print(json.dumps(row, ensure_ascii=False), flush=True)
+        for gqa in ([False, True] if args.gqa else [False]):
+            for backend in backends:
+                try:
+                    row = bench(seq, args.steps, backend, args.batch, gqa)
+                except Exception as exc:  # noqa: BLE001
+                    row = {"seq": seq, "backend": backend or "varsayilan",
+                           "gqa": gqa, "error": f"{type(exc).__name__}: {exc}"[:160]}
+                rows.append(row)
+                print(json.dumps(row, ensure_ascii=False), flush=True)
     try:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(rows, ensure_ascii=False, indent=1))
