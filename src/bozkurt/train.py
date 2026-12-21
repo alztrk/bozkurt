@@ -892,7 +892,9 @@ def train(settings: TrainSettings) -> Path:
         random.setstate(payload["rng_python"])
         torch.set_rng_state(payload["rng_torch"].cpu())
         if device.type == "cuda" and "rng_cuda" in payload:
-            torch.cuda.set_rng_state_all(payload["rng_cuda"])
+            states = payload["rng_cuda"]
+            torch.cuda.set_rng_state_all(
+                [s.cpu() if isinstance(s, torch.Tensor) else s for s in states])
     elif settings.init_from is not None:
         payload = _load_checkpoint(settings.init_from, device)
         saved = payload["config"]
