@@ -15,6 +15,7 @@ sh = ip.system
 out = ip.getoutput
 
 os.environ["BOZKURT_SF_BUILD"] = "1"
+os.environ["PYTHONPATH"] = "/content/bozkurt/src"
 TOKEN = os.environ.get("HF_TOKEN")
 if not TOKEN:
     from google.colab import userdata
