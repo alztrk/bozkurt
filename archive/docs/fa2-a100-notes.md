@@ -40,8 +40,20 @@ Head dim 64, causal (bizim global katman profili):
 
 `scripts/colab_train/ab_flash_attention.py` tam model üzerinde fwd+bwd+step
 döngüsüyle seq 512 ve 2048'de flash / mem-efficient / cuDNN(varsa) / varsayılan
-kollarını ve isteğe bağlı GQA varyantını karşılaştırır. GPU boşken koşulacak:
-3060'ta WSL (Linux torch, SM86) hemen, A100'de gece koşusu bitince.
+kollarını ve isteğe bağlı GQA varyantını karşılaştırır.
+
+## İlk ölçüm (RTX 3060, WSL, torch 2.14, 2026-12-22)
+
+| seq | FLASH | EFFICIENT | varsayılan |
+|---:|---|---:|---:|
+| 512 | kernel yok | 13.220 tok/s | 13.766 tok/s |
+| 2048 | kernel yok | 3.314 tok/s | 3.074 tok/s |
+
+- FlashAttention bu ortamda kullanılamıyor ("No available kernel") - SM86 + bu
+  derlemede flash yolu yok. Karar ölçümü A100'de yapılmalı.
+- Mem-efficient ve varsayılan aynı matematiği verir (loss birebir); hız farkı
+  tek ölçümde gürültü bandındadır.
+- A100 A/B'si gece koşusu bitince koşulacak; kazanç >%2 değilse tarif değişmez.
 
 Dikkat: attention A100'de toplam adımın yalnızca bir kısmıdır (50M'de blok
 profilinde %9); FA2 tabloları attention-izole TFLOPs'tir, uçtan uca kazancı
