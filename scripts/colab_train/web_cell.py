@@ -1,42 +1,93 @@
-"""Colab web notebook'unda calistirilacak hucre (A100 vb. hazir oturum icin).
+"""Colab web notebook icin TEK hucre: veriyi indir, egitimi baslat, loglari bas.
 
-Kullanim:
-  1. Bu hucreyi notebook'a yapistir ve calistir.
-  2. Istenen HF token'ini gir (https://huggingface.co/settings/tokens -
-     "write" yetkili token; gizli sekilde okunur, notebook'a yazilmaz).
-  3. Egitim arka planda baslar; ilerlemek icin asagidaki DURUM hucresini
-     kullanabilirsin.
-
-Egitim oturum boyunca arka planda surer; checkpointler 10 dk'da bir HF
-private repoya yazilir, oturum dusse bile kaldigi yerden devam eder.
+Kullanim: bu dosyanin tamamini notebook'a bir hucre olarak yapistir ve calistir.
+HF_TOKEN ortam degiskeninden okunur (Colab Secrets'a kaydettiysen otomatik gelir;
+gelmiyorsa userdata'dan okunur). `!` sihirleri yerine get_ipython().system
+kullanildigi icin dosya normal Python olarak da gecerli kalir.
 """
-import getpass
 import os
-import subprocess
+import shutil
 import sys
+import time
 
-TOKEN = getpass.getpass("HF_TOKEN (write yetkili): ").strip()
-if not TOKEN:
-    raise SystemExit("token gerekli")
-os.environ["HF_TOKEN"] = TOKEN
+ip = get_ipython()  # noqa: F821 - yalniz notebook'ta tanimli
+sh = ip.system
+out = ip.getoutput
+
 os.environ["BOZKURT_SF_BUILD"] = "1"
+TOKEN = os.environ.get("HF_TOKEN")
+if not TOKEN:
+    from google.colab import userdata
+    TOKEN = userdata.get("HF_TOKEN")
+os.environ["HF_TOKEN"] = TOKEN
+print("[hucre] HF token:", "hazir" if TOKEN else "YOK")
 
-ROOT = "/content/bozkurt"
-if not os.path.isdir(ROOT):
-    subprocess.run(
-        ["git", "clone", "--depth", "1",
-         "https://github.com/alztrk/bozkurt", ROOT], check=True)
+sh("test -d /content/bozkurt || git clone --depth 1 "
+   "https://github.com/alztrk/bozkurt /content/bozkurt")
 
-subprocess.run(
-    [sys.executable, f"{ROOT}/scripts/colab_train/vm_setup.py"], check=True)
+from huggingface_hub import snapshot_download  # noqa: E402
 
-# --- DURUM HUCresi (ayri calistirilabilir) ---------------------------------
-# subprocess.run([sys.executable, f"{ROOT}/scripts/colab_train/vm_status.py"])
+DATA = "/content/data"
+if not os.path.isdir(f"{DATA}/tokenized_v7"):
+    print("[hucre] tokenized_v7 indiriliyor (33 GB) - ilerleme cubuklari:", flush=True)
+    snapshot_download(
+        "alztrk/bozkurt-v7-tokenized", repo_type="dataset", token=TOKEN,
+        allow_patterns=["tokenized_v7/**"], local_dir=DATA)
+else:
+    print("[hucre] tokenized_v7 zaten var")
 
-# --- CANLI IZLEME HUCresi (durdurmak icin huc bitirme dugmesi) ---------------
-# import time
-# while True:
-#     print(subprocess.run(
-#         ["tail", "-n", "20", "/content/work/train.log"],
-#         capture_output=True, text=True).stdout)
-#     time.sleep(30)
+VOCAB = "/content/bozkurt/data/v6_tokenizer/final_bpe_16k.vocab"
+if not os.path.exists(VOCAB):
+    snapshot_download(
+        "alztrk/bozkurt-v7-tokenized", repo_type="dataset", token=TOKEN,
+        allow_patterns=["tokenizer/**"], local_dir=DATA)
+    os.makedirs(os.path.dirname(VOCAB), exist_ok=True)
+    shutil.copy2(f"{DATA}/tokenizer/final_bpe_16k.vocab", VOCAB)
+
+WORK = "/content/work"
+os.makedirs(WORK, exist_ok=True)
+try:
+    print("[hucre] checkpoint aynasi indiriliyor", flush=True)
+    snapshot_download(
+        "alztrk/bozkurt-50m-pretrain", repo_type="dataset", token=TOKEN,
+        allow_patterns=["mirror/*"], local_dir=WORK)
+    print("[hucre] ayna:", sorted(p for p in os.listdir(f"{WORK}/mirror"))[-2:])
+except Exception as exc:  # ilk kosuda repo bos olabilir
+    print("[hucre] checkpoint aynasi yok:", type(exc).__name__)
+
+# --- egitim (arka planda; hücre kesilse bile oturum boyunca surer) ----------
+running = out("pgrep -f 'bozkurt.train --data' || true")
+if running:
+    print("[hucre] egitim zaten calisiyor, PID:", running)
+else:
+    train = (
+        f"cd /content/bozkurt && nohup {sys.executable} -m bozkurt.train "
+        f"--data {DATA}/tokenized_v7 --vocab {VOCAB} --model-size 50m "
+        "--steps 244141 --batch-size 8 --sequence-length 512 --precision bf16 "
+        "--optimizer schedule_free --native-sf --embedding-scale sqrt_d "
+        "--learning-rate 1e-3 --sf-beta1 0.9 --sf-beta2 0.998 --warmup-steps 1000 "
+        "--rope-cache --eval-interval 5000 --eval-batches 10 "
+        "--checkpoint-interval 5000 "
+        f"--output {WORK}/50m_pretrain.pt "
+        f"--checkpoint-mirror-dir {WORK}/mirror --checkpoint-mirror-keep 2 "
+        f"--auto-resume > {WORK}/train.log 2>&1 & echo egitim PID $!"
+    )
+    print(sh(train))
+
+# --- checkpoint senkronu (10 dk'da bir HF'ye) ------------------------------
+sync_running = out("pgrep -f 'vm_ckpt_sync' || true")
+if sync_running:
+    print("[hucre] senkron zaten calisiyor, PID:", sync_running)
+else:
+    os.environ.update(CKPT_REPO="alztrk/bozkurt-50m-pretrain",
+                      MIRROR=f"{WORK}/mirror", WORK=WORK)
+    sync = (f"cd /content/bozkurt && nohup {sys.executable} "
+            f"scripts/colab_train/vm_ckpt_sync.py "
+            f"> {WORK}/sync.log 2>&1 & echo senkron PID $!")
+    print(sh(sync))
+
+time.sleep(25)
+print("[hucre] ilk eğitim logları (son 60 satır):")
+sh(f"tail -n 60 {WORK}/train.log")
+print("[hucre] canli izleme: ayrı hücrede `!tail -f /content/work/train.log` "
+      "veya vm_status.py")
