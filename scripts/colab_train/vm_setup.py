@@ -77,6 +77,15 @@ def main() -> int:
     else:
         log("tokenized_v7 zaten var")
 
+    vocab_path = ROOT / "data/v6_tokenizer/final_bpe_16k.vocab"
+    if not vocab_path.exists():
+        log("sozluk indiriliyor")
+        snapshot_download(
+            repo_id=DATA_REPO, repo_type="dataset", token=HF_TOKEN,
+            allow_patterns=["tokenizer/**"], local_dir=str(DATA_DIR))
+        vocab_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(DATA_DIR / "tokenizer/final_bpe_16k.vocab", vocab_path)
+
     try:
         snapshot_download(
             repo_id=CKPT_REPO, repo_type="dataset", token=HF_TOKEN,
