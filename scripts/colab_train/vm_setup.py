@@ -32,12 +32,13 @@ SEQ_LEN = int(os.environ.get("TRAIN_SEQ_LEN", "512"))
 LEARNING_RATE = os.environ.get("TRAIN_LR", "1e-3")
 WARMUP = int(os.environ.get("TRAIN_WARMUP", "1000"))
 COMPILE = os.environ.get("TRAIN_COMPILE", "0") == "1"
+INIT_FROM = os.environ.get("TRAIN_INIT_FROM")  # yeni faz (midtraining/SFT) baslangici
 
-OUTPUT = WORK / "50m_pretrain.pt"
-MIRROR = WORK / "mirror"
-TRAIN_LOG = WORK / "train.log"
+OUTPUT = Path(os.environ.get("TRAIN_OUTPUT", str(WORK / "50m_pretrain.pt")))
+MIRROR = Path(os.environ.get("TRAIN_MIRROR_DIR", str(WORK / "mirror")))
+STATE = Path(os.environ.get("TRAIN_STATE", str(WORK / "state.json")))
+TRAIN_LOG = Path(os.environ.get("TRAIN_LOG", str(WORK / "train.log")))
 SYNC_LOG = WORK / "sync.log"
-STATE = WORK / "state.json"
 
 
 def log(msg: str) -> None:
@@ -105,7 +106,8 @@ def main() -> int:
 
     gpu = accelerator()
     per_step = BATCH_SIZE * SEQ_LEN
-    interval = 5000 if "A100" in gpu or "H100" in gpu else 2441
+    interval = int(os.environ.get(
+        "TRAIN_INTERVAL", str(5000 if "A100" in gpu or "H100" in gpu else 2441)))
     log(f"GPU: {gpu}; checkpoint/eval araligi {interval} adim")
 
     env = dict(
@@ -154,8 +156,13 @@ def main() -> int:
             "--output", str(OUTPUT),
             "--checkpoint-mirror-dir", str(MIRROR),
             "--checkpoint-mirror-keep", "2",
-            "--auto-resume",
         ]
+        # yeni faz (init-from) yalnizca hic checkpoint yoksa; varsa her zaman resume
+        has_ckpt = OUTPUT.exists() or any(MIRROR.glob(f"{OUTPUT.stem}-step*.pt"))
+        if INIT_FROM and not has_ckpt:
+            cmd += ["--init-from", INIT_FROM]
+        else:
+            cmd += ["--auto-resume"]
         if COMPILE:
             cmd += ["--compile", "--compile-mode", "default"]
         log("egitim baslatiliyor: " + " ".join(cmd[3:9]))
