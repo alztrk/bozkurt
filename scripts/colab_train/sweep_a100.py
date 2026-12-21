@@ -25,12 +25,9 @@ BASE = [
 ]
 
 CONFIGS = [
-    ("bt4096", ["--batch-size", "8"]),
-    ("bt8192", ["--batch-size", "16"]),
-    ("bt16384", ["--batch-size", "32"]),
-    ("bt32768", ["--batch-size", "64"]),
-    ("bt65536", ["--batch-size", "128"]),
-    ("bt16384_compile", ["--batch-size", "32", "--compile",
+    ("bt32768_compile", ["--batch-size", "64", "--compile",
+                         "--compile-mode", "default"]),
+    ("bt65536_compile", ["--batch-size", "128", "--compile",
                          "--compile-mode", "default"]),
 ]
 
@@ -69,6 +66,6 @@ for name, extra in CONFIGS:
     print(f"[sweep] {name}: {results[name]['tok_s']:.0f} tok/s, "
           f"VRAM {vram:.2f} GiB", flush=True)
 
-with open(f"{WORK}/sweep.json", "w") as handle:
+with open(f"{WORK}/sweep2.json", "w") as handle:
     json.dump(results, handle, indent=2)
 print("[sweep] bitti:", json.dumps(results, indent=1), flush=True)
