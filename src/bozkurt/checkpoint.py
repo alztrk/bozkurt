@@ -114,15 +114,21 @@ def save_checkpoint(path: Path, *, model, optimizer=None, scheduler=None,
         if value is not None:
             _flatten(value, name, tensors, plain)
     if rng is not None:
-        rng_plain = {k: v for k, v in rng.items() if not isinstance(v, torch.Tensor)}
+        def _tensor_list(value) -> bool:
+            return (isinstance(value, list) and bool(value)
+                    and all(isinstance(x, torch.Tensor) for x in value))
+
+        rng_plain = {k: v for k, v in rng.items()
+                     if not isinstance(v, torch.Tensor) and not _tensor_list(v)}
         if rng_plain:
             plain["rng"] = rng_plain
         for key, value in rng.items():
             if isinstance(value, torch.Tensor):
                 tensors[f"rng.{key}"] = value.detach().cpu().contiguous()
-            elif isinstance(value, list) and value and all(isinstance(x, torch.Tensor) for x in value):
+            elif _tensor_list(value):
                 for i, item in enumerate(value):
                     tensors[f"rng.{key}.{i}"] = item.detach().cpu().contiguous()
+                plain[f"rng.{key}.__len__"] = len(value)
 
     st_path = path.with_suffix(".safetensors")
     json_path = path.with_suffix(".json")
