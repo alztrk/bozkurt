@@ -31,14 +31,18 @@ ensure_session() {
     fi
     local deadline=$(( $(date +%s) + PREMIUM_WAIT_MIN * 60 ))
     while true; do
-        local gpu out
+        local gpu out extra label
         for gpu in A100 G4; do
-            out=$(colab new --session "$SESSION" --gpu "$gpu" 2>&1)
-            if echo "$out" | grep -q "READY"; then
-                log "$gpu oturumu hazir"
-                return 0
-            fi
-            log "$gpu yok: $(echo "$out" | tail -1 | cut -c1-90)"
+            for extra in "" "--high-mem true"; do
+                if [ "$gpu" != "A100" ] && [ -n "$extra" ]; then continue; fi
+                label="$gpu${extra:+ (high-mem)}"
+                out=$(colab new --session "$SESSION" --gpu "$gpu" $extra 2>&1)
+                if echo "$out" | grep -q "READY"; then
+                    log "$label oturumu hazir"
+                    return 0
+                fi
+                log "$label yok: $(echo "$out" | tail -1 | cut -c1-90)"
+            done
         done
         if [ "$ALLOW_T4" != "1" ] && [ "$(date +%s)" -ge "$deadline" ]; then
             log "premium kapasite yok; T4 fallback kapali (ALLOW_T4=0), beklemeye devam"
