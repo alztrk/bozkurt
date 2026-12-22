@@ -83,7 +83,8 @@ def main() -> int:
         log("tokenized_v7 indiriliyor (33 GB)")
         snapshot_download(
             repo_id=DATA_REPO, repo_type="dataset", token=HF_TOKEN,
-            allow_patterns=["tokenized_v7/**"], local_dir=str(DATA_DIR))
+            allow_patterns=["tokenized_v7/**"], local_dir=str(DATA_DIR),
+            max_workers=int(os.environ.get("DATA_DOWNLOAD_WORKERS", "32")))
     else:
         log("tokenized_v7 zaten var")
 
