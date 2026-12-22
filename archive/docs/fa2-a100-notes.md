@@ -44,16 +44,23 @@ kollarını ve isteğe bağlı GQA varyantını karşılaştırır.
 
 ## İlk ölçüm (RTX 3060, WSL, torch 2.14, 2026-12-22)
 
+İlk koşu fp32'de yapıldı ve **geçersizdi**: FlashAttention yalnızca fp16/bf16'da
+çalışır, fp32'de "No available kernel" döner (A100'de de aynı). Eğitim bf16
+autocast kullandığı için A/B scripti de artık bf16 autocast ile koşar.
+
+Geçerli ölçüm (bf16 autocast, batch 8, 30 adım):
+
 | seq | FLASH | EFFICIENT | varsayılan |
 |---:|---|---:|---:|
-| 512 | kernel yok | 13.220 tok/s | 13.766 tok/s |
-| 2048 | kernel yok | 3.314 tok/s | 3.074 tok/s |
+| 512 | 29.900 tok/s | 29.503 | 29.883 |
+| 2048 | 27.885 tok/s | 26.051 | 27.760 |
 
-- FlashAttention bu ortamda kullanılamıyor ("No available kernel") - SM86 + bu
-  derlemede flash yolu yok. Karar ölçümü A100'de yapılmalı.
-- Mem-efficient ve varsayılan aynı matematiği verir (loss birebir); hız farkı
-  tek ölçümde gürültü bandındadır.
-- A100 A/B'si gece koşusu bitince koşulacak; kazanç >%2 değilse tarif değişmez.
+- Loss dört backend'de birebir aynı - matematik değişmiyor.
+- Flash'ın uçtan uca kazancı seq 2048'de ~%0,45, seq 512'de gürültü
+  sınırında. Attention adımın yalnızca bir kısmı olduğundan bu beklenen
+  büyüklük: FA2'yi üretim tarifine almanın ölçülebilir bir gerekçesi yok.
+- A100'de ayrı ölçüm gerekirse aynı script bf16 ile koşulmalı; oturum
+  kapatıldığı için ertelendi.
 
 Dikkat: attention A100'de toplam adımın yalnızca bir kısmıdır (50M'de blok
 profilinde %9); FA2 tabloları attention-izole TFLOPs'tir, uçtan uca kazancı
