@@ -768,8 +768,14 @@ kısa bağlamı korumuştur.
 **Değerlendirme (1B checkpoint, 12 doküman/grup).** Bits/byte: EN 1,09-1,42;
 TR 2,52-2,93. Gramer minimal çift testi 55/107 (%51; şans ~%50). Üretim
 problarında İngilizce akıcı ama olgu zayıf, Türkçe ise tekrara düşmektedir.
-SFT verisi (Dolly-15k, V7) 3,32M token'dır ve TR talimat verisi havuzda yalnız
+SFT verisi (Dolly-15k, V7) 3,35M token'dır ve TR talimat verisi havuzda yalnız
 ~93K tokendır - Türkçe talimat yeteneği için veri sınırı gerçektir.
+
+**SFT.** Completion-only SFT (kayıp yalnız cevap tokenlarında) mid
+checkpoint'ten başlatıldı. 2 epoch'ta bile "###" tekrarı biter ve cevap
+biçimi öğrenilir; 6 epoch'ta gramer 66/107 (%61,7) ve basit olgu yanıtı
+("The capital of France is Paris") elde edilir. Türkçe talimatlar hâlâ
+zayıftır: havuzdaki TR talimat verisi ~93K token'la sınırlıdır.
 
 **5B token devam koşusu.** Aynı checkpoint'ten seq 2048, lr 3e-4, SF + native
 kernel, compile ile 76.294 adıma kadar koşuldu: toplam 6,0B token, ortalama
