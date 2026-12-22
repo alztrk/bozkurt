@@ -23,8 +23,8 @@ from bozkurt.dataset.btid import HEADER, load_shard  # noqa: E402
 
 
 def merge_dir(source_dir: Path, target: Path) -> tuple[int, int]:
-    """Dizindeki tüm shard'lari sirayla tek dosyada birlestirir."""
-    shards = sorted(source_dir.glob("*.btok"))
+    """Dizindeki (alt klasörler dahil) tüm shard'lari sirayla tek dosyada birlestirir."""
+    shards = sorted(source_dir.rglob("*.btok"))
     if not shards:
         raise SystemExit(f"shard yok: {source_dir}")
     vocab_size = None
@@ -37,6 +37,9 @@ def merge_dir(source_dir: Path, target: Path) -> tuple[int, int]:
         elif (shard.vocab_size, shard.fingerprint) != (vocab_size, fingerprint):
             raise SystemExit(f"uyumsuz shard basligi: {path}")
         total += len(shard)
+    expected = HEADER.size + total * 2
+    if target.exists() and target.stat().st_size == expected:
+        return total, len(shards)  # zaten dogru: yeniden yazma
     target.parent.mkdir(parents=True, exist_ok=True)
     with open(target, "wb") as out:
         out.write(HEADER.pack(b"BTID", 2, 0, vocab_size, fingerprint))
