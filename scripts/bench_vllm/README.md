@@ -89,7 +89,7 @@ vllm serve checkpoints/bench_vllm/bozkurt-50m-hf \
     --trust-remote-code --skip-tokenizer-init \
     --max-model-len 2048 --dtype float32 \
     --no-enable-prefix-caching \
-    --gpu-memory-utilization 0.80 \
+    --gpu-memory-utilization 0.30 \   # GPU_MEM_UTIL ortam degiskeniyle degisir
     --served-model-name bozkurt-50m --port 8000
 ```
 
@@ -139,6 +139,13 @@ Her kategori 0-100 arasi bir puandir; toplam, agirlikli ortalamadir.
 
 Ayrintilar:
 
+- **Gorev sayilari**: bilgi 80 (TR 40 + EN 40), matematik 60, mantik 45, kod 30,
+  talimat 16, uretim 20, BPB 5 TR + 5 EN metin.
+- **Konum yanliligi**: Her MC maddesinde dogru yanitin konumu rotasyonla
+  degisir (bilgi/matematik/mantik maddeleri sirasiyla; kod ve baglam
+  kategorilerinde de). Model "hep ilk secenegi sec" ile puan kazanamaz.
+  `bench_tasks.validate()` gorev setlerini denetler (yinelenen id/secenek,
+  aralik disi cevap, gecersiz regex) ve `run_bench.py` baslangicta cagirir.
 - **Dil modelleme**: Her metin `[BOS] + tokenlar` olarak gonderilir; ilk konum
   disindaki tokenlarin `prompt_logprobs` degerlerinden toplam NLL alinir,
   `BPB = NLL / ln(2) / utf8_bayt`. Puan eslemesi sabittir:
@@ -158,9 +165,10 @@ Ayrintilar:
   degil dejenerasyonu** olcer: rastgele token dizisi de yuksek distinct alir,
   bu yuzden sans seviyesi anlamsizdir ve raporlanmaz. Uretilen metinler JSON'da
   insan incelemesi icin saklanir.
-- **Baglam kullanimi**: Sabit dolgu metnine "Gizli kod: 4718. Gizli sehir: Kars."
-  ignesi bas/orta/son konumlara, ~128 ve ~1400 tokenlik baglamlara yerlestirilir;
-  ardindan "Gizli kod nedir?" sorusuna 4 kod secenegi puanlanir. Sans %25.
+- **Baglam kullanimi**: Sabit dolgu metnine "Gizli kod: <kod>. Gizli sehir: <sehir>."
+  ignesi bas/orta/son konumlara, ~128 ve ~1400 tokenlik baglamlara yerlestirilir
+  (igne her kombinasyonda farkli kod/sehirden secilir); ardindan "Gizli kod
+  nedir?" sorusuna 4 kod secenegi puanlanir. Sans %25.
 - **Talimat/bicim**: 8 istem, greedy 8 token; her gorevin bicim regex'i
   (orn. cevabin sayi ile baslamasi, JSON dizesinin kapanmasi, EVET/HAYIR).
   Sans, sozlukteki tek tokenlerin regex'i gecme orani olarak hesaplanir; bazi

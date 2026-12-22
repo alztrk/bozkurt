@@ -1,4 +1,4 @@
-"""Bozkurt 50M icin vLLM tabanli, deterministik ve kural-tabanli benchmark.
+"""Bozkurt icin vLLM tabanli, deterministik ve kural-tabanli benchmark.
 
 Kullanim (WSL, vLLM sunucusu ayaktayken):
     python scripts/bench_vllm/run_bench.py \
@@ -276,9 +276,14 @@ def category_mc(client, vocab, name, items, weight) -> dict:
 
 
 def category_code(client: Client, vocab: Vocab) -> dict:
-    mc_items = [{"id": item["id"], "question": item["prompt"],
-                 "choices": [item["expected"], *item["distractors"]], "answer": 0}
-                for item in T.CODE]
+    mc_items = []
+    for index, item in enumerate(T.CODE):
+        choices = [item["expected"], *item["distractors"]]
+        position = index % len(choices)
+        correct = choices.pop(0)
+        choices.insert(position, correct)
+        mc_items.append({"id": item["id"], "question": item["prompt"],
+                         "choices": choices, "answer": position})
     mc = category_mc(client, vocab, "code", mc_items, WEIGHTS["code"])
     # Ek deterministik metrik: greedy ilk token beklenen ilk tokenla ayni mi?
     prompts = [ids_with_bos(vocab, item["prompt"]) for item in T.CODE]
@@ -372,22 +377,29 @@ def build_context_ids(vocab: Vocab, target_tokens: int, position: str,
 def category_context(client: Client, vocab: Vocab) -> dict:
     details = []
     per_length = {}
-    code, city = T.CONTEXT_CODES[0], T.CONTEXT_CITIES[0]
-    needle = T.CONTEXT_NEEDLE.format(code=code, city=city)
+    combo = 0
     for length_name, length in T.CONTEXT_LENGTHS.items():
         correct = 0
         for position in T.CONTEXT_POSITIONS:
+            # Igne her kombinasyonda farkli bir kod/sehirden secilir:
+            # "hep ilk secenek dogru" yanliligi puan uretemez.
+            needle_index = combo % len(T.CONTEXT_CODES)
+            combo += 1
+            code = T.CONTEXT_CODES[needle_index]
+            city = T.CONTEXT_CITIES[needle_index]
+            needle = T.CONTEXT_NEEDLE.format(code=code, city=city)
             context_ids = build_context_ids(vocab, length, position, needle)
             prefix = [BOS_ID] + context_ids + vocab.encode("\n" + T.CONTEXT_QUESTION + "\n")
             prompts = [prefix + vocab.encode(choice) for choice in T.CONTEXT_CODES]
             scored = client.score(prompts, starts=[len(prefix)] * len(prompts))
             means = [s["nll"] / max(s["tokens"], 1) for s in scored]
             best = min(range(len(means)), key=means.__getitem__)
-            ok = best == 0
+            ok = best == needle_index
             correct += ok
             details.append({
                 "length": length_name, "context_tokens": len(context_ids),
                 "position": position, "correct": ok, "predicted": best,
+                "answer": needle_index,
                 "mean_nll": [round(m, 4) for m in means],
                 "missing": sum(s["missing"] for s in scored),
             })
@@ -402,7 +414,8 @@ def category_context(client: Client, vocab: Vocab) -> dict:
             "accuracy": round(accuracy, 4),
             "accuracy_short": round(per_length["short"], 4),
             "accuracy_long": round(per_length["long"], 4),
-            "needle": needle,
+            "needles": [T.CONTEXT_NEEDLE.format(code=c, city=s)
+                        for c, s in zip(T.CONTEXT_CODES, T.CONTEXT_CITIES)],
         },
         "items": details,
     }
@@ -481,7 +494,7 @@ def build_report(categories: list[dict], client: Client, args) -> dict:
 
 def render_markdown(report: dict) -> str:
     lines = [
-        "# Bozkurt 50M - vLLM benchmark raporu",
+        "# Bozkurt - vLLM benchmark raporu",
         "",
         f"- Model: `{report['meta']['model']}` (vLLM {report['meta']['vllm'].get('version', '?')})",
         f"- Checkpoint: `{report['meta']['checkpoint']}`",
@@ -537,8 +550,8 @@ def render_markdown(report: dict) -> str:
     lines += [
         "## Sinirlamalar",
         "",
-        "- 50M parametre / 1B token: bilgi, matematik ve mantik problarinda",
-        "  sansa yakin sonuclar beklenir; tablo bunu oldugu gibi yansitir.",
+        "- Kucuk modellerde bilgi, matematik ve mantik problarinda sansa yakin",
+        "  sonuclar beklenir; tablo bunu oldugu gibi yansitir.",
         "- Uretim kalitesi metrikleri (distinct-n, repeat-4) dejenerasyonu olcer,",
         "  akiciligi degil; rastgele metin de yuksek distinct alir.",
         "- Yargic LLM kullanilmadi: 50M base modelin uretimi gurultulu, yargic karari",
@@ -566,6 +579,9 @@ def main() -> int:
     args = parser.parse_args()
 
     started = time.time()
+    problems = T.validate()
+    if problems:
+        raise SystemExit("gorev seti sorunlari:\n- " + "\n- ".join(problems))
     vocab = Vocab.load(args.vocab)
     client = Client(args.base_url, args.model)
     # Sunucunun cevap verdigini erken dogrula.
