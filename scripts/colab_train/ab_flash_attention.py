@@ -40,7 +40,8 @@ def bench(seq: int, steps: int, backend: str | None, batch: int,
     context = (torch.nn.attention.sdpa_kernel(getattr(torch.nn.attention.SDPBackend, backend))
                if backend else nullcontext())
 
-    with context:
+    # Egitimle ayni hassasiyet: bf16 autocast (flash kernel fp32'de yok).
+    with context, torch.autocast("cuda", dtype=torch.bfloat16):
         def step() -> torch.Tensor:
             logits = model(ids)
             loss = torch.nn.functional.cross_entropy(
