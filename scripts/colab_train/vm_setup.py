@@ -21,7 +21,7 @@ WORK = Path("/content/work")
 DATA_DIR = Path("/content/data")
 BUNDLE = Path("/content/colab_train_bundle.zip")
 
-DATA_REPO = "alztrk/bozkurt-v7-tokenized"
+DATA_REPO = os.environ.get("DATA_REPO", "alztrk/bozkurt-v7-tokenized")
 CKPT_REPO = os.environ.get("CKPT_REPO", "alztrk/bozkurt-50m-pretrain")
 HF_TOKEN = os.environ.get("HF_TOKEN", "")
 
