@@ -13,3 +13,7 @@ colab/dist/
 
 .env
 
+# Agir deney ciktilari (checkpoint dolu klasorler); benchmark JSON'lari izlenir
+runs/P2*/
+runs/P3*/
+
