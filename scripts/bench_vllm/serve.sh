@@ -38,7 +38,7 @@ nohup "$VLLM_BIN" serve "$MODEL_DIR" \
     --max-model-len "$MAX_MODEL_LEN" \
     --dtype float32 \
     --no-enable-prefix-caching \
-    --gpu-memory-utilization 0.80 \
+    --gpu-memory-utilization "${GPU_MEM_UTIL:-0.3}" \
     --served-model-name bozkurt-50m \
     --port "$PORT" \
     > "$LOG" 2>&1 &
