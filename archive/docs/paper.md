@@ -771,6 +771,26 @@ problarında İngilizce akıcı ama olgu zayıf, Türkçe ise tekrara düşmekte
 SFT verisi (Dolly-15k, V7) 3,32M token'dır ve TR talimat verisi havuzda yalnız
 ~93K tokendır - Türkçe talimat yeteneği için veri sınırı gerçektir.
 
+**5B token devam koşusu.** Aynı checkpoint'ten seq 2048, lr 3e-4, SF + native
+kernel, compile ile 76.294 adıma kadar koşuldu: toplam 6,0B token, ortalama
+235,3K token/sn, son eğitim kaybı 1,99. Nihai checkpoint değerlendirmesi
+(12 doküman/grup): BPB EN ~1,38, TR 2,41-2,82; gramer 60/107 (%56). Yani
+5B ek token TR/EN kaybını düşürdü ama gramer şans düzeyinden belirgin
+ayrılmadı - 50M ölçeğinde kapasite ve SFT sınırı korunuyor.
+
+**Checkpoint benchmark eğrisi.** Her 5.000 adımda bir checkpoint vLLM
+üzerinden puanlandı (kural tabanlı, yargıç LLM yok; `runs/bench_vllm/`).
+Toplam puan 47,8 → 48,8: en iyi dil modelleme 91,8, bağlam 100, gramer 58,9,
+bilgi 40; matematik (20-35), mantık (6,7-20) ve kod (25-41,7) küçük görev
+setlerinde yüksek varyansla dalgalandı. Bu eğri bir eğilim göstergesidir,
+mutlak skor değil.
+
+**FLASH Attention ölçümü.** FA2 yalnızca bf16'da kullanılabilir; bf16 A/B'de
+(3060) uçtan uca fark seq 2048'de ~%0,45, seq 512'de gürültü sınırındadır ve
+loss dört backend'de birebirdir. Attention adımın küçük bir kısmı olduğundan
+FA2 üretim tarifine alınmadı; varsayılan mem-efficient yolu korunur
+(`docs/fa2-a100-notes.md`).
+
 **Dürüst okuma.** §5.4'teki eski sürüm skorları (v5: 99/107) farklı sözlük, veri
 karışımı ve ölçekle ölçülmüştür; bu satırlarla doğrudan karşılaştırılamaz. 1B
 token, bir değerlendirme kilometre taşıdır, kapasite sınırı değil: TR tarafında
