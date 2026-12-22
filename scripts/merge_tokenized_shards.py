@@ -24,15 +24,19 @@ sys.path.insert(0, str(ROOT / "src"))
 from bozkurt.dataset.btid import HEADER, load_shard  # noqa: E402
 
 
+DEFAULT_TOKENS_PER_FILE = 2_000_000_000  # ~4 GB (uint16)
+
+
 def plan_files(totals: list[int], max_tokens: int,
                parts: int = 0) -> list[tuple[int, int]]:
     """Shard araliklarini dosyalara böler: [(a, b), ...] (b disarida).
 
-    parts > 0: toplam token parts'a matematiksel olarak esit dagitilir
-    (hedef = toplam/parts; kesim hedefe en yakin shard sinirindan yapilir).
+    parts > 0: toplam token parts'a matematiksel olarak esit dagitilir.
     max_tokens > 0: en fazla max_tokens'lik dosyalar.
-    Ikisi de 0: tek dosya.
+    Ikisi de 0: otomatik - ~DEFAULT_TOKENS_PER_FILE'lik dosyalar.
     """
+    if parts <= 0 and max_tokens <= 0:
+        max_tokens = DEFAULT_TOKENS_PER_FILE
     if parts > 0:
         plan = []
         start = 0
@@ -110,8 +114,8 @@ def main() -> int:
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--max-tokens-per-file", type=int, default=0,
-                        help="0: dil basina tek dosya; >0: en fazla bu kadar "
-                             "token'lik dosyalara böl (shard sinirlarindan)")
+                        help="0: otomatik (~4 GB'lik dosyalar); >0: en fazla bu "
+                             "kadar token'lik dosyalara böl (shard sinirlarindan)")
     parser.add_argument("--parts", type=int, default=0,
                         help=">0: toplam token'i bu sayida esit dosyaya böl "
                              "(matematiksel hedef, shard sinirlarindan)")
