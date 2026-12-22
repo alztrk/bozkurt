@@ -24,8 +24,31 @@ sys.path.insert(0, str(ROOT / "src"))
 from bozkurt.dataset.btid import HEADER, load_shard  # noqa: E402
 
 
-def plan_files(totals: list[int], max_tokens: int) -> list[tuple[int, int]]:
-    """Shard araliklarini dosyalara böler: [(a, b), ...] (b disarida)."""
+def plan_files(totals: list[int], max_tokens: int,
+               parts: int = 0) -> list[tuple[int, int]]:
+    """Shard araliklarini dosyalara böler: [(a, b), ...] (b disarida).
+
+    parts > 0: toplam token parts'a matematiksel olarak esit dagitilir
+    (hedef = toplam/parts; kesim hedefe en yakin shard sinirindan yapilir).
+    max_tokens > 0: en fazla max_tokens'lik dosyalar.
+    Ikisi de 0: tek dosya.
+    """
+    if parts > 0:
+        plan = []
+        start = 0
+        remaining = sum(totals)
+        acc = 0
+        for i, n in enumerate(totals):
+            acc += n
+            remaining_parts = parts - len(plan)
+            if (remaining_parts > 1 and acc >= remaining / remaining_parts
+                    and i + 1 < len(totals)):
+                plan.append((start, i + 1))
+                start = i + 1
+                remaining -= acc
+                acc = 0
+        plan.append((start, len(totals)))
+        return plan
     if max_tokens <= 0:
         return [(0, len(totals))]
     plan = []
@@ -42,7 +65,7 @@ def plan_files(totals: list[int], max_tokens: int) -> list[tuple[int, int]]:
 
 
 def merge_dir(source_dir: Path, target_dir: Path,
-              max_tokens: int) -> tuple[int, int, int]:
+              max_tokens: int, parts: int = 0) -> tuple[int, int, int]:
     """Dizindeki (alt klasörler dahil) tüm shard'lari birlestirir.
 
     Dönen: (toplam token, kaynak shard sayisi, yazilan/var olan dosya sayisi).
@@ -61,7 +84,7 @@ def merge_dir(source_dir: Path, target_dir: Path,
             raise SystemExit(f"uyumsuz shard basligi: {path}")
         totals.append(len(shard))
     total = sum(totals)
-    plan = plan_files(totals, max_tokens)
+    plan = plan_files(totals, max_tokens, parts)
     target_dir.mkdir(parents=True, exist_ok=True)
     expected_total = 0
     for file_index, (a, b) in enumerate(plan):
@@ -89,11 +112,14 @@ def main() -> int:
     parser.add_argument("--max-tokens-per-file", type=int, default=0,
                         help="0: dil basina tek dosya; >0: en fazla bu kadar "
                              "token'lik dosyalara böl (shard sinirlarindan)")
+    parser.add_argument("--parts", type=int, default=0,
+                        help=">0: toplam token'i bu sayida esit dosyaya böl "
+                             "(matematiksel hedef, shard sinirlarindan)")
     args = parser.parse_args()
     for lang_dir in sorted(p for p in args.source.iterdir() if p.is_dir()):
         target_dir = args.out / args.source.name / lang_dir.name
         total, count, files = merge_dir(lang_dir, target_dir,
-                                        args.max_tokens_per_file)
+                                        args.max_tokens_per_file, args.parts)
         print(f"{lang_dir.name}: {count} shard -> {files} dosya "
               f"({target_dir}, {total} token)", flush=True)
     return 0
