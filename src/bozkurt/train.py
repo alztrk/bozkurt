@@ -1041,9 +1041,10 @@ def train(settings: TrainSettings) -> Path:
         from bozkurt.dataset import Vocab, build_separator_sets
 
         vocab_path = next(
-            (p for p in (settings.data_dir.parent / "tokenizer_16k_v2.vocab",
+            (p for p in (settings.vocab,
+                         settings.data_dir.parent / "tokenizer_16k_v2.vocab",
                          Path("/content/tokenizer_16k_v2.vocab"),
-                         Path("data/tokenizer_16k_v2.vocab")) if p.exists()),
+                         Path("data/tokenizer_16k_v2.vocab")) if p is not None and Path(p).exists()),
             None,
         )
         if vocab_path is None:

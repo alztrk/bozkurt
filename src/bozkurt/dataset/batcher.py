@@ -160,6 +160,12 @@ class TokenBatcher:
                 ):
                     completion[start + pos + marker.shape[0]:end] = True
                     break
+        if not completion.any():
+            raise ValueError(
+                "completion-only: hicbir tamamlama bolgesi bulunamadi "
+                "(ayrac tokenlari veriyle uyusmuyor olabilir - dogru "
+                "tokenizer dosyasi --vocab ile verilmeli)"
+            )
         self._completion_cache[shard_index] = completion
         return completion
 
