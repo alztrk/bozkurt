@@ -59,10 +59,13 @@ def main() -> int:
                           args.max_tokens_per_shard)
     rows = load_dolly()
     tokens_total = 0
+    from bozkurt.dataset.vocab import BOS_ID, EOS_ID
     for row in rows:
         ids = vocab.encode(format_row(row))
         if len(ids) < 8:
             continue
+        # Dokuman sinirlari: completion-only maskesi BOS..EOS araliklarini kullanir.
+        ids = [BOS_ID, *ids, EOS_ID]
         writer.add_document(np.asarray(ids, dtype=np.uint16))
         tokens_total += len(ids)
     writer.flush()
