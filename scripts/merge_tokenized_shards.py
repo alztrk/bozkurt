@@ -1,14 +1,16 @@
-"""tokenized_v7 shard'larini dil basina tek .btok dosyasi altinda birlestirir.
+"""tokenized_v7 shard'larini birlestirir; istenirse birden fazla dosyaya boler.
 
-Amaç: sonraki VM kurulumunda 16.481 küçük dosya yerine 2 büyük dosya indirmek
-(dosya basina API gecikmesi kalkar). Token sirasi, sözlük boyutu ve parmak izi
-korunur; doğrulama birlestirme sonrasi yapilir.
+Amaç: sonraki VM kurulumunda 16.481 küçük dosya yerine az sayida büyük dosya
+indirmek. Bolme her zaman orijinal shard sinirlarindan yapilir (dokumanlar
+BOS...EOS olarak ikiye bolunmez). Token sirasi, sözlük boyutu ve parmak izi
+korunur; çikti zaten dogruysa yeniden yazilmaz.
 
 Kullanim:
     python scripts/merge_tokenized_shards.py \
         --source /content/data/tokenized_v7 --out /content/work/merged_v7
-
-Cikti: <out>/tokenized_v7/{en,tr}/shard_00000.btok
+    python scripts/merge_tokenized_shards.py \
+        --source /content/data/tokenized_v7 --out /content/work/merged_v7 \
+        --max-tokens-per-file 2000000000
 """
 import argparse
 import sys
@@ -22,48 +24,78 @@ sys.path.insert(0, str(ROOT / "src"))
 from bozkurt.dataset.btid import HEADER, load_shard  # noqa: E402
 
 
-def merge_dir(source_dir: Path, target: Path) -> tuple[int, int]:
-    """Dizindeki (alt klasörler dahil) tüm shard'lari sirayla tek dosyada birlestirir."""
+def plan_files(totals: list[int], max_tokens: int) -> list[tuple[int, int]]:
+    """Shard araliklarini dosyalara böler: [(a, b), ...] (b disarida)."""
+    if max_tokens <= 0:
+        return [(0, len(totals))]
+    plan = []
+    start = 0
+    acc = 0
+    for i, n in enumerate(totals):
+        acc += n
+        if acc >= max_tokens and i + 1 < len(totals):
+            plan.append((start, i + 1))
+            start = i + 1
+            acc = 0
+    plan.append((start, len(totals)))
+    return plan
+
+
+def merge_dir(source_dir: Path, target_dir: Path,
+              max_tokens: int) -> tuple[int, int, int]:
+    """Dizindeki (alt klasörler dahil) tüm shard'lari birlestirir.
+
+    Dönen: (toplam token, kaynak shard sayisi, yazilan/var olan dosya sayisi).
+    """
     shards = sorted(source_dir.rglob("*.btok"))
     if not shards:
         raise SystemExit(f"shard yok: {source_dir}")
     vocab_size = None
     fingerprint = None
-    total = 0
+    totals: list[int] = []
     for path in shards:
         shard = load_shard(path)
         if vocab_size is None:
             vocab_size, fingerprint = shard.vocab_size, shard.fingerprint
         elif (shard.vocab_size, shard.fingerprint) != (vocab_size, fingerprint):
             raise SystemExit(f"uyumsuz shard basligi: {path}")
-        total += len(shard)
-    expected = HEADER.size + total * 2
-    if target.exists() and target.stat().st_size == expected:
-        return total, len(shards)  # zaten dogru: yeniden yazma
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with open(target, "wb") as out:
-        out.write(HEADER.pack(b"BTID", 2, 0, vocab_size, fingerprint))
-        for path in shards:
-            shard = load_shard(path)
-            out.write(np.asarray(shard.tokens, dtype="<u2").tobytes())
-    merged = load_shard(target)
-    if len(merged) != total or merged.fingerprint != fingerprint:
-        raise SystemExit(
-            f"dogrulama basarisiz: {len(merged)} != {total} "
-            f"ya da parmak izi farkli")
-    return total, len(shards)
+        totals.append(len(shard))
+    total = sum(totals)
+    plan = plan_files(totals, max_tokens)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    expected_total = 0
+    for file_index, (a, b) in enumerate(plan):
+        target = target_dir / f"shard_{file_index:05d}.btok"
+        file_tokens = sum(totals[a:b])
+        expected_total += file_tokens
+        expected = HEADER.size + file_tokens * 2
+        if target.exists() and target.stat().st_size == expected:
+            continue
+        with open(target, "wb") as out:
+            out.write(HEADER.pack(b"BTID", 2, 0, vocab_size, fingerprint))
+            for path in shards[a:b]:
+                out.write(np.asarray(load_shard(path).tokens, dtype="<u2").tobytes())
+        if target.stat().st_size != expected:
+            raise SystemExit(f"dogrulama basarisiz: {target}")
+    if expected_total != total:
+        raise SystemExit(f"plan tutarsiz: {expected_total} != {total}")
+    return total, len(shards), len(plan)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--max-tokens-per-file", type=int, default=0,
+                        help="0: dil basina tek dosya; >0: en fazla bu kadar "
+                             "token'lik dosyalara böl (shard sinirlarindan)")
     args = parser.parse_args()
     for lang_dir in sorted(p for p in args.source.iterdir() if p.is_dir()):
-        target = args.out / args.source.name / lang_dir.name / "shard_00000.btok"
-        total, count = merge_dir(lang_dir, target)
-        print(f"{lang_dir.name}: {count} shard -> {target} ({total} token)",
-              flush=True)
+        target_dir = args.out / args.source.name / lang_dir.name
+        total, count, files = merge_dir(lang_dir, target_dir,
+                                        args.max_tokens_per_file)
+        print(f"{lang_dir.name}: {count} shard -> {files} dosya "
+              f"({target_dir}, {total} token)", flush=True)
     return 0
 
 
