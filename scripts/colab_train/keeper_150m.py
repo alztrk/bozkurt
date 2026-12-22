@@ -21,7 +21,10 @@ env = dict(
     CKPT_REPO="alztrk/bozkurt-150m-pretrain",
 )
 
-while True:
+# Kernel hucresi olarak kosarken VM'i mesgul tutar (bosta kopmayi onler);
+# sinirli omur sayesinde kontrol periyodik olarak ana ajana geri doner.
+deadline = time.time() + float(os.environ.get("MAX_HOURS", "2")) * 3600
+while time.time() < deadline:
     out = subprocess.run(
         [sys.executable, f"{ROOT}/scripts/colab_train/vm_status.py"],
         capture_output=True, text=True).stdout.strip()
