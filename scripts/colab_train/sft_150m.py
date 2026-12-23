@@ -57,6 +57,9 @@ subprocess.run(
      "--steps", STEPS, "--learning-rate", LR,
      "--lr-schedule", "cosine", "--warmup-steps", "20",
      "--batch-size", BATCH, "--sequence-length", "2048",
+     # Pretrain ile ayni calisma kosullari: embedding olcegi ve RoPE cache
+     # verilmezse SFT farkli ileri hesap kullanir (olculmus tuzak).
+     "--embedding-scale", "sqrt_d", "--rope-cache",
      "--compile",
      "--checkpoint-interval", "200"],
     env=env, check=True)

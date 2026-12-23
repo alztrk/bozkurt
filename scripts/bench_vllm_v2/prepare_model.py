@@ -47,10 +47,10 @@ def validate_config(config: dict) -> None:
         actual = config.get(key)
         if actual != expected:
             problems.append(f"{key}={actual!r} (beklenen {expected!r})")
-    if config.get("embedding_scale") != "sqrt_d":
+    if config.get("embedding_scale") not in ("sqrt_d", "none"):
         problems.append(
             f"embedding_scale={config.get('embedding_scale')!r} "
-            "(bu donusturucu yalnizca 'sqrt_d' icin yazildi)"
+            "(donusturucu 'sqrt_d' veya 'none' destekler)"
         )
     if config.get("n_kv_heads") not in (None, config.get("n_heads")):
         problems.append(
