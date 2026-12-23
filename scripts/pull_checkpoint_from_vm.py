@@ -54,9 +54,13 @@ def list_mirror(session: str) -> dict[int, str]:
     return completed
 
 
-def decide(step: int, periodic: int, milestone: int) -> str:
-    """Politika: 'full' (100K kati), 'weights' (10K kati) veya 'skip'."""
-    if step < 0:
+def decide(step: int, periodic: int, milestone: int, newest: bool = False) -> str:
+    """Politika: 'full' (100K kati ya da en yeni), 'weights' (10K kati) veya 'skip'.
+
+    En yeni checkpoint her zaman tam saklanir: VM aynasi dondurulmus bir pencere
+    tutar ve oturum kapaninca hepsi kaybolur; en yenisi ise en degerli olandir.
+    """
+    if newest or step < 0:
         return "full"
     if step % milestone == 0:
         return "full"
@@ -85,7 +89,7 @@ def main() -> int:
             continue
         # sft dosyalari her zaman tam .pt olarak arsivlenir
         mode = "full" if "sft" in name else decide(
-            step, args.periodic, args.milestone)
+            step, args.periodic, args.milestone, newest=(step == max(mirror)))
         if mode == "skip":
             print(f"step{step}: aralikta degil, atlandi")
             continue
