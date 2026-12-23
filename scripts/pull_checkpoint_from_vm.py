@@ -54,6 +54,17 @@ def list_mirror(session: str) -> dict[int, str]:
     return completed
 
 
+def decide(step: int, periodic: int, milestone: int) -> str:
+    """Politika: 'full' (100K kati), 'weights' (10K kati) veya 'skip'."""
+    if step < 0:
+        return "full"
+    if step % milestone == 0:
+        return "full"
+    if step % periodic == 0:
+        return "weights"
+    return "skip"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--session", default="a100-web")
@@ -67,50 +78,52 @@ def main() -> int:
     if not mirror:
         print("ayna bos ya da okunamadi")
         return 0
-    newest = max(mirror)
-    if str(newest) in done:
-        print(f"zaten islendi: step{newest}")
-        return 0
 
-    name = mirror[newest]
-    local = LOCAL / name
-    print(f"indiriliyor: {name}", flush=True)
-    result = wsl(f"colab download -s {args.session} /content/work/mirror/{name} "
-                 f"/mnt/d/projects/bozkurt/checkpoints/150m/{name}", timeout=1800)
-    if result.returncode != 0 or not local.exists():
-        print("indirme basarisiz:", (result.stdout + result.stderr)[-300:])
-        return 1
-    import torch
-    payload = torch.load(local, map_location="cpu", weights_only=True, mmap=True)
-    if int(payload.get("step", -1)) != newest:
-        print(f"DOGRULAMA BASARISIZ: dosya adi {newest}, icerik {payload.get('step')}")
-        local.unlink(missing_ok=True)
-        return 1
-    del payload
+    for step, name in sorted(mirror.items()):
+        key = name if step < 0 else str(step)
+        if key in done:
+            continue
+        # sft dosyalari her zaman tam .pt olarak arsivlenir
+        mode = "full" if "sft" in name else decide(
+            step, args.periodic, args.milestone)
+        if mode == "skip":
+            print(f"step{step}: aralikta degil, atlandi")
+            continue
+        local = LOCAL / name
+        print(f"indiriliyor: {name}", flush=True)
+        result = wsl(f"colab download -s {args.session} /content/work/mirror/{name} "
+                     f"/mnt/d/projects/bozkurt/checkpoints/150m/{name}", timeout=1800)
+        if result.returncode != 0 or not local.exists():
+            print("indirme basarisiz:", (result.stdout + result.stderr)[-300:])
+            continue
+        import torch
+        payload = torch.load(local, map_location="cpu", weights_only=True, mmap=True)
+        if step >= 0 and int(payload.get("step", -1)) != step:
+            print(f"DOGRULAMA BASARISIZ: dosya adi {step}, icerik {payload.get('step')}")
+            local.unlink(missing_ok=True)
+            continue
+        del payload
 
-    drive = drive_root()
-    archive = drive / "projects" / "bozkurt" / "150m"
-    if newest % args.milestone == 0:
-        target = archive / "full" / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        import shutil
-        shutil.copy2(local, target)
-        print(f"tam .pt Drive'a: {target}")
-    elif newest % args.periodic == 0:
-        target = archive / "weights" / (local.stem + ".safetensors")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run([sys.executable,
-                        str(ROOT / "scripts/colab_train/export_inference.py"),
-                        str(local), "--out", str(target)],
-                       check=True, capture_output=True, text=True)
-        print(f"agirlik-only Drive'a: {target}")
+        drive = drive_root()
+        archive = drive / "projects" / "bozkurt" / "150m"
+        if mode == "full":
+            target = archive / "full" / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            import shutil
+            shutil.copy2(local, target)
+            print(f"tam .pt Drive'a: {target}")
+        else:  # weights
+            target = archive / "weights" / (local.stem + ".safetensors")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run([sys.executable,
+                            str(ROOT / "scripts/colab_train/export_inference.py"),
+                            str(local), "--out", str(target)],
+                           check=True, capture_output=True, text=True)
+            print(f"agirlik-only Drive'a: {target}")
         local.unlink(missing_ok=True)
-    else:
-        local.unlink(missing_ok=True)
-        print(f"step{newest}: aralikta degil, yerel kopya silindi")
-
-    with open(LEDGER, "a") as handle:
-        handle.write(f"{newest}\n")
+        done.add(key)
+        with open(LEDGER, "a") as handle:
+            handle.write(f"{key}\n")
     return 0
 
 
