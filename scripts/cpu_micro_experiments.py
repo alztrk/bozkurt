@@ -130,14 +130,15 @@ def train_variant(name, cfg, task, steps, seed):
     torch.manual_seed(seed)
     model = CausalTransformer(cfg)
     n_params = param_count(cfg)
-    opt = torch.optim.AdamW(model.parameters(), lr=3e-3, weight_decay=0.01)
+    base_lr = 1.5e-3 if name.endswith("_lr05") else 3e-3
+    opt = torch.optim.AdamW(model.parameters(), lr=base_lr, weight_decay=0.01)
     gen = {"recall": gen_recall, "reverse": gen_reverse, "add": gen_add}[task]
     grad_norms = []
     losses = []
     t0 = time.time()
     model.train()
     for step in range(steps):
-        lr = 3e-3 * (0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * step / max(1, steps))))
+        lr = base_lr * (0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * step / max(1, steps))))
         for g in opt.param_groups:
             g["lr"] = lr
         seq, mask = gen(rng_data, 64)
@@ -186,6 +187,8 @@ def main():
         "loop3": make_config(128, 6, 4, 352, loop=3),
         "loop2_detach": make_config(128, 6, 4, 352, loop=2),
         "loop3_detach": make_config(128, 6, 4, 352, loop=3),
+        "loop2_lr05": make_config(128, 6, 4, 352, loop=2),
+        "loop3_lr05": make_config(128, 6, 4, 352, loop=3),
         "deep_d96_L12": make_config(96, 12, 3, 264),
         "wide_d192_L3": make_config(192, 3, 6, 528),
     }

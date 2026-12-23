@@ -79,6 +79,54 @@ def format_row(row: dict) -> str:
     return INSTRUCTION + instruction + RESPONSE + row["response"].strip()
 
 
+def load_hf_json_conversations(path: str | Path,
+                               max_rows: int | None = None):
+    """OpenHermes tarzi JSON dizisi (conversations: human/gpt) - streaming.
+
+    Her human->gpt cifti ayri bir egitim ornegi olur; onceki turlar baglama
+    eklenir. 1,9 GB'lik dosya bellekte tutulmaz (ijson).
+    """
+    import ijson
+
+    with open(path, "rb") as handle:
+        for count, item in enumerate(ijson.items(handle, "item")):
+            if max_rows is not None and count >= max_rows:
+                break
+            turns = item.get("conversations") or []
+            history: list[str] = []
+            for i in range(0, len(turns) - 1, 2):
+                human, gpt = turns[i], turns[i + 1]
+                if human.get("from") != "human" or gpt.get("from") != "gpt":
+                    continue
+                instruction = "\n".join([*history, human["value"].strip()])
+                yield {"instruction": instruction, "context": "",
+                       "response": gpt["value"].strip()}
+                history.append(f"Kullanici: {human['value'].strip()}")
+                history.append(f"Asistan: {gpt['value'].strip()}")
+
+
+def load_parquet(path: str | Path, instruction_col: str, output_col: str,
+                 input_col: str | None = None, max_rows: int | None = None):
+    """Parquet instruction setini Dolly semasina cevirir (satir satir)."""
+    import pyarrow.parquet as pq
+
+    schema = pq.read_schema(path)
+    available = set(schema.names)
+    if input_col not in available:
+        input_col = None
+    wanted = [c for c in (instruction_col, output_col, input_col)
+              if c and c in available]
+    table = pq.read_table(path, columns=wanted)
+    if max_rows:
+        table = table.slice(0, max_rows)
+    for item in table.to_pylist():
+        yield {
+            "instruction": (item.get(instruction_col) or "").strip(),
+            "context": (item.get(input_col) or "").strip() if input_col else "",
+            "response": (item.get(output_col) or "").strip(),
+        }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Dolly/HF CSV -> V7 SFT shard'lari.")
     parser.add_argument("--vocab", type=Path,
@@ -88,6 +136,12 @@ def main() -> int:
     parser.add_argument("--hf-dataset", default=None,
                         help="Dolly yerine HF CSV seti (ornek: merve/turkish_instructions)")
     parser.add_argument("--hf-file", default=None, help="CSV dosya adi (otomatik bulunur)")
+    parser.add_argument("--parquet", type=Path, default=None,
+                        help="Parquet instruction seti (instruction/output kolonlari)")
+    parser.add_argument("--json-conversations", type=Path, default=None,
+                        help="OpenHermes tarzi JSON (conversations: human/gpt), streaming")
+    parser.add_argument("--max-rows", type=int, default=None,
+                        help="En fazla bu kadar ornek al (buyuk setlerde karisim ayari)")
     parser.add_argument("--instruction-col", default="instruction")
     parser.add_argument("--input-col", default="input")
     parser.add_argument("--output-col", default="output")
@@ -97,14 +151,22 @@ def main() -> int:
     fingerprint = fingerprint_of_vocab(args.vocab)
     writer = _ShardWriter(args.out, vocab.total_size, fingerprint,
                           args.max_tokens_per_shard)
-    if args.hf_dataset:
+    if args.json_conversations:
+        rows = load_hf_json_conversations(args.json_conversations, args.max_rows)
+    elif args.parquet:
+        rows = load_parquet(args.parquet, args.instruction_col, args.output_col,
+                            args.input_col or None, args.max_rows)
+    elif args.hf_dataset:
         rows = load_hf_csv(args.hf_dataset, args.hf_file,
                           args.instruction_col, args.input_col, args.output_col)
     else:
         rows = load_dolly()
     tokens_total = 0
+    count = 0
     from bozkurt.dataset.vocab import BOS_ID, EOS_ID
     for row in rows:
+        if not row["instruction"] or not row["response"]:
+            continue
         ids = vocab.encode(format_row(row))
         if len(ids) < 8:
             continue
@@ -112,8 +174,9 @@ def main() -> int:
         ids = [BOS_ID, *ids, EOS_ID]
         writer.add_document(np.asarray(ids, dtype=np.uint16))
         tokens_total += len(ids)
+        count += 1
     writer.flush()
-    print(json.dumps({"kayit": len(rows), "token": tokens_total,
+    print(json.dumps({"kayit": count, "token": tokens_total,
                       "shard": writer.index, "out": str(args.out)},
                      ensure_ascii=False))
     return 0

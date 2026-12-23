@@ -21,7 +21,7 @@ from pathlib import Path
 WORK = Path("/content/work")
 ROOT = Path("/content/bozkurt")
 VOCAB = ROOT / "data/v6_tokenizer/final_bpe_16k.vocab"
-SFT_DATA = ROOT / "data/sft_v7/en"
+SFT_DATA = ROOT / "data/sft_v7"  # tum karisim (en, tr, tr2_*, oh, orca, ...)
 OUT = WORK / "sft_150m.pt"
 STEPS = os.environ.get("SFT_STEPS", "1200")  # ~6 epoch x ~3,3M token
 LR = os.environ.get("SFT_LR", "1e-4")
@@ -45,14 +45,17 @@ if not SFT_DATA.is_dir():
                     "--out", str(SFT_DATA)], check=True)
 
 env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
+resume_args = (["--auto-resume"] if OUT.exists()
+               else ["--init-from", str(init)])
 subprocess.run(
     [sys.executable, "-m", "bozkurt.train",
      "--model-size", "150m", "--data", str(SFT_DATA),
      "--vocab", str(VOCAB), "--completion-only",
-     "--init-from", str(init), "--output", str(OUT),
+     *resume_args, "--output", str(OUT),
      "--steps", STEPS, "--learning-rate", LR,
      "--lr-schedule", "cosine", "--warmup-steps", "20",
      "--batch-size", BATCH, "--sequence-length", "2048",
+     "--compile",
      "--checkpoint-interval", "200"],
     env=env, check=True)
 
