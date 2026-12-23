@@ -44,7 +44,9 @@ if not SFT_DATA.is_dir():
     subprocess.run([sys.executable, str(ROOT / "scripts/build_sft_data.py"),
                     "--out", str(SFT_DATA)], check=True)
 
-env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
+env = dict(os.environ, PYTHONPATH=str(ROOT / "src"),
+           # A100 olcumu: enable_gqa 1,7x (bkz. attention.py _GQA_NATIVE).
+           BOZKURT_SDPA_GQA=os.environ.get("BOZKURT_SDPA_GQA", "1"))
 resume_args = (["--auto-resume"] if OUT.exists()
                else ["--init-from", str(init)])
 subprocess.run(

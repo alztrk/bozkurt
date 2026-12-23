@@ -26,6 +26,12 @@ from contextlib import nullcontext
 # Varsayilan: bos -> PyTorch kendi secer (davranis degismez). Zorlama, sessiz
 # fallback'i onlemek icin olcumlerde kullanilir (desteklenmeyen kombinasyonda
 # sdpa_kernel istisna firlatir).
+# BOZKURT_SDPA_GQA=1: GQA'da KV genisletmesi yerine SDPA'ya enable_gqa gecir.
+# A100 olcumu (torch 2.x, bf16, B8 H12 KV4 T512 D64, fwd+bwd): 0,517 -> 0,304 ms
+# (1,7x). RTX 3060'ta enable_gqa math backend'e dusuyor (5,93 vs 0,36 ms) -
+# bu yuzden varsayilan KAPALI; yalniz A100 firlatmalarinda acilir.
+_GQA_NATIVE = os.environ.get("BOZKURT_SDPA_GQA", "0") == "1"
+
 _SDPA_BACKEND = os.environ.get("BOZKURT_SDPA_BACKEND", "")
 _SDPA_BACKENDS = {
     "flash": "FLASH_ATTENTION",
@@ -77,6 +83,16 @@ def _expand_kv(key: Tensor, value: Tensor, n_heads: int) -> tuple[Tensor, Tensor
     )
 
 KeyValue = tuple[Tensor, Tensor]
+
+
+def _sdpa(query: Tensor, key: Tensor, value: Tensor, **kwargs) -> Tensor:
+    """SDPA cagrisi: GQA'da ya KV genisletme ya enable_gqa (bkz. _GQA_NATIVE)."""
+    if _GQA_NATIVE and key.shape[1] != query.shape[1]:
+        return F.scaled_dot_product_attention(
+            query, key, value, enable_gqa=True, **kwargs
+        )
+    key, value = _expand_kv(key, value, query.shape[1])
+    return F.scaled_dot_product_attention(query, key, value, **kwargs)
 
 
 @dataclass(frozen=True, slots=True)
@@ -549,9 +565,8 @@ class SelfAttention(nn.Module):
         else:
             key = key_pre
 
-        key, value_all = _expand_kv(key, value_all, self.n_heads)
         if key_padding_mask is None and seq_len == 1:
-            attended = F.scaled_dot_product_attention(
+            attended = _sdpa(
                 query, key, value_all, dropout_p=0.0, is_causal=False,
             )
         else:
@@ -561,7 +576,7 @@ class SelfAttention(nn.Module):
             mask = key_pos <= query_pos
             if key_padding_mask is not None:
                 mask = mask & key_padding_mask
-            attended = F.scaled_dot_product_attention(
+            attended = _sdpa(
                 query, key, value_all, attn_mask=mask, dropout_p=0.0,
                 is_causal=False,
             )
@@ -718,16 +733,14 @@ class SelfAttention(nn.Module):
         total_len = key.shape[2]
         enable_gqa = self.n_kv_heads != self.n_heads
         if key_padding_mask is None and self.window_size is None and absolute_offset == 0:
-            k, v = _expand_kv(key, value, self.n_heads)
             with _sdpa_ctx():
-                return F.scaled_dot_product_attention(
-                    query, k, v, dropout_p=0.0, is_causal=True,
+                return _sdpa(
+                    query, key, value, dropout_p=0.0, is_causal=True,
                 )
         if key_padding_mask is None and self.window_size is None and seq_len == 1:
-            k, v = _expand_kv(key, value, self.n_heads)
             with _sdpa_ctx():
-                return F.scaled_dot_product_attention(
-                    query, k, v, dropout_p=0.0, is_causal=False,
+                return _sdpa(
+                    query, key, value, dropout_p=0.0, is_causal=False,
                 )
         if (
             self.window_backend == "flex"
@@ -790,7 +803,6 @@ class SelfAttention(nn.Module):
     ) -> Tensor:
         seq_len = query.shape[2]
         total_len = key.shape[2]
-        key, value = _expand_kv(key, value, self.n_heads)
         # Saklanan anahtarlar mutlak konumlarda: en eskisi offset - stored_past_len.
         key_start = absolute_offset - stored_past_len
         positions = key_start + torch.arange(total_len, device=query.device)
@@ -800,7 +812,7 @@ class SelfAttention(nn.Module):
             allowed = allowed & (positions.view(1, -1) >= query_pos - self.window_size + 1)
         if key_padding_mask is not None:
             allowed = allowed.view(1, 1, seq_len, total_len) & key_padding_mask
-            return F.scaled_dot_product_attention(
+            return _sdpa(
                 query,
                 key,
                 value,
@@ -808,7 +820,7 @@ class SelfAttention(nn.Module):
                 dropout_p=0.0,
                 is_causal=False,
             )
-        return F.scaled_dot_product_attention(
+        return _sdpa(
             query,
             key,
             value,
