@@ -14,6 +14,39 @@ import math
 import torch
 from torch import Tensor, nn
 
+import importlib.util
+from pathlib import Path
+
+_NATIVE_MODULE = None
+_NATIVE_TRIED = False
+_NATIVE_OPS_PATH = (
+    Path(__file__).resolve().parents[3]
+    / "native"
+    / "cuda"
+    / "fused_rope"
+    / "fused_ops.py"
+)
+
+
+def _native_ops():
+    """Fused RoPE ops modulunu (fused_ops) tembel yukler; yoksa None."""
+    global _NATIVE_MODULE, _NATIVE_TRIED
+    if _NATIVE_TRIED:
+        return _NATIVE_MODULE
+    _NATIVE_TRIED = True
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "bozkurt_fused_rope_ops", _NATIVE_OPS_PATH
+        )
+        if spec is None or spec.loader is None:
+            raise ImportError(f"fused_ops bulunamadi: {_NATIVE_OPS_PATH}")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _NATIVE_MODULE = module
+    except Exception:  # noqa: BLE001 - her turlu hata guvenli fallback
+        _NATIVE_MODULE = None
+    return _NATIVE_MODULE
+
 
 class RotaryEmbedding(nn.Module):
     def __init__(
@@ -128,5 +161,15 @@ def _rotate_half(x: Tensor) -> Tensor:
 
 
 def apply_rotary_embedding(x: Tensor, cosine: Tensor, sine: Tensor) -> Tensor:
-    """RoPE donusunu uygular; tablo uretimi RotaryEmbedding'dedir."""
+    """RoPE donusunu uygular; tablo uretimi RotaryEmbedding'dedir.
+
+    Fused RoPE CUDA kerneli (native/cuda/fused_rope) uygun oldugunda tek
+    gecis kullanilir; aksi halde torch elementwise zinciri.
+    """
+    if x.is_cuda:
+        native = _native_ops()
+        if native is not None:
+            out = native.rope(x, cosine, sine)
+            if out is not None:
+                return out
     return x * cosine + _rotate_half(x) * sine
