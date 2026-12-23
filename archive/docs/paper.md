@@ -840,6 +840,84 @@ Türkçe setler ~581M (zahide 33,5M, InstrucTurca 263,4M, barandinho 141,4M,
 tascib 91,6M, zonay 34,6M, TFLai 5,3M, sentetik 1,7M) + Dolly EN 3,4M. Step
 24.800'de `torch.compile` ile ~76,5K token/sn ölçüldü.
 
+### 5.10 Çekirdek optimizasyonu, SFT benchmark'ı ve plato LR taraması (Aralık 2026)
+
+**Çekirdek optimizasyonu (A100).** Native SF AdamW adım çekirdeğine float4
+vektörleştirme eklendi (commit 20b646d): 5 adım sonrası çıktı farkı 0,000e+00,
+yani bit düzeyinde eşitlik korundu; 50M parametrede python döngüsüne karşı
+6,55× hızlanma ölçüldü (A100). Medyan native adım ~%10 daha hızlı (RTX 3060
+ölçümü gürültülü). Fused RoPE fwd+bwd CUDA çekirdeği (native/cuda/fused_rope,
+commit b24cfc1) mikro-benchmark'ta ileri geçişte 4,6-5,1×, fwd+bwd'de 2,2-2,3×
+verdi (A100); blok profilinde RoPE grubu 8,46 ms'den ~1,2 ms/adıma indi ve
+toplam çekirdek süresi 50,6 → 43,8 ms/adım (-%13,4) oldu.
+
+RMSNorm tarafında iki deneme kazanç vermedi: vec4 varyantı bf16 fwd+bwd'de
+0,175 → 0,232 ms (%33 gerileme) verdiği için geri alındı; özel RMSNorm
+çekirdeği de A100'de torch F.rms_norm'dan yavaş kaldı (0,237 vs 0,170 ms),
+bu yüzden torch yolu korunuyor. `enable_gqa` seçeneği (BOZKURT_SDPA_GQA,
+commit 728378c) A100'de GQA şekilleriyle fwd+bwd'yi 0,517 → 0,304 ms (1,7×)
+kısaltır; ancak 150M modeli MHA olduğu için bu modelde etkisizdir ve RTX
+3060'ta enable_gqa hâlâ math backend'e düşer (5,93 vs 0,36 ms). Seçenek bu
+yüzden varsayılan kapalıdır, A100 fırlatmalarında açılır. Native SwiGLU
+engine A100'de derlendiğinde SwiGLU grubu 4,88 → 0,75 ms/adıma indi.
+
+**Blok profili (A100, 150M, B8 S512, eager).** Çekirdek toplamı 50,6 →
+42,9 ms/adım. En büyük kalan gruplar: Gate/Up %16,8, QKV %15,9, Dikkat
+%10,5, RMSNorm %10,2.
+
+**SFT benchmark (v2).** Benchmark v2 (repeat 2, bootstrap 2000, yargıç yok)
+SFT step 50000'de ham toplam 63,02/100, normalize 0,4883 verdi; %95 güven
+aralığı [58,88-67,15], gürültü tabanı 0,0. Pretrain step 314000 (53,33) ile
+kategori kıyası:
+
+| Kategori | Pretrain 314K | SFT 50K |
+| --- | ---: | ---: |
+| language | 88,34 | 100,00 |
+| grammar | 67,50 | 83,75 |
+| knowledge | 37,50 | 45,83 |
+| math | 27,50 | 17,50 |
+| logic | 21,88 | 25,00 |
+| code | 54,17 | 62,50 |
+| generation | 48,70 | 66,56 |
+| context | 50,00 | 72,22 |
+| instruction | 43,75 | 56,25 |
+| **Toplam (ham)** | 53,33 | **63,02** |
+
+Tek gerileyen kategori matematiktir. TR/EN kırılımı (pretrain → SFT):
+TR BPB 3,226 → 1,425, EN BPB 1,243 → 1,316; TR gramer %42,5 → %77,5, EN
+gramer %92,5 → %90,0; TR bilgi %29,2 → %50,0, EN bilgi %45,8 → %41,7.
+Türkçe SFT'den en çok kazanan taraftır, ama TR gramer hâlâ EN'in altındadır
+(%77,5 vs %90).
+
+**TR üretim döngüsü.** 4-gram tekrar (repeat4): TR 0,628 (pretrain) →
+0,521 (SFT), EN 0,138 - TR'de tekrar hâlâ yüksektir. repetition_penalty A/B
+(SFT checkpoint, 10 TR istem):
+
+| penalty | repeat4 (TR) |
+| --- | ---: |
+| 1,0 | 0,52 |
+| 1,1 | 0,16 |
+| 1,2 | 0,02 |
+| 1,3 | 0,00 |
+
+**SFT yapılandırması.** SFT koşusunun `--embedding-scale sqrt_d` ve
+`--rope-cache` olmadan yapıldığı fark edildi (pretrain sqrt_d kullanıyordu);
+`sft_150m.py` düzeltildi.
+
+**Plato LR taraması.** step 322.000'den 3000 adım × 16384 token (A100),
+sabit değerlendirme dilimi; baseline 1,7568:
+
+| lr | Değerlendirme kaybı |
+| --- | ---: |
+| 3e-4 | 0,82832 |
+| **1e-3** | **0,77761** |
+| 3e-3 | 0,79795 |
+
+Yorum: plato "LR çok düşük" kaynaklı değildir; mevcut 1e-3 zaten en iyi
+değerdir ve kapasite sınırı hipotezi güçleniyor. Not: değerlendirme dilimi
+eğitim verisiyle örtüşmektedir (kısmen ezberleme ölçülür); göreli kıyas
+anlamlıdır.
+
 ## 6. Tartışma
 
 Küçük ölçekte en büyük kazançlar optimizasyondan (NorMuon, −0,39 nat)
