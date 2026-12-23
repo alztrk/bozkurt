@@ -1,0 +1,2158 @@
+{
+ "meta": {
+  "model": "bozkurt-50m",
+  "base_url": "http://localhost:8000",
+  "vllm": {
+   "version": "0.35.0"
+  },
+  "served": [
+   {
+    "id": "bozkurt-50m",
+    "object": "model",
+    "created": 1797924362,
+    "owned_by": "vllm",
+    "root": "checkpoints/bench_vllm/150m/150m-step002000-hf",
+    "parent": null,
+    "max_model_len": 2048,
+    "permission": [
+     {
+      "id": "modelperm-a4ea6049609c3356",
+      "object": "model_permission",
+      "created": 1797924362,
+      "allow_create_engine": false,
+      "allow_sampling": true,
+      "allow_logprobs": true,
+      "allow_search_indices": false,
+      "allow_view": true,
+      "allow_fine_tuning": false,
+      "organization": "*",
+      "group": null,
+      "is_blocking": false
+     }
+    ]
+   }
+  ],
+  "checkpoint": "checkpoints/bench_vllm/150m/incoming/150m-step002000.safetensors",
+  "vocab": "/mnt/d/projects/bozkurt/data/v6_tokenizer/final_bpe_16k.vocab",
+  "seed": 0,
+  "decoding": "greedy (temperature=0), prompt_logprobs=1",
+  "judge": "yok - tum puanlar kural tabanli ve deterministik",
+  "generated_at": "2026-12-22T10:26:02+0300",
+  "timing_seconds": 4.7
+ },
+ "weights": {
+  "language_modeling": 20,
+  "grammar": 15,
+  "knowledge": 15,
+  "math": 10,
+  "logic": 10,
+  "code": 10,
+  "generation": 10,
+  "context": 5,
+  "instruction_format": 5
+ },
+ "categories": {
+  "language_modeling": {
+   "name": "language_modeling",
+   "score": 98.47,
+   "weight": 20,
+   "chance": 0.0,
+   "metrics": {
+    "mean_bpb": 1.5992,
+    "bpb_mapping": "100 puan: <= 1.5 bpb, 0 puan: >= 8.0 bpb"
+   },
+   "details": {
+    "tr": {
+     "bpb": 1.5484,
+     "perplexity_per_token": 125.991,
+     "tokens": 494,
+     "bytes": 2226,
+     "per_text": [
+      {
+       "tokens": 135,
+       "bytes": 568,
+       "bpb": 1.6758
+      },
+      {
+       "tokens": 129,
+       "bytes": 580,
+       "bpb": 1.4865
+      },
+      {
+       "tokens": 112,
+       "bytes": 504,
+       "bpb": 1.5408
+      },
+      {
+       "tokens": 118,
+       "bytes": 574,
+       "bpb": 1.4916
+      }
+     ]
+    },
+    "en": {
+     "bpb": 1.65,
+     "perplexity_per_token": 102.105,
+     "tokens": 581,
+     "bytes": 2350,
+     "per_text": [
+      {
+       "tokens": 167,
+       "bytes": 637,
+       "bpb": 1.742
+      },
+      {
+       "tokens": 133,
+       "bytes": 559,
+       "bpb": 1.509
+      },
+      {
+       "tokens": 133,
+       "bytes": 622,
+       "bpb": 1.5304
+      },
+      {
+       "tokens": 148,
+       "bytes": 532,
+       "bpb": 1.8279
+      }
+     ]
+    }
+   }
+  },
+  "grammar": {
+   "name": "grammar",
+   "score": 77.57,
+   "weight": 15,
+   "chance": 50.0,
+   "metrics": {
+    "accuracy": 0.7757,
+    "correct": 83,
+    "total": 107,
+    "mean_margin": 0.385,
+    "median_margin": 0.3832,
+    "ties_abs_lt_0.01": 0
+   },
+   "items": [
+    {
+     "good": "Ben dün okula gittim.",
+     "bad": "Ben dün okula gitti.",
+     "margin": 0.4231,
+     "ok": true
+    },
+    {
+     "good": "Biz yarın sinemaya gideceğiz.",
+     "bad": "Biz yarın sinemaya gideceksiniz.",
+     "margin": -0.2139,
+     "ok": false
+    },
+    {
+     "good": "Çocuklar parkta oynuyor.",
+     "bad": "Çocuklar parkta oynuyorsun.",
+     "margin": -0.3966,
+     "ok": false
+    },
+    {
+     "good": "Kitaplarımı dün satın aldım.",
+     "bad": "Kitaplarımı dün satın aldın.",
+     "margin": 0.5895,
+     "ok": true
+    },
+    {
+     "good": "Eve erken gidiyorum.",
+     "bad": "Eve erken gidiyirum.",
+     "margin": 2.0819,
+     "ok": true
+    },
+    {
+     "good": "Okula otobüsle gittik.",
+     "bad": "Okula otobüsla gittik.",
+     "margin": 0.1634,
+     "ok": true
+    },
+    {
+     "good": "Onun kitabını çok beğendim.",
+     "bad": "Onun kitabıni çok beğendim.",
+     "margin": 0.6758,
+     "ok": true
+    },
+    {
+     "good": "Kitabı masanın üstüne koydum.",
+     "bad": "Kitabı masanın üstünde koydum.",
+     "margin": 0.491,
+     "ok": true
+    },
+    {
+     "good": "Yarın erken kalkacağım.",
+     "bad": "Yarın erken kalkacağim.",
+     "margin": 1.4348,
+     "ok": true
+    },
+    {
+     "good": "Sen buraya neden geldin?",
+     "bad": "Sen buraya neden geldi?",
+     "margin": -0.2792,
+     "ok": false
+    },
+    {
+     "good": "Dün hava çok güzeldi.",
+     "bad": "Dün hava çok güzeldin.",
+     "margin": 0.8084,
+     "ok": true
+    },
+    {
+     "good": "Kitapları rafa dizdi.",
+     "bad": "Kitabları rafa dizdi.",
+     "margin": 0.6981,
+     "ok": true
+    },
+    {
+     "good": "Onlar bu filmi daha önce izlemişler.",
+     "bad": "Onlar bu filmi daha önce izlemişim.",
+     "margin": 0.3933,
+     "ok": true
+    },
+    {
+     "good": "Yemekten sonra biraz yürüyüş yaptık.",
+     "bad": "Yemekten sonra biraz yürüyüş yaptılar.",
+     "margin": 0.1209,
+     "ok": true
+    },
+    {
+     "good": "Bu soruyu kimse çözemedi.",
+     "bad": "Bu soruyu kimse çözemedik.",
+     "margin": -0.3667,
+     "ok": false
+    },
+    {
+     "good": "Geldin mi, gelmedin mi?",
+     "bad": "Geldinmi, gelmedinmi?",
+     "margin": 1.3378,
+     "ok": true
+    },
+    {
+     "good": "Arabayı garaja park ettim.",
+     "bad": "Arabayı garajı park ettim.",
+     "margin": 0.5132,
+     "ok": true
+    },
+    {
+     "good": "Öğretmen öğrencilere ödev verdi.",
+     "bad": "Öğretmen öğrencilere ödev verdin.",
+     "margin": -0.0121,
+     "ok": false
+    },
+    {
+     "good": "Annem her akşam bize masal anlatır.",
+     "bad": "Annem her akşam bize masal anlatırsın.",
+     "margin": -0.2486,
+     "ok": false
+    },
+    {
+     "good": "Benim arabam kırmızıdır.",
+     "bad": "Benim arabam kırmızısiniz.",
+     "margin": -0.0163,
+     "ok": false
+    },
+    {
+     "good": "Onun arabası kırmızıdır.",
+     "bad": "Onun arabası kırmızısin.",
+     "margin": 0.0607,
+     "ok": true
+    },
+    {
+     "good": "Sabah kahvaltıda çay içtim.",
+     "bad": "Sabah kahvaltıda çay içtin.",
+     "margin": 0.1541,
+     "ok": true
+    },
+    {
+     "good": "Biz dün okula gittik.",
+     "bad": "Biz dün okula gittiniz.",
+     "margin": 0.4339,
+     "ok": true
+    },
+    {
+     "good": "Ben dün eve geldim.",
+     "bad": "Ben dün eve geldi.",
+     "margin": 1.1353,
+     "ok": true
+    },
+    {
+     "good": "Biz dün eve geldik.",
+     "bad": "Biz dün eve geldiniz.",
+     "margin": 0.0325,
+     "ok": true
+    },
+    {
+     "good": "Ben dün ekmeği aldım.",
+     "bad": "Ben dün ekmeği aldı.",
+     "margin": 0.4965,
+     "ok": true
+    },
+    {
+     "good": "Biz dün ekmeği aldık.",
+     "bad": "Biz dün ekmeği aldınız.",
+     "margin": -0.1714,
+     "ok": false
+    },
+    {
+     "good": "Ben dün mektubu verdim.",
+     "bad": "Ben dün mektubu verdi.",
+     "margin": 0.8615,
+     "ok": true
+    },
+    {
+     "good": "Biz dün mektubu verdik.",
+     "bad": "Biz dün mektubu verdiniz.",
+     "margin": -0.1252,
+     "ok": false
+    },
+    {
+     "good": "Ben dün kitabı okudum.",
+     "bad": "Ben dün kitabı okudu.",
+     "margin": 0.7318,
+     "ok": true
+    },
+    {
+     "good": "Biz dün kitabı okuduk.",
+     "bad": "Biz dün kitabı okudunuz.",
+     "margin": -1.1476,
+     "ok": false
+    },
+    {
+     "good": "Ben dün mektubu yazdım.",
+     "bad": "Ben dün mektubu yazdı.",
+     "margin": 0.5352,
+     "ok": true
+    },
+    {
+     "good": "Biz dün mektubu yazdık.",
+     "bad": "Biz dün mektubu yazdınız.",
+     "margin": -0.0853,
+     "ok": false
+    },
+    {
+     "good": "Ben dün arkadaşı gördüm.",
+     "bad": "Ben dün arkadaşı gördü.",
+     "margin": 1.3408,
+     "ok": true
+    },
+    {
+     "good": "Biz dün arkadaşı gördük.",
+     "bad": "Biz dün arkadaşı gördünüz.",
+     "margin": -0.7061,
+     "ok": false
+    },
+    {
+     "good": "Ben dün ödevini yaptım.",
+     "bad": "Ben dün ödevini yaptı.",
+     "margin": 0.4758,
+     "ok": true
+    },
+    {
+     "good": "Biz dün ödevini yaptık.",
+     "bad": "Biz dün ödevini yaptınız.",
+     "margin": -0.2556,
+     "ok": false
+    },
+    {
+     "good": "Sen şu anda eve geliyorsun.",
+     "bad": "Sen şu anda eve geliyorum.",
+     "margin": 0.3829,
+     "ok": true
+    },
+    {
+     "good": "Biz şu anda eve geliyoruz.",
+     "bad": "Biz şu anda eve geliyor.",
+     "margin": 0.6597,
+     "ok": true
+    },
+    {
+     "good": "Sen şu anda okula gidiyorsun.",
+     "bad": "Sen şu anda okula gidiyorum.",
+     "margin": 0.1751,
+     "ok": true
+    },
+    {
+     "good": "Biz şu anda okula gidiyoruz.",
+     "bad": "Biz şu anda okula gidiyor.",
+     "margin": 0.9095,
+     "ok": true
+    },
+    {
+     "good": "Sen şu anda kitabı okuyorsun.",
+     "bad": "Sen şu anda kitabı okuyorum.",
+     "margin": 0.1808,
+     "ok": true
+    },
+    {
+     "good": "Biz şu anda kitabı okuyoruz.",
+     "bad": "Biz şu anda kitabı okuyor.",
+     "margin": 1.3253,
+     "ok": true
+    },
+    {
+     "good": "Sen şu anda yemeği yiyorsun.",
+     "bad": "Sen şu anda yemeği yiyorum.",
+     "margin": 0.3832,
+     "ok": true
+    },
+    {
+     "good": "Biz şu anda yemeği yiyoruz.",
+     "bad": "Biz şu anda yemeği yiyor.",
+     "margin": 1.0967,
+     "ok": true
+    },
+    {
+     "good": "Sen şu anda çayı içiyorsun.",
+     "bad": "Sen şu anda çayı içiyorum.",
+     "margin": 0.0888,
+     "ok": true
+    },
+    {
+     "good": "Biz şu anda çayı içiyoruz.",
+     "bad": "Biz şu anda çayı içiyor.",
+     "margin": 0.5372,
+     "ok": true
+    },
+    {
+     "good": "Ben yarın eve geleceğim.",
+     "bad": "Ben yarın eve gelecek.",
+     "margin": 0.1137,
+     "ok": true
+    },
+    {
+     "good": "Siz yarın eve geleceksiniz.",
+     "bad": "Siz yarın eve geleceğiz.",
+     "margin": -0.2494,
+     "ok": false
+    },
+    {
+     "good": "Ben yarın okula gideceğim.",
+     "bad": "Ben yarın okula gidecek.",
+     "margin": 0.2949,
+     "ok": true
+    },
+    {
+     "good": "Siz yarın okula gideceksiniz.",
+     "bad": "Siz yarın okula gideceğiz.",
+     "margin": 0.0539,
+     "ok": true
+    },
+    {
+     "good": "Ben yarın kitabı okuyacağım.",
+     "bad": "Ben yarın kitabı okuyacak.",
+     "margin": 0.0529,
+     "ok": true
+    },
+    {
+     "good": "Siz yarın kitabı okuyacaksınız.",
+     "bad": "Siz yarın kitabı okuyacağız.",
+     "margin": 1.3009,
+     "ok": true
+    },
+    {
+     "good": "Ben yarın ekmeği alacağım.",
+     "bad": "Ben yarın ekmeği alacak.",
+     "margin": -0.1884,
+     "ok": false
+    },
+    {
+     "good": "Siz yarın ekmeği alacaksınız.",
+     "bad": "Siz yarın ekmeği alacağız.",
+     "margin": 0.771,
+     "ok": true
+    },
+    {
+     "good": "Ben yarın mektubu yazacağım.",
+     "bad": "Ben yarın mektubu yazacak.",
+     "margin": 0.0219,
+     "ok": true
+    },
+    {
+     "good": "Siz yarın mektubu yazacaksınız.",
+     "bad": "Siz yarın mektubu yazacağız.",
+     "margin": 0.6886,
+     "ok": true
+    },
+    {
+     "good": "Ben dün eve gelmedim.",
+     "bad": "Ben dün eve gelmedin.",
+     "margin": 0.1942,
+     "ok": true
+    },
+    {
+     "good": "Biz dün eve gelmedik.",
+     "bad": "Biz dün eve gelmediniz.",
+     "margin": -0.5243,
+     "ok": false
+    },
+    {
+     "good": "Ben dün kitabı okumadım.",
+     "bad": "Ben dün kitabı okumadın.",
+     "margin": 0.9404,
+     "ok": true
+    },
+    {
+     "good": "Biz dün kitabı okumadık.",
+     "bad": "Biz dün kitabı okumadınız.",
+     "margin": -0.1809,
+     "ok": false
+    },
+    {
+     "good": "Sen eve gelmişsin.",
+     "bad": "Sen eve gelmişim.",
+     "margin": 1.073,
+     "ok": true
+    },
+    {
+     "good": "Biz eve gelmişiz.",
+     "bad": "Biz eve gelmiş.",
+     "margin": -0.5806,
+     "ok": false
+    },
+    {
+     "good": "Sen ödevini yapmışsın.",
+     "bad": "Sen ödevini yapmışım.",
+     "margin": -0.2021,
+     "ok": false
+    },
+    {
+     "good": "Biz ödevini yapmışız.",
+     "bad": "Biz ödevini yapmış.",
+     "margin": 0.4125,
+     "ok": true
+    },
+    {
+     "good": "Sen her gün mektup yazarsın.",
+     "bad": "Sen her gün mektup yazarım.",
+     "margin": 0.2091,
+     "ok": true
+    },
+    {
+     "good": "Biz her gün mektup yazarız.",
+     "bad": "Biz her gün mektup yazarsınız.",
+     "margin": -0.473,
+     "ok": false
+    },
+    {
+     "good": "Sen her akşam kitap okursun.",
+     "bad": "Sen her akşam kitap okurum.",
+     "margin": 0.5288,
+     "ok": true
+    },
+    {
+     "good": "Biz her akşam kitap okuruz.",
+     "bad": "Biz her akşam kitap okursunuz.",
+     "margin": -0.8707,
+     "ok": false
+    },
+    {
+     "good": "Sen her sabah erken gelirsin.",
+     "bad": "Sen her sabah erken gelirim.",
+     "margin": 0.6403,
+     "ok": true
+    },
+    {
+     "good": "Biz her sabah erken geliriz.",
+     "bad": "Biz her sabah erken gelirsiniz.",
+     "margin": -0.5389,
+     "ok": false
+    },
+    {
+     "good": "Kitabı arabayla eve götürdüm.",
+     "bad": "Kitabı arabale eve götürdüm.",
+     "margin": 0.772,
+     "ok": true
+    },
+    {
+     "good": "Okula trenle gittik.",
+     "bad": "Okula trenla gittik.",
+     "margin": 0.3304,
+     "ok": true
+    },
+    {
+     "good": "Şehir merkezine otobüsle ulaştık.",
+     "bad": "Şehir merkezine otobüsla ulaştık.",
+     "margin": 0.3966,
+     "ok": true
+    },
+    {
+     "good": "Mektubu kalemle yazdım.",
+     "bad": "Mektubu kalemla yazdım.",
+     "margin": 0.3539,
+     "ok": true
+    },
+    {
+     "good": "Çocuk evde uyuyor.",
+     "bad": "Çocuk evda uyuyor.",
+     "margin": 1.2932,
+     "ok": true
+    },
+    {
+     "good": "Kitap masada duruyor.",
+     "bad": "Kitap masade duruyor.",
+     "margin": 1.382,
+     "ok": true
+    },
+    {
+     "good": "Çocuklar bahçede oynuyor.",
+     "bad": "Çocuklar bahçda oynuyor.",
+     "margin": 1.0569,
+     "ok": true
+    },
+    {
+     "good": "Araba sokakta park halinde.",
+     "bad": "Araba sokakte park halinde.",
+     "margin": 1.0749,
+     "ok": true
+    },
+    {
+     "good": "Okuldan erken çıktım.",
+     "bad": "Okulden erken çıktım.",
+     "margin": 0.2025,
+     "ok": true
+    },
+    {
+     "good": "Bahçeden eve girdim.",
+     "bad": "Bahçdan eve girdim.",
+     "margin": 1.7429,
+     "ok": true
+    },
+    {
+     "good": "İşten akşam döndüm.",
+     "bad": "İştan akşam döndüm.",
+     "margin": 0.2316,
+     "ok": true
+    },
+    {
+     "good": "Evler çok güzeldi.",
+     "bad": "Evlar çok güzeldi.",
+     "margin": 0.6676,
+     "ok": true
+    },
+    {
+     "good": "Arabalar yolda kaldı.",
+     "bad": "Arabaler yolda kaldı.",
+     "margin": 0.8971,
+     "ok": true
+    },
+    {
+     "good": "Çocuklar bahçede oynuyor.",
+     "bad": "Çocukler bahçede oynuyor.",
+     "margin": 1.3177,
+     "ok": true
+    },
+    {
+     "good": "Kitabımı dün kaybettim.",
+     "bad": "Kitabimi dün kaybettim.",
+     "margin": 0.1121,
+     "ok": true
+    },
+    {
+     "good": "O arabasını yeni aldı.",
+     "bad": "O arabasini yeni aldı.",
+     "margin": 0.2666,
+     "ok": true
+    },
+    {
+     "good": "Gözlüğümü masada unuttum.",
+     "bad": "Gözlüğümi masada unuttum.",
+     "margin": 0.927,
+     "ok": true
+    },
+    {
+     "good": "Evini çok beğendim.",
+     "bad": "Evinı çok beğendim.",
+     "margin": 0.5785,
+     "ok": true
+    },
+    {
+     "good": "Yarın okula erken gideceğim.",
+     "bad": "Yarın okulu erken gideceğim.",
+     "margin": 0.088,
+     "ok": true
+    },
+    {
+     "good": "Akşam eve döneceğim.",
+     "bad": "Akşam evi döneceğim.",
+     "margin": 0.0926,
+     "ok": true
+    },
+    {
+     "good": "Kitabı kutunun içine koydum.",
+     "bad": "Kitabı kutunun içinde koydum.",
+     "margin": 0.5801,
+     "ok": true
+    },
+    {
+     "good": "Arabayı evin yanına park ettik.",
+     "bad": "Arabayı evin yanında park ettik.",
+     "margin": 0.3291,
+     "ok": true
+    },
+    {
+     "good": "Her gün bir mektup yazarım.",
+     "bad": "Her gün bir mektup yazirim.",
+     "margin": 0.5968,
+     "ok": true
+    },
+    {
+     "good": "Her akşam kitap okurum.",
+     "bad": "Her akşam kitap okurim.",
+     "margin": 0.5106,
+     "ok": true
+    },
+    {
+     "good": "Benim arabam çok hızlı.",
+     "bad": "Benim araban çok hızlı.",
+     "margin": 0.432,
+     "ok": true
+    },
+    {
+     "good": "Senin araban çok hızlı.",
+     "bad": "Senin arabam çok hızlı.",
+     "margin": -0.4309,
+     "ok": false
+    },
+    {
+     "good": "Bizim arabamız çok hızlı.",
+     "bad": "Bizim arabası çok hızlı.",
+     "margin": 0.2375,
+     "ok": true
+    },
+    {
+     "good": "Sizin arabanız çok hızlı.",
+     "bad": "Sizin arabamız çok hızlı.",
+     "margin": 0.4222,
+     "ok": true
+    },
+    {
+     "good": "Benim kitabım masada.",
+     "bad": "Benim kitabın masada.",
+     "margin": 0.3892,
+     "ok": true
+    },
+    {
+     "good": "Ben bir öğretmenim.",
+     "bad": "Ben bir öğretmensin.",
+     "margin": -0.1518,
+     "ok": false
+    },
+    {
+     "good": "Sen bir öğretmensin.",
+     "bad": "Sen bir öğretmenim.",
+     "margin": 0.0852,
+     "ok": true
+    },
+    {
+     "good": "Biz öğrenciyiz.",
+     "bad": "Biz öğrencisiniz.",
+     "margin": 0.3676,
+     "ok": true
+    },
+    {
+     "good": "O bir doktordur.",
+     "bad": "O bir doktorsun.",
+     "margin": 0.2365,
+     "ok": true
+    },
+    {
+     "good": "Yarın geliyor musun?",
+     "bad": "Yarın geliyor misin?",
+     "margin": 0.6343,
+     "ok": true
+    },
+    {
+     "good": "Okula mı gidiyorsun?",
+     "bad": "Okulamı gidiyorsun?",
+     "margin": 0.9362,
+     "ok": true
+    },
+    {
+     "good": "Kitabı okudun mu?",
+     "bad": "Kitabı okudunmu?",
+     "margin": 1.0412,
+     "ok": true
+    }
+   ]
+  },
+  "knowledge": {
+   "name": "knowledge",
+   "score": 32.0,
+   "weight": 15,
+   "chance": 25.0,
+   "metrics": {
+    "accuracy": 0.32,
+    "correct": 8,
+    "total": 25
+   },
+   "items": [
+    {
+     "id": "tr-capital-tr",
+     "correct": true,
+     "predicted": 0,
+     "answer": 0,
+     "mean_nll": [
+      1.6463,
+      2.7097,
+      2.3648,
+      2.0713
+     ],
+     "missing": 0
+    },
+    {
+     "id": "en-capital-fr",
+     "correct": true,
+     "predicted": 0,
+     "answer": 0,
+     "mean_nll": [
+      3.8581,
+      7.9179,
+      5.498,
+      6.0677
+     ],
+     "missing": 0
+    },
+    {
+     "id": "en-capital-jp",
+     "correct": true,
+     "predicted": 0,
+     "answer": 0,
+     "mean_nll": [
+      5.622,
+      6.3266,
+      6.5616,
+      7.034
+     ],
+     "missing": 0
+    },
+    {
+     "id": "tr-capital-de",
+     "correct": true,
+     "predicted": 0,
+     "answer": 0,
+     "mean_nll": [
+      3.5439,
+      6.2062,
+      4.9229,
+      5.8036
+     ],
+     "missing": 0
+    },
+    {
+     "id": "tr-water",
+     "correct": false,
+     "predicted": 1,
+     "answer": 0,
+     "mean_nll": [
+      6.9493,
+      5.6444,
+      7.0476,
+      5.7285
+     ],
+     "missing": 0
+    },
+    {
+     "id": "en-planet-red",
+     "correct": false,
+     "predicted": 1,
+     "answer": 0,
+     "mean_nll": [
+      5.4848,
+      4.3366,
+      4.3858,
+      4.6917
+     ],
+     "missing": 0
+    },
+    {
+     "id": "tr-largest-ocean",
+     "correct": false,
+     "predicted": 1,
+     "answer": 0,
+     "mean_nll": [
+      4.9734,
+      3.3967,
+      5.3521,
+      7.0706
+     ],
+     "missing": 0
+    },
+    {
+     "id": "en-days",
+     "correct": false,
+     "predicted": 1,
+     "answer": 0,
+     "mean_nll": [
+      7.7312,
+      7.3678,
+      7.6489,
+      7.5576
+     ],
+     "missing": 0
+    },
+    {
+     "id": "tr-author",
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "mean_nll": [
+      4.365,
+      5.2288,
+      5.0238,
+      3.2052
+     ],
+     "missing": 0
+    },
+    {
+     "id": "en-gold",
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "mean_nll": [
+      5.4588,
+      5.0691,
+      6.7776,
+      3.4762
+     ],
+     "missing": 0
+    },
+    {
+     "id": "tr-continent-tr",
+     "correct": false,
+     "predicted": 1,
+     "answer": 0,
+     "mean_nll": [
+      3.7095,
+      2.6628,
+      3.9297,
+      2.6844
+     ],
+     "missing": 0
+    },
+    {
+     "id": "en-largest-animal",
+     "correct": false,
+     "predicted": 1,
+     "answer": 0,
+     "mean_nll": [
+      5.7658,
+      5.1205,
+      6.2478,
+      5.1549
+     ],
+     "missing": 0
+    },
+    {
+     "id": "tr-moon",
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "mean_nll": [
+      3.2952,
+      5.1603,
+      4.9005,
+      2.478
+     ],
+     "missing": 0
+    },
+    {
+     "id": "en-language-brazil",
+     "correct": false,
+     "predicted": 2,
+     "answer": 0,
+     "mean_nll": [
+      4.7132,
+      4.4956,
+      3.2693,
+      5.32
+     ],
+     "missing": 0
+    },
+    {
+     "id": "tr-year-republic",
+     "correct": true,
+     "predicted": 0,
+     "answer": 0,
+     "mean_nll": [
+      5.513,
+      5.8965,
+      6.0292,
+      5.6089
+     ],
+     "missing": 0
+    },
+    {
+     "id": "en-binary",
+     "correct": true,
+     "predicted": 0,
+     "answer": 0,
+     "mean_nll": [
+      6.6987,
+      7.0225,
+      7.6973,
+      7.7427
+     ],
+     "missing": 0
+    },
+    {
+     "id": "tr-biggest-planet",
+     "correct": false,
+     "predicted": 2,
+     "answer": 0,
+     "mean_nll": [
+      3.5891,
+      4.177,
+      3.0152,
+      6.8795
+     ],
+     "missing": 0
+    },
+    {
+     "id": "en-freezing",
+     "correct": true,
+     "predicted": 0,
+     "answer": 0,
+     "mean_nll": [
+      9.8386,
+      10.6918,
+      10.936,
+      12.9482
+     ],
+     "missing": 0
+    },
+    {
+     "id": "tr-human-bones",
+     "correct": false,
+     "predicted": 1,
+     "answer": 0,
+     "mean_nll": [
+      6.6817,
+      6.3515,
+      7.1026,
+      9.7438
+     ],
+     "missing": 0
+    },
+    {
+     "id": "en-python-list",
+     "correct": false,
+     "predicted": 2,
+     "answer": 0,
+     "mean_nll": [
+      9.8258,
+      7.3242,
+      4.7576,
+      10.1051
+     ],
+     "missing": 0
+    },
+    {
+     "id": "tr-istanbul-strait",
+     "correct": true,
+     "predicted": 0,
+     "answer": 0,
+     "mean_nll": [
+      3.0709,
+      4.8531,
+      3.5489,
+      3.1831
+     ],
+     "missing": 0
+    },
+    {
+     "id": "en-speed-light",
+     "correct": false,
+     "predicted": 1,
+     "answer": 0,
+     "mean_nll": [
+      5.5762,
+      5.4908,
+      5.7543,
+      6.3086
+     ],
+     "missing": 0
+    },
+    {
+     "id": "tr-chess",
+     "correct": false,
+     "predicted": 1,
+     "answer": 0,
+     "mean_nll": [
+      9.753,
+      8.2159,
+      9.5839,
+      9.2459
+     ],
+     "missing": 0
+    },
+    {
+     "id": "en-html",
+     "correct": false,
+     "predicted": 2,
+     "answer": 0,
+     "mean_nll": [
+      6.0849,
+      5.7298,
+      4.9584,
+      5.8116
+     ],
+     "missing": 0
+    },
+    {
+     "id": "tr-population-largest",
+     "correct": false,
+     "predicted": 2,
+     "answer": 0,
+     "mean_nll": [
+      3.0166,
+      4.2434,
+      2.2935,
+      3.1547
+     ],
+     "missing": 0
+    }
+   ]
+  },
+  "math": {
+   "name": "math",
+   "score": 15.0,
+   "weight": 10,
+   "chance": 25.0,
+   "metrics": {
+    "accuracy": 0.15,
+    "correct": 3,
+    "total": 20
+   },
+   "items": [
+    {
+     "id": "m1",
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "mean_nll": [
+      4.4434,
+      4.4147,
+      4.2534,
+      3.9887
+     ],
+     "missing": 0
+    },
+    {
+     "id": "m2",
+     "correct": false,
+     "predicted": 2,
+     "answer": 0,
+     "mean_nll": [
+      7.5606,
+      7.2736,
+      6.6398,
+      7.116
+     ],
+     "missing": 0
+    },
+    {
+     "id": "m3",
+     "correct": true,
+     "predicted": 0,
+     "answer": 0,
+     "mean_nll": [
+      7.1434,
+      8.0806,
+      8.0001,
+      7.3264
+     ],
+     "missing": 0
+    },
+    {
+     "id": "m4",
+     "correct": false,
+     "predicted": 1,
+     "answer": 0,
+     "mean_nll": [
+      5.3933,
+      5.2791,
+      5.9529,
+      5.9984
+     ],
+     "missing": 0
+    },
+    {
+     "id": "m5",
+     "correct": false,
+     "predicted": 2,
+     "answer": 0,
+     "mean_nll": [
+      8.1269,
+      6.9456,
+      6.2864,
+      6.7292
+     ],
+     "missing": 0
+    },
+    {
+     "id": "m6",
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "mean_nll": [
+      7.526,
+      7.9785,
+      7.3557,
+      6.8653
+     ],
+     "missing": 0
+    },
+    {
+     "id": "m7",
+     "correct": true,
+     "predicted": 0,
+     "answer": 0,
+     "mean_nll": [
+      7.22,
+      7.8773,
+      8.2005,
+      7.3237
+     ],
+     "missing": 0
+    },
+    {
+     "id": "m8",
+     "correct": false,
+     "predicted": 2,
+     "answer": 0,
+     "mean_nll": [
+      7.2459,
+      7.5545,
+      6.5869,
+      7.8197
+     ],
+     "missing": 0
+    },
+    {
+     "id": "m9",
+     "correct": false,
+     "predicted": 2,
+     "answer": 0,
+     "mean_nll": [
+      9.7218,
+      9.95,
+      9.5548,
+      11.2414
+     ],
+     "missing": 0
+    },
+    {
+     "id": "m10",
+     "correct": false,
+     "predicted": 1,
+     "answer": 0,
+     "mean_nll": [
+      8.359,
+      8.2374,
+      8.2687,
+      8.5468
+     ],
+     "missing": 0
+    },
+    {
+     "id": "m11",
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "mean_nll": [
+      4.6628,
+      5.0844,
+      5.7097,
+      4.4053
+     ],
+     "missing": 0
+    },
+    {
+     "id": "m12",
+     "correct": false,
+     "predicted": 2,
+     "answer": 0,
+     "mean_nll": [
+      7.5516,
+      7.9608,
+      6.7036,
+      6.7425
+     ],
+     "missing": 0
+    },
+    {
+     "id": "m13",
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "mean_nll": [
+      5.1118,
+      5.3424,
+      5.5281,
+      4.8221
+     ],
+     "missing": 0
+    },
+    {
+     "id": "m14",
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "mean_nll": [
+      6.7736,
+      6.776,
+      6.4605,
+      6.0903
+     ],
+     "missing": 0
+    },
+    {
+     "id": "m15",
+     "correct": false,
+     "predicted": 1,
+     "answer": 0,
+     "mean_nll": [
+      7.1006,
+      7.0018,
+      8.4097,
+      7.5912
+     ],
+     "missing": 0
+    },
+    {
+     "id": "m16",
+     "correct": false,
+     "predicted": 2,
+     "answer": 0,
+     "mean_nll": [
+      5.7588,
+      6.6225,
+      5.472,
+      5.8155
+     ],
+     "missing": 0
+    },
+    {
+     "id": "m17",
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "mean_nll": [
+      4.4602,
+      5.3447,
+      5.3247,
+      4.0334
+     ],
+     "missing": 0
+    },
+    {
+     "id": "m18",
+     "correct": true,
+     "predicted": 0,
+     "answer": 0,
+     "mean_nll": [
+      5.9779,
+      6.8967,
+      6.2038,
+      6.2567
+     ],
+     "missing": 0
+    },
+    {
+     "id": "m19",
+     "correct": false,
+     "predicted": 1,
+     "answer": 0,
+     "mean_nll": [
+      7.3622,
+      5.6465,
+      7.6749,
+      7.9329
+     ],
+     "missing": 0
+    },
+    {
+     "id": "m20",
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "mean_nll": [
+      5.6454,
+      5.304,
+      7.198,
+      5.1035
+     ],
+     "missing": 0
+    }
+   ]
+  },
+  "logic": {
+   "name": "logic",
+   "score": 13.33,
+   "weight": 10,
+   "chance": 25.0,
+   "metrics": {
+    "accuracy": 0.1333,
+    "correct": 2,
+    "total": 15
+   },
+   "items": [
+    {
+     "id": "l1",
+     "correct": false,
+     "predicted": 2,
+     "answer": 0,
+     "mean_nll": [
+      5.8446,
+      6.7884,
+      5.0986,
+      5.7182
+     ],
+     "missing": 0
+    },
+    {
+     "id": "l2",
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "mean_nll": [
+      6.7054,
+      6.7854,
+      5.8473,
+      5.7974
+     ],
+     "missing": 0
+    },
+    {
+     "id": "l3",
+     "correct": false,
+     "predicted": 1,
+     "answer": 0,
+     "mean_nll": [
+      3.9202,
+      2.8706,
+      5.2787,
+      5.4103
+     ],
+     "missing": 0
+    },
+    {
+     "id": "l4",
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "mean_nll": [
+      6.4034,
+      6.0455,
+      6.735,
+      3.8108
+     ],
+     "missing": 0
+    },
+    {
+     "id": "l5",
+     "correct": false,
+     "predicted": 2,
+     "answer": 0,
+     "mean_nll": [
+      3.56,
+      4.0253,
+      2.6788,
+      5.2826
+     ],
+     "missing": 0
+    },
+    {
+     "id": "l6",
+     "correct": false,
+     "predicted": 2,
+     "answer": 0,
+     "mean_nll": [
+      8.2294,
+      8.4182,
+      7.1012,
+      8.6016
+     ],
+     "missing": 0
+    },
+    {
+     "id": "l7",
+     "correct": false,
+     "predicted": 2,
+     "answer": 0,
+     "mean_nll": [
+      5.152,
+      5.4544,
+      4.3555,
+      4.7043
+     ],
+     "missing": 0
+    },
+    {
+     "id": "l8",
+     "correct": false,
+     "predicted": 2,
+     "answer": 0,
+     "mean_nll": [
+      2.7199,
+      3.2537,
+      2.0556,
+      2.9866
+     ],
+     "missing": 0
+    },
+    {
+     "id": "l9",
+     "correct": false,
+     "predicted": 2,
+     "answer": 0,
+     "mean_nll": [
+      8.1769,
+      9.1976,
+      7.5067,
+      7.9118
+     ],
+     "missing": 0
+    },
+    {
+     "id": "l10",
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "mean_nll": [
+      5.9292,
+      5.802,
+      5.2959,
+      3.9024
+     ],
+     "missing": 0
+    },
+    {
+     "id": "l11",
+     "correct": false,
+     "predicted": 1,
+     "answer": 0,
+     "mean_nll": [
+      7.0784,
+      6.2129,
+      7.0854,
+      8.4089
+     ],
+     "missing": 0
+    },
+    {
+     "id": "l12",
+     "correct": false,
+     "predicted": 1,
+     "answer": 0,
+     "mean_nll": [
+      3.6922,
+      1.8536,
+      2.4781,
+      4.4509
+     ],
+     "missing": 0
+    },
+    {
+     "id": "l13",
+     "correct": true,
+     "predicted": 0,
+     "answer": 0,
+     "mean_nll": [
+      4.7506,
+      5.0035,
+      5.8624,
+      6.5834
+     ],
+     "missing": 0
+    },
+    {
+     "id": "l14",
+     "correct": false,
+     "predicted": 1,
+     "answer": 0,
+     "mean_nll": [
+      4.898,
+      1.9758,
+      2.9132,
+      3.4553
+     ],
+     "missing": 0
+    },
+    {
+     "id": "l15",
+     "correct": true,
+     "predicted": 0,
+     "answer": 0,
+     "mean_nll": [
+      3.6872,
+      4.8066,
+      4.7707,
+      4.1179
+     ],
+     "missing": 0
+    }
+   ]
+  },
+  "code": {
+   "name": "code",
+   "score": 16.67,
+   "weight": 10,
+   "chance": 25.0,
+   "metrics": {
+    "accuracy": 0.1667,
+    "correct": 2,
+    "total": 12,
+    "top1_first_token": 0.0833,
+    "top1_chance": 6.1e-05
+   },
+   "items": [
+    {
+     "id": "c1",
+     "correct": false,
+     "predicted": 1,
+     "answer": 0,
+     "mean_nll": [
+      6.4567,
+      6.0173,
+      6.6067,
+      6.4009
+     ],
+     "missing": 0
+    },
+    {
+     "id": "c2",
+     "correct": false,
+     "predicted": 1,
+     "answer": 0,
+     "mean_nll": [
+      6.4342,
+      5.4408,
+      6.5536,
+      6.8658
+     ],
+     "missing": 0
+    },
+    {
+     "id": "c3",
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "mean_nll": [
+      4.0646,
+      4.1031,
+      5.9738,
+      3.8046
+     ],
+     "missing": 0
+    },
+    {
+     "id": "c4",
+     "correct": false,
+     "predicted": 2,
+     "answer": 0,
+     "mean_nll": [
+      11.2959,
+      7.3357,
+      5.2161,
+      12.125
+     ],
+     "missing": 0
+    },
+    {
+     "id": "c5",
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "mean_nll": [
+      2.6424,
+      8.8218,
+      3.2598,
+      1.4006
+     ],
+     "missing": 0
+    },
+    {
+     "id": "c6",
+     "correct": true,
+     "predicted": 0,
+     "answer": 0,
+     "mean_nll": [
+      7.0264,
+      7.0725,
+      7.7858,
+      8.4388
+     ],
+     "missing": 0
+    },
+    {
+     "id": "c7",
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "mean_nll": [
+      4.3355,
+      5.329,
+      7.1286,
+      4.1408
+     ],
+     "missing": 0
+    },
+    {
+     "id": "c8",
+     "correct": false,
+     "predicted": 2,
+     "answer": 0,
+     "mean_nll": [
+      12.4272,
+      13.0622,
+      3.8809,
+      7.6536
+     ],
+     "missing": 0
+    },
+    {
+     "id": "c9",
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "mean_nll": [
+      5.6011,
+      4.5447,
+      9.5796,
+      4.1696
+     ],
+     "missing": 0
+    },
+    {
+     "id": "c10",
+     "correct": true,
+     "predicted": 0,
+     "answer": 0,
+     "mean_nll": [
+      3.9768,
+      5.8273,
+      5.2955,
+      5.3883
+     ],
+     "missing": 0
+    },
+    {
+     "id": "c11",
+     "correct": false,
+     "predicted": 1,
+     "answer": 0,
+     "mean_nll": [
+      13.0597,
+      8.5622,
+      8.6152,
+      14.822
+     ],
+     "missing": 0
+    },
+    {
+     "id": "c12",
+     "correct": false,
+     "predicted": 2,
+     "answer": 0,
+     "mean_nll": [
+      4.6121,
+      4.4645,
+      3.7934,
+      3.8742
+     ],
+     "missing": 0
+    }
+   ],
+   "code_top1": [
+    {
+     "id": "c1",
+     "expected_token": 97,
+     "got_token": 32,
+     "expected_text": "a",
+     "got_text": " ",
+     "ok": false
+    },
+    {
+     "id": "c2",
+     "expected_token": 120,
+     "got_token": 32,
+     "expected_text": "x",
+     "got_text": " ",
+     "ok": false
+    },
+    {
+     "id": "c3",
+     "expected_token": 5255,
+     "got_token": 32,
+     "expected_text": "fa",
+     "got_text": " ",
+     "ok": false
+    },
+    {
+     "id": "c4",
+     "expected_token": 4120,
+     "got_token": 40,
+     "expected_text": "i)",
+     "got_text": "(",
+     "ok": false
+    },
+    {
+     "id": "c5",
+     "expected_token": 110,
+     "got_token": 91,
+     "expected_text": "n",
+     "got_text": "[",
+     "ok": false
+    },
+    {
+     "id": "c6",
+     "expected_token": 110,
+     "got_token": 32,
+     "expected_text": "n",
+     "got_text": " ",
+     "ok": false
+    },
+    {
+     "id": "c7",
+     "expected_token": 425,
+     "got_token": 4083,
+     "expected_text": "up",
+     "got_text": "text",
+     "ok": false
+    },
+    {
+     "id": "c8",
+     "expected_token": 98,
+     "got_token": 32,
+     "expected_text": "b",
+     "got_text": " ",
+     "ok": false
+    },
+    {
+     "id": "c9",
+     "expected_token": 102,
+     "got_token": 32,
+     "expected_text": "f",
+     "got_text": " ",
+     "ok": false
+    },
+    {
+     "id": "c10",
+     "expected_token": 115,
+     "got_token": 2767,
+     "expected_text": "s",
+     "got_text": "sh",
+     "ok": false
+    },
+    {
+     "id": "c11",
+     "expected_token": 49,
+     "got_token": 32,
+     "expected_text": "1",
+     "got_text": " ",
+     "ok": false
+    },
+    {
+     "id": "c12",
+     "expected_token": 34,
+     "got_token": 34,
+     "expected_text": "\"",
+     "got_text": "\"",
+     "ok": true
+    }
+   ]
+  },
+  "generation": {
+   "name": "generation",
+   "score": 45.01,
+   "weight": 10,
+   "chance": null,
+   "metrics": {
+    "mean_distinct1": 0.325,
+    "mean_distinct2": 0.3968,
+    "mean_repeat4": 0.4966,
+    "note": "Metrik dejenerasyonu olcer; rastgele metin de yuksek distinct alir."
+   },
+   "items": [
+    {
+     "lang": "tr",
+     "prompt": "Gece yarısı sokakta yürürken birdenbire",
+     "generated": " bir yerde kalmış. Bu da bir süre sonra da bir süre sonra da bir süre sonra da bir süre sonra bir süre sonra tekrar tekrar tekrar tekrar tekrar tekrar tekrar",
+     "tokens": 32,
+     "distinct1": 0.3125,
+     "distinct2": 0.4194,
+     "repeat4": 0.4138
+    },
+    {
+     "lang": "tr",
+     "prompt": "Küçük bir kasabada herkes birbirini tanırdı; ama",
+     "generated": " bir yandan da bir şeyler söylüyor; ama bir şeyler değil. Bu yüzden, bir yandan da bir şeyler değil. Bu yüzden, bir",
+     "tokens": 32,
+     "distinct1": 0.5,
+     "distinct2": 0.5806,
+     "repeat4": 0.3103
+    },
+    {
+     "lang": "tr",
+     "prompt": "Öğretmen öğrencilerine şunu sordu:",
+     "generated": "\n“Başkanlıktan sonra okula girdim. Okula girdim. Okula girdim. Sonra da okula girdim. Sonra okul",
+     "tokens": 32,
+     "distinct1": 0.5,
+     "distinct2": 0.5806,
+     "repeat4": 0.3103
+    },
+    {
+     "lang": "tr",
+     "prompt": "Bir zamanlar çok yüksek bir dağın tepesinde",
+     "generated": "dir. Bu nedenle, bir çok insana zarar vermeden, bu nedenle, bir çok insana zarar vermeden, bu nedenle, bir insana zarar vermeden",
+     "tokens": 32,
+     "distinct1": 0.375,
+     "distinct2": 0.4516,
+     "repeat4": 0.4483
+    },
+    {
+     "lang": "tr",
+     "prompt": "Yemek tarifi: domates çorbası için önce",
+     "generated": "likle bir tarifin yapılmasını öneririz. Bu tarifin en önemli özelliği ise en iyisidir. Bu nedenle, en iyisi, en iyisi",
+     "tokens": 32,
+     "distinct1": 0.625,
+     "distinct2": 0.7742,
+     "repeat4": 0.0345
+    },
+    {
+     "lang": "en",
+     "prompt": "The old man opened the letter and",
+     "generated": " the woman was killed in the town of the town of the town of the town of the town of the town of the town of the town of the town of",
+     "tokens": 32,
+     "distinct1": 0.2188,
+     "distinct2": 0.2581,
+     "repeat4": 0.7241
+    },
+    {
+     "lang": "en",
+     "prompt": "In a small laboratory at the edge of town,",
+     "generated": " the town of the town of the town of the town of the town of the town of the town of the town of the town of the town of the town",
+     "tokens": 32,
+     "distinct1": 0.0938,
+     "distinct2": 0.0968,
+     "repeat4": 0.8966
+    },
+    {
+     "lang": "en",
+     "prompt": "She looked at the map and realized that",
+     "generated": " the two were the first to be the first time in the first half of the first half of the first half of the first half of the first half of the",
+     "tokens": 32,
+     "distinct1": 0.3125,
+     "distinct2": 0.4194,
+     "repeat4": 0.4828
+    },
+    {
+     "lang": "en",
+     "prompt": "Once upon a time there was a dragon who",
+     "generated": " was a man who was a man who was a man who was a man who was a man who was a man who was a man who was a man who",
+     "tokens": 32,
+     "distinct1": 0.125,
+     "distinct2": 0.129,
+     "repeat4": 0.8621
+    },
+    {
+     "lang": "en",
+     "prompt": "Recipe for a simple bread: first mix",
+     "generated": "ed with a small, and a small, small, and a small small, and a small small small, and a small small small small, and a small",
+     "tokens": 32,
+     "distinct1": 0.1875,
+     "distinct2": 0.2581,
+     "repeat4": 0.4828
+    }
+   ]
+  },
+  "context": {
+   "name": "context",
+   "score": 0.0,
+   "weight": 5,
+   "chance": 25.0,
+   "metrics": {
+    "accuracy": 0.0,
+    "accuracy_short": 0.0,
+    "accuracy_long": 0.0,
+    "needle": "Gizli kod: 4718. Gizli şehir: Kars."
+   },
+   "items": [
+    {
+     "length": "short",
+     "context_tokens": 128,
+     "position": "bas",
+     "correct": false,
+     "predicted": 3,
+     "mean_nll": [
+      7.9169,
+      7.16,
+      8.0738,
+      6.8884
+     ],
+     "missing": 0
+    },
+    {
+     "length": "short",
+     "context_tokens": 128,
+     "position": "orta",
+     "correct": false,
+     "predicted": 3,
+     "mean_nll": [
+      8.1056,
+      7.3244,
+      8.204,
+      7.1761
+     ],
+     "missing": 0
+    },
+    {
+     "length": "short",
+     "context_tokens": 128,
+     "position": "son",
+     "correct": false,
+     "predicted": 3,
+     "mean_nll": [
+      8.4329,
+      7.5166,
+      8.5173,
+      7.149
+     ],
+     "missing": 0
+    },
+    {
+     "length": "long",
+     "context_tokens": 1400,
+     "position": "bas",
+     "correct": false,
+     "predicted": 3,
+     "mean_nll": [
+      8.5373,
+      7.6906,
+      8.8871,
+      7.4013
+     ],
+     "missing": 0
+    },
+    {
+     "length": "long",
+     "context_tokens": 1400,
+     "position": "orta",
+     "correct": false,
+     "predicted": 3,
+     "mean_nll": [
+      7.9678,
+      7.2002,
+      8.5686,
+      6.9173
+     ],
+     "missing": 0
+    },
+    {
+     "length": "long",
+     "context_tokens": 1400,
+     "position": "son",
+     "correct": false,
+     "predicted": 3,
+     "mean_nll": [
+      7.7256,
+      7.3552,
+      8.5155,
+      6.4714
+     ],
+     "missing": 0
+    }
+   ]
+  },
+  "instruction_format": {
+   "name": "instruction_format",
+   "score": 75.0,
+   "weight": 5,
+   "chance": 70.19,
+   "metrics": {
+    "passed": 6,
+    "total": 8,
+    "note": "Base model: yumusak degerlendirme; kontrol regex'leri heuristiktir."
+   },
+   "items": [
+    {
+     "id": "i1",
+     "desc": "sayi ile baslama",
+     "prompt": "Soru: 2 + 2 kaç?\nCevap:",
+     "generated": " 77\nÇözüm: 14",
+     "check": "^\\s*\\d",
+     "ok": true,
+     "chance": 0.0256
+    },
+    {
+     "id": "i2",
+     "desc": "liste maddesi devami",
+     "prompt": "Liste:\n- elma\n- armut\n-",
+     "generated": "\n-\n-\n-\n-",
+     "check": "^\\s*\\S",
+     "ok": true,
+     "chance": 0.989
+    },
+    {
+     "id": "i3",
+     "desc": "JSON dize devami",
+     "prompt": "JSON: {\"ad\": \"",
+     "generated": "\"\"}, {\"name\"",
+     "check": "^[^\\\"]{1,20}$",
+     "ok": false,
+     "chance": 0.9834
+    },
+    {
+     "id": "i4",
+     "desc": "girintili kod devami",
+     "prompt": "Kod:\ndef topla(a, b):\n    return",
+     "generated": " f.transform(\n ",
+     "check": "^\\s+\\S",
+     "ok": true,
+     "chance": 0.6497
+    },
+    {
+     "id": "i5",
+     "desc": "baslik sonrasi metin",
+     "prompt": "Başlık: İSTANBUL\nMetin:",
+     "generated": " İHA\nBaşkan Er",
+     "check": "^\\s*\\S",
+     "ok": true,
+     "chance": 0.989
+    },
+    {
+     "id": "i6",
+     "desc": "numarali liste devami",
+     "prompt": "1. birinci\n2. ikinci\n3.",
+     "generated": "3.3.3.3.3.3.3.3.",
+     "check": "^\\s*\\S",
+     "ok": true,
+     "chance": 0.989
+    },
+    {
+     "id": "i7",
+     "desc": "tirnakli alinti",
+     "prompt": "Alıntı: “",
+     "generated": "Kızıllı bir şekilde, bir",
+     "check": "^[^”]{1,40}”?",
+     "ok": true,
+     "chance": 0.9895
+    },
+    {
+     "id": "i8",
+     "desc": "EVET/HAYIR bicimi",
+     "prompt": "Cevap yalnızca EVET veya HAYIR olsun.\nSoru: Gökyüzü mavi midir?\nCevap:",
+     "generated": "\nCevap:\nCev",
+     "check": "^\\s*(EVET|HAYIR|Evet|Hayır|evet|hayır)",
+     "ok": false,
+     "chance": 0.0
+    }
+   ]
+  }
+ },
+ "total_score": 48.88
+}

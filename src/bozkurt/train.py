@@ -1513,6 +1513,23 @@ def train(settings: TrainSettings) -> Path:
         if step % settings.log_interval == 0 or step == settings.steps:
             # Tek senkron noktasi: sonluluk kontrolleri checkpoint'ten once burada.
             loss_value = float(micro_loss_sum.item()) / settings.gradient_accumulation
+            loss_x_value = None
+            if schedule_free_active:
+                # SF parametreleri y (gradyan) noktasinda tutar; checkpoint'ler ise
+                # x (eval) noktasinda saklanir. Egri yaniltici olmasin diye
+                # x-noktasi loss'u da raporlanir (ek forward, yalniz log adiminda).
+                optimizer.eval()
+                try:
+                    with torch.no_grad():
+                        logits_x = model(inputs)
+                        if completion_mask is not None:
+                            x_loss = chunked_cross_entropy(
+                                logits_x, targets, mask=completion_mask)
+                        else:
+                            x_loss = chunked_cross_entropy(logits_x, targets)
+                    loss_x_value = float(x_loss.item())
+                finally:
+                    optimizer.train()
             if not math.isfinite(loss_value):
                 raise RuntimeError(f"sonlu olmayan kayip (adim {step})")
             grad_norm_value = float(grad_norm)
@@ -1524,6 +1541,7 @@ def train(settings: TrainSettings) -> Path:
             record = {
                 "event": "train", "step": step,
                 "loss": loss_value,
+                **({"loss_x": loss_x_value} if loss_x_value is not None else {}),
                 "learning_rate": (
                     optimizer.param_groups[0].get("scheduled_lr", lr)
                     if schedule_free_active else lr

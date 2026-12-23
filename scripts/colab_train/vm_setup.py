@@ -94,6 +94,10 @@ def main() -> int:
 
     vocab_path = ROOT / "data/v6_tokenizer/final_bpe_16k.vocab"
     if not vocab_path.exists():
+        if not DATA_REPO:
+            log("HATA: sozluk yok ve DATA_REPO tanimli degil - final_bpe_16k.vocab "
+                "VM'e konmali")
+            return 2
         log("sozluk indiriliyor")
         snapshot_download(
             repo_id=DATA_REPO, repo_type="dataset", token=HF_TOKEN,
@@ -193,16 +197,21 @@ def main() -> int:
             sync_alive = True
         except OSError:
             sync_alive = False
-    if not sync_alive:
-        sync_script = Path(__file__).resolve().parent / "vm_ckpt_sync.py"
-        with open(SYNC_LOG, "ab") as logf:
-            sp = subprocess.Popen(
-                [sys.executable, str(sync_script)],
-                env=dict(os.environ, HF_TOKEN=HF_TOKEN, CKPT_REPO=CKPT_REPO,
-                         MIRROR=str(MIRROR), WORK=str(WORK)),
-                stdout=logf, stderr=subprocess.STDOUT, start_new_session=True)
-        sync_pid_file.write_text(str(sp.pid))
-        log(f"checkpoint senkronu basladi (PID {sp.pid})")
+    if not sync_alive and not (WORK / "stop_sync").exists():
+        sync_script = ROOT / "scripts/colab_train/vm_ckpt_sync.py"
+        if sync_script.exists():
+            with open(SYNC_LOG, "ab") as logf:
+                sp = subprocess.Popen(
+                    [sys.executable, str(sync_script)],
+                    env=dict(os.environ, HF_TOKEN=HF_TOKEN, CKPT_REPO=CKPT_REPO,
+                             MIRROR=str(MIRROR), WORK=str(WORK)),
+                    stdout=logf, stderr=subprocess.STDOUT, start_new_session=True)
+            sync_pid_file.write_text(str(sp.pid))
+            log(f"checkpoint senkronu basladi (PID {sp.pid})")
+        else:
+            log("vm_ckpt_sync.py yok; senkron baslatilmadi")
+    elif (WORK / "stop_sync").exists():
+        log("stop_sync isareti var; checkpoint senkronu baslatilmadi")
 
     return 0
 
