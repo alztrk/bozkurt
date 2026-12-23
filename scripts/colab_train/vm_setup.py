@@ -21,7 +21,7 @@ WORK = Path("/content/work")
 DATA_DIR = Path("/content/data")
 BUNDLE = Path("/content/colab_train_bundle.zip")
 
-DATA_REPO = os.environ.get("DATA_REPO", "alztrk/bozkurt-v7-merged-cache")
+DATA_REPO = os.environ.get("DATA_REPO", "")  # HF veri aynasi kaldirildi; gerekirse acikca verilir
 CKPT_REPO = os.environ.get("CKPT_REPO", "alztrk/bozkurt-50m-pretrain")
 HF_TOKEN = os.environ.get("HF_TOKEN", "")
 
@@ -80,6 +80,10 @@ def main() -> int:
 
     data_path = DATA_DIR / "tokenized_v7"
     if not data_path.is_dir():
+        if not DATA_REPO:
+            log("HATA: tokenized_v7 yok ve DATA_REPO tanimli degil - veri "
+                "once colab upload ile VM'e konmali ya da DATA_REPO verilmeli")
+            return 2
         log("tokenized_v7 indiriliyor (33 GB)")
         snapshot_download(
             repo_id=DATA_REPO, repo_type="dataset", token=HF_TOKEN,
