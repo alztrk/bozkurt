@@ -803,6 +803,43 @@ token, bir değerlendirme kilometre taşıdır, kapasite sınırı değil: TR ta
 gramer ve üretim henüz zayıftır; çözüm daha fazla token, SFT ve diyalog
 verisinden geçer.
 
+### 5.9 V7 veri aktarımı, plato, resume ve SFT bulguları (Aralık 2026)
+
+**Veri transferi.** tokenized_v7 (33,25 GB, 16.481 BTID shard) tek tar arşivi
+olarak `zstd -9` ile 18,20 GB'a sıkıştırıldı (oran 0,547; 5,5 dk) ve HF private
+dataset reposuna (`alztrk/bozkurt-v7-tokenized`) yüklendi. VM'den indirme
+hızları (30 sn'lik koşularla ölçüldü):
+
+| Yol / ayar | Hız | Not |
+| --- | ---: | --- |
+| HF xet (varsayılan) | 282,6 MB/s | |
+| xet + `HF_XET_NUM_CONCURRENT_RANGE_GETS=32` + `HF_XET_HIGH_PERFORMANCE=1` | **331,5 MB/s** | en yüksek |
+| SSH/scp | ~2,7 MB/s | ~1,5 saat |
+| colab upload API | ~2 MB/s | |
+
+Uçtan uca: indirme 65 sn + `zstd -d -T0 | tar x` 95 sn = ~2,7 dk; açılan
+16.481 shard doğrulandı.
+
+**Pretrain platosu.** Holdout kaybı step 314.000'de 0,7488, step 322.000'de
+0,7494: 8.000 adım sonra kayıp değişmedi. Bu noktada 5,14B token işlendi
+(veri havuzunun ~%31'i).
+
+**Resume dersleri.** (a) checkpoint-mirror'daki dosyalar yalnız yanlarında
+`.pt.sha256` varsa geri yüklenir; yan dosyasız checkpoint sessizce atlanır.
+(b) `/content/work/150m_pretrain.pt` mevcutsa auto-resume mirror'a hiç bakmadan
+onu yükler; eski bir düşük adımlı checkpoint bu dosyada kalırsa eğitim yanlış
+yerden sürer. (c) Schedule-Free'de metrics'e yazılan loss y (gradyan) noktasına
+aittir; checkpoint'ler x (eval) noktasında saklanır, bu yüzden log loss'u
+checkpoint kalitesini yansıtmayabilir. Artık `loss_x` alanı da yazılıyor
+(`src/bozkurt/train.py`).
+
+**SFT durumu.** 150M SFT, step 322.000 checkpoint'inden başlatıldı; 828M
+tokenlık karışım, completion-only maske ve 2048 bağlamla 50.000 adım
+hedefleniyor. Karışım: OpenHermes 311,9M + OpenOrca 477,3M + orca_ext 221,9M +
+Türkçe setler ~581M (zahide 33,5M, InstrucTurca 263,4M, barandinho 141,4M,
+tascib 91,6M, zonay 34,6M, TFLai 5,3M, sentetik 1,7M) + Dolly EN 3,4M. Step
+24.800'de `torch.compile` ile ~76,5K token/sn ölçüldü.
+
 ## 6. Tartışma
 
 Küçük ölçekte en büyük kazançlar optimizasyondan (NorMuon, −0,39 nat)
