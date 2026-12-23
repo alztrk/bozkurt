@@ -29,9 +29,20 @@ _load_attempted = False
 
 
 def _jit_build():
-    os.environ.setdefault("TORCH_CUDA_ARCH_LIST", "8.6")
+    if torch.cuda.is_available():
+        major, minor = torch.cuda.get_device_capability()
+    else:
+        major, minor = 8, 6
+    os.environ.setdefault("TORCH_CUDA_ARCH_LIST", f"{major}.{minor}")
     from torch.utils.cpp_extension import load
 
+    extra_cuda_cflags = [
+        "-O3",
+        f"-gencode=arch=compute_{major}{minor},code=sm_{major}{minor}",
+    ]
+    if os.name == "nt":
+        # CUDA 13.x CCCL basliklari MSVC'nin geleneksel on-islayicisini reddeder.
+        extra_cuda_cflags += ["-Xcompiler", "/Zc:preprocessor"]
     _BUILD_DIR.mkdir(parents=True, exist_ok=True)
     return load(
         name=_MODULE_NAME,
@@ -39,12 +50,7 @@ def _jit_build():
             str(_HERE / "fused_rmsnorm.cu"),
             str(_HERE / "fused_rmsnorm.cpp"),
         ],
-        extra_cuda_cflags=[
-            "-O3",
-            "-gencode=arch=compute_86,code=sm_86",
-            "-Xcompiler",
-            "/Zc:preprocessor",
-        ],
+        extra_cuda_cflags=extra_cuda_cflags,
         extra_cflags=["/O2"] if os.name == "nt" else ["-O3"],
         build_directory=str(_BUILD_DIR),
         verbose=False,
