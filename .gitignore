@@ -6,6 +6,9 @@ data/*
 !data/README.md
 checkpoints/
 *.pt
+*.log
+supervisor_state.json
+supervisor_state.json.tmp
 native/target/
 *.egg-info/
 colab/*.zip
@@ -16,4 +19,3 @@ colab/dist/
 # Agir deney ciktilari (checkpoint dolu klasorler); benchmark JSON'lari izlenir
 runs/P2*/
 runs/P3*/
-
