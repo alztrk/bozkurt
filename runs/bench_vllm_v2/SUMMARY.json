@@ -1,0 +1,673 @@
+{
+ "checkpoints": [
+  {
+   "model": "bozkurt-50m",
+   "step": 14000,
+   "checkpoint": "/mnt/c/Users/agnes/AppData/Local/Temp/opencode/remote_ckpt/mirror/150m_pretrain-step014000.pt",
+   "generated_at": "2026-12-22T17:48:27+0300",
+   "total": 55.71,
+   "categories": {
+    "language_modeling": 100.0,
+    "grammar": 92.5,
+    "knowledge": 31.25,
+    "math": 15.0,
+    "logic": 21.88,
+    "code": 37.5,
+    "generation": 55.75,
+    "context": 38.89,
+    "instruction_format": 43.75
+   },
+   "repeat_spread": {},
+   "runs_at_checkpoint": 1,
+   "noise_floor": 0.0,
+   "schema": "bench_vllm_v2.1",
+   "path": "/mnt/d/projects/bozkurt/runs/bench_vllm_v2/150m-step14000/bench.json"
+  },
+  {
+   "model": "bozkurt-50m",
+   "step": 18000,
+   "checkpoint": "/mnt/d/bozkurt_ckpts/checkpoints/300m_max-step018000.pt",
+   "generated_at": "2026-12-24T15:25:15+0300",
+   "total": 59.63,
+   "categories": {
+    "language_modeling": 100.0,
+    "grammar": 90.0,
+    "knowledge": 39.58,
+    "math": 20.0,
+    "logic": 25.0,
+    "code": 50.0,
+    "generation": 54.84,
+    "context": 66.67,
+    "instruction_format": 37.5
+   },
+   "repeat_spread": {},
+   "runs_at_checkpoint": 1,
+   "noise_floor": 0.0,
+   "schema": "bench_vllm_v2.1",
+   "path": "/mnt/d/projects/bozkurt/runs/bench_vllm_v2/300m_max-step018000/bench.json"
+  },
+  {
+   "model": "bozkurt-50m",
+   "step": 20000,
+   "checkpoint": "/mnt/d/bozkurt_ckpts/checkpoints/300m_max-step020000.pt",
+   "generated_at": "2026-12-24T16:56:29+0300",
+   "total": 60.65,
+   "categories": {
+    "language_modeling": 100.0,
+    "grammar": 95.0,
+    "knowledge": 37.5,
+    "math": 25.0,
+    "logic": 25.0,
+    "code": 50.0,
+    "generation": 58.47,
+    "context": 61.11,
+    "instruction_format": 37.5
+   },
+   "repeat_spread": {},
+   "runs_at_checkpoint": 1,
+   "noise_floor": 0.0,
+   "schema": "bench_vllm_v2.1",
+   "path": "/mnt/d/projects/bozkurt/runs/bench_vllm_v2/300m_max-step020000/bench.json"
+  },
+  {
+   "model": "bozkurt-50m",
+   "step": 22000,
+   "checkpoint": "/mnt/d/bozkurt_ckpts/checkpoints/300m_max-step022000.pt",
+   "generated_at": "2026-12-24T16:59:05+0300",
+   "total": 60.97,
+   "categories": {
+    "language_modeling": 100.0,
+    "grammar": 91.25,
+    "knowledge": 37.5,
+    "math": 25.0,
+    "logic": 21.88,
+    "code": 54.17,
+    "generation": 66.17,
+    "context": 61.11,
+    "instruction_format": 37.5
+   },
+   "repeat_spread": {},
+   "runs_at_checkpoint": 1,
+   "noise_floor": 0.0,
+   "schema": "bench_vllm_v2.1",
+   "path": "/mnt/d/projects/bozkurt/runs/bench_vllm_v2/300m_max-step022000/bench.json"
+  },
+  {
+   "model": "bozkurt-50m",
+   "step": 24000,
+   "checkpoint": "/mnt/d/bozkurt_ckpts/checkpoints/300m_max-step024000.pt",
+   "generated_at": "2026-12-24T17:29:10+0300",
+   "total": 61.15,
+   "categories": {
+    "language_modeling": 100.0,
+    "grammar": 96.25,
+    "knowledge": 35.42,
+    "math": 25.0,
+    "logic": 25.0,
+    "code": 54.17,
+    "generation": 57.37,
+    "context": 61.11,
+    "instruction_format": 43.75
+   },
+   "repeat_spread": {},
+   "runs_at_checkpoint": 1,
+   "noise_floor": 0.0,
+   "schema": "bench_vllm_v2.1",
+   "path": "/mnt/d/projects/bozkurt/runs/bench_vllm_v2/300m_max-step024000/bench.json"
+  },
+  {
+   "model": "bozkurt-50m",
+   "step": 26000,
+   "checkpoint": "/mnt/d/bozkurt_ckpts/checkpoints/300m_max-step026000.pt",
+   "generated_at": "2026-12-24T17:31:46+0300",
+   "total": 61.08,
+   "categories": {
+    "language_modeling": 100.0,
+    "grammar": 93.75,
+    "knowledge": 41.67,
+    "math": 27.5,
+    "logic": 21.88,
+    "code": 50.0,
+    "generation": 59.0,
+    "context": 61.11,
+    "instruction_format": 37.5
+   },
+   "repeat_spread": {},
+   "runs_at_checkpoint": 1,
+   "noise_floor": 0.0,
+   "schema": "bench_vllm_v2.1",
+   "path": "/mnt/d/projects/bozkurt/runs/bench_vllm_v2/300m_max-step026000/bench.json"
+  },
+  {
+   "model": "bozkurt-50m",
+   "step": 28000,
+   "checkpoint": "/mnt/d/bozkurt_ckpts/checkpoints/300m_max-step028000.pt",
+   "generated_at": "2026-12-24T17:55:24+0300",
+   "total": 61.35,
+   "categories": {
+    "language_modeling": 100.0,
+    "grammar": 93.75,
+    "knowledge": 37.5,
+    "math": 25.0,
+    "logic": 25.0,
+    "code": 50.0,
+    "generation": 64.56,
+    "context": 66.67,
+    "instruction_format": 37.5
+   },
+   "repeat_spread": {},
+   "runs_at_checkpoint": 1,
+   "noise_floor": 0.0,
+   "schema": "bench_vllm_v2.1",
+   "path": "/mnt/d/projects/bozkurt/runs/bench_vllm_v2/300m_max-step028000/bench.json"
+  },
+  {
+   "model": "bozkurt-50m",
+   "step": 30000,
+   "checkpoint": "/mnt/d/bozkurt_ckpts/checkpoints/300m_max-step030000.pt",
+   "generated_at": "2026-12-24T18:32:33+0300",
+   "total": 60.53,
+   "categories": {
+    "language_modeling": 100.0,
+    "grammar": 95.0,
+    "knowledge": 33.33,
+    "math": 22.5,
+    "logic": 28.12,
+    "code": 50.0,
+    "generation": 62.9,
+    "context": 61.11,
+    "instruction_format": 37.5
+   },
+   "repeat_spread": {},
+   "runs_at_checkpoint": 1,
+   "noise_floor": 0.0,
+   "schema": "bench_vllm_v2.1",
+   "path": "/mnt/d/projects/bozkurt/runs/bench_vllm_v2/300m_max-step030000/bench.json"
+  },
+  {
+   "model": "bozkurt-50m",
+   "step": 32000,
+   "checkpoint": "/mnt/d/bozkurt_ckpts/checkpoints/300m_max-step032000.pt",
+   "generated_at": "2026-12-24T19:07:10+0300",
+   "total": 62.84,
+   "categories": {
+    "language_modeling": 100.0,
+    "grammar": 97.5,
+    "knowledge": 41.67,
+    "math": 27.5,
+    "logic": 25.0,
+    "code": 50.0,
+    "generation": 64.72,
+    "context": 61.11,
+    "instruction_format": 43.75
+   },
+   "repeat_spread": {},
+   "runs_at_checkpoint": 1,
+   "noise_floor": 0.0,
+   "schema": "bench_vllm_v2.1",
+   "path": "/mnt/d/projects/bozkurt/runs/bench_vllm_v2/300m_max-step032000/bench.json"
+  },
+  {
+   "model": "bozkurt-50m",
+   "step": 34000,
+   "checkpoint": "/mnt/d/bozkurt_ckpts/checkpoints/300m_max-step034000.pt",
+   "generated_at": "2026-12-24T19:44:08+0300",
+   "total": 61.14,
+   "categories": {
+    "language_modeling": 100.0,
+    "grammar": 96.25,
+    "knowledge": 39.58,
+    "math": 30.0,
+    "logic": 28.12,
+    "code": 41.67,
+    "generation": 58.57,
+    "context": 61.11,
+    "instruction_format": 37.5
+   },
+   "repeat_spread": {},
+   "runs_at_checkpoint": 1,
+   "noise_floor": 2.08,
+   "schema": "bench_vllm_v2.1",
+   "path": "/mnt/d/projects/bozkurt/runs/bench_vllm_v2/300m_max-step034000/bench.json"
+  },
+  {
+   "model": "bozkurt-50m",
+   "step": 50000,
+   "checkpoint": "checkpoints/150m/merged-a0.50.pt",
+   "generated_at": "2026-12-24T00:46:32+0300",
+   "total": 44.45,
+   "categories": {
+    "language_modeling": 83.4,
+    "grammar": 47.5,
+    "knowledge": 39.58,
+    "math": 17.5,
+    "logic": 28.12,
+    "code": 33.33,
+    "generation": 41.41,
+    "context": 22.22,
+    "instruction_format": 31.25
+   },
+   "repeat_spread": {
+    "language_modeling": 16.6,
+    "grammar": 36.25,
+    "knowledge": 6.25,
+    "math": 0.0,
+    "logic": 3.12,
+    "code": 29.17,
+    "generation": 25.15,
+    "context": 50.0,
+    "instruction_format": 25.0
+   },
+   "runs_at_checkpoint": 2,
+   "noise_floor": null,
+   "schema": "bench_vllm_v2.1",
+   "path": "/mnt/d/projects/bozkurt/runs/bench_vllm_v2/150m-merged-a050/bench.json"
+  },
+  {
+   "model": "bozkurt-50m",
+   "step": 64000,
+   "checkpoint": "/mnt/d/bozkurt_ckpts/checkpoints/300m_max-step064000.pt",
+   "generated_at": "2026-12-25T17:09:38+0300",
+   "total": 62.04,
+   "categories": {
+    "language_modeling": 100.0,
+    "grammar": 96.25,
+    "knowledge": 35.42,
+    "math": 25.0,
+    "logic": 31.25,
+    "code": 45.83,
+    "generation": 65.26,
+    "context": 61.11,
+    "instruction_format": 50.0
+   },
+   "repeat_spread": {},
+   "runs_at_checkpoint": 1,
+   "noise_floor": 0.0,
+   "schema": "bench_vllm_v2.1",
+   "path": "/mnt/d/projects/bozkurt/runs/bench_vllm_v2/300m_max-step064000/bench.json"
+  },
+  {
+   "model": "bozkurt-50m",
+   "step": 76294,
+   "checkpoint": "/mnt/c/Users/agnes/AppData/Local/Temp/opencode/remote_ckpt/mirror/50m_mid-step076294.pt",
+   "generated_at": "2026-12-22T08:38:54+0300",
+   "total": 51.68,
+   "categories": {
+    "language_modeling": 91.59,
+    "grammar": 72.5,
+    "knowledge": 41.67,
+    "math": 20.0,
+    "logic": 12.5,
+    "code": 45.83,
+    "generation": 35.1,
+    "context": 66.67,
+    "instruction_format": 31.25
+   },
+   "repeat_spread": {},
+   "runs_at_checkpoint": 1,
+   "noise_floor": 0.0,
+   "schema": "bench_vllm_v2.1",
+   "path": "/mnt/d/projects/bozkurt/runs/bench_vllm_v2/bench-50m/bench.json"
+  },
+  {
+   "model": "bozkurt-50m",
+   "step": 314000,
+   "checkpoint": "checkpoints/150m/150m_pretrain-step314000.pt",
+   "generated_at": "2026-12-23T10:32:54+0300",
+   "total": 53.33,
+   "categories": {
+    "language_modeling": 88.34,
+    "grammar": 67.5,
+    "knowledge": 37.5,
+    "math": 27.5,
+    "logic": 21.88,
+    "code": 54.17,
+    "generation": 48.7,
+    "context": 50.0,
+    "instruction_format": 43.75
+   },
+   "repeat_spread": {},
+   "runs_at_checkpoint": 1,
+   "noise_floor": 0.0,
+   "schema": "bench_vllm_v2.1",
+   "path": "/mnt/d/projects/bozkurt/runs/bench_vllm_v2/150m-step314000-v2/bench.json"
+  }
+ ],
+ "regressions": [
+  {
+   "step": 18000,
+   "category": "grammar",
+   "previous_step": 14000,
+   "previous": 92.5,
+   "current": 90.0,
+   "delta": -2.5,
+   "threshold": 2.0
+  },
+  {
+   "step": 18000,
+   "category": "instruction_format",
+   "previous_step": 14000,
+   "previous": 43.75,
+   "current": 37.5,
+   "delta": -6.25,
+   "threshold": 2.0
+  },
+  {
+   "step": 20000,
+   "category": "knowledge",
+   "previous_step": 18000,
+   "previous": 39.58,
+   "current": 37.5,
+   "delta": -2.08,
+   "threshold": 2.0
+  },
+  {
+   "step": 20000,
+   "category": "context",
+   "previous_step": 18000,
+   "previous": 66.67,
+   "current": 61.11,
+   "delta": -5.56,
+   "threshold": 2.0
+  },
+  {
+   "step": 22000,
+   "category": "grammar",
+   "previous_step": 20000,
+   "previous": 95.0,
+   "current": 91.25,
+   "delta": -3.75,
+   "threshold": 2.0
+  },
+  {
+   "step": 22000,
+   "category": "logic",
+   "previous_step": 20000,
+   "previous": 25.0,
+   "current": 21.88,
+   "delta": -3.12,
+   "threshold": 2.0
+  },
+  {
+   "step": 24000,
+   "category": "knowledge",
+   "previous_step": 22000,
+   "previous": 37.5,
+   "current": 35.42,
+   "delta": -2.08,
+   "threshold": 2.0
+  },
+  {
+   "step": 24000,
+   "category": "generation",
+   "previous_step": 22000,
+   "previous": 66.17,
+   "current": 57.37,
+   "delta": -8.8,
+   "threshold": 2.0
+  },
+  {
+   "step": 26000,
+   "category": "grammar",
+   "previous_step": 24000,
+   "previous": 96.25,
+   "current": 93.75,
+   "delta": -2.5,
+   "threshold": 2.0
+  },
+  {
+   "step": 26000,
+   "category": "logic",
+   "previous_step": 24000,
+   "previous": 25.0,
+   "current": 21.88,
+   "delta": -3.12,
+   "threshold": 2.0
+  },
+  {
+   "step": 26000,
+   "category": "code",
+   "previous_step": 24000,
+   "previous": 54.17,
+   "current": 50.0,
+   "delta": -4.17,
+   "threshold": 2.0
+  },
+  {
+   "step": 26000,
+   "category": "instruction_format",
+   "previous_step": 24000,
+   "previous": 43.75,
+   "current": 37.5,
+   "delta": -6.25,
+   "threshold": 2.0
+  },
+  {
+   "step": 28000,
+   "category": "knowledge",
+   "previous_step": 26000,
+   "previous": 41.67,
+   "current": 37.5,
+   "delta": -4.17,
+   "threshold": 2.0
+  },
+  {
+   "step": 28000,
+   "category": "math",
+   "previous_step": 26000,
+   "previous": 27.5,
+   "current": 25.0,
+   "delta": -2.5,
+   "threshold": 2.0
+  },
+  {
+   "step": 30000,
+   "category": "knowledge",
+   "previous_step": 28000,
+   "previous": 37.5,
+   "current": 33.33,
+   "delta": -4.17,
+   "threshold": 2.0
+  },
+  {
+   "step": 30000,
+   "category": "math",
+   "previous_step": 28000,
+   "previous": 25.0,
+   "current": 22.5,
+   "delta": -2.5,
+   "threshold": 2.0
+  },
+  {
+   "step": 30000,
+   "category": "context",
+   "previous_step": 28000,
+   "previous": 66.67,
+   "current": 61.11,
+   "delta": -5.56,
+   "threshold": 2.0
+  },
+  {
+   "step": 32000,
+   "category": "logic",
+   "previous_step": 30000,
+   "previous": 28.12,
+   "current": 25.0,
+   "delta": -3.12,
+   "threshold": 2.0
+  },
+  {
+   "step": 34000,
+   "category": "knowledge",
+   "previous_step": 32000,
+   "previous": 41.67,
+   "current": 39.58,
+   "delta": -2.09,
+   "threshold": 2.08
+  },
+  {
+   "step": 34000,
+   "category": "code",
+   "previous_step": 32000,
+   "previous": 50.0,
+   "current": 41.67,
+   "delta": -8.33,
+   "threshold": 2.08
+  },
+  {
+   "step": 34000,
+   "category": "generation",
+   "previous_step": 32000,
+   "previous": 64.72,
+   "current": 58.57,
+   "delta": -6.15,
+   "threshold": 2.08
+  },
+  {
+   "step": 34000,
+   "category": "instruction_format",
+   "previous_step": 32000,
+   "previous": 43.75,
+   "current": 37.5,
+   "delta": -6.25,
+   "threshold": 2.08
+  },
+  {
+   "step": 50000,
+   "category": "grammar",
+   "previous_step": 34000,
+   "previous": 96.25,
+   "current": 47.5,
+   "delta": -48.75,
+   "threshold": 36.25
+  },
+  {
+   "step": 50000,
+   "category": "math",
+   "previous_step": 34000,
+   "previous": 30.0,
+   "current": 17.5,
+   "delta": -12.5,
+   "threshold": 2.0
+  },
+  {
+   "step": 50000,
+   "category": "TOTAL",
+   "previous_step": 34000,
+   "previous": 61.14,
+   "current": 44.45,
+   "delta": -16.69,
+   "threshold": 2.0
+  },
+  {
+   "step": 64000,
+   "category": "knowledge",
+   "previous_step": 50000,
+   "previous": 39.58,
+   "current": 35.42,
+   "delta": -4.16,
+   "threshold": 2.0
+  },
+  {
+   "step": 76294,
+   "category": "language_modeling",
+   "previous_step": 64000,
+   "previous": 100.0,
+   "current": 91.59,
+   "delta": -8.41,
+   "threshold": 2.0
+  },
+  {
+   "step": 76294,
+   "category": "grammar",
+   "previous_step": 64000,
+   "previous": 96.25,
+   "current": 72.5,
+   "delta": -23.75,
+   "threshold": 2.0
+  },
+  {
+   "step": 76294,
+   "category": "math",
+   "previous_step": 64000,
+   "previous": 25.0,
+   "current": 20.0,
+   "delta": -5.0,
+   "threshold": 2.0
+  },
+  {
+   "step": 76294,
+   "category": "logic",
+   "previous_step": 64000,
+   "previous": 31.25,
+   "current": 12.5,
+   "delta": -18.75,
+   "threshold": 2.0
+  },
+  {
+   "step": 76294,
+   "category": "generation",
+   "previous_step": 64000,
+   "previous": 65.26,
+   "current": 35.1,
+   "delta": -30.16,
+   "threshold": 2.0
+  },
+  {
+   "step": 76294,
+   "category": "instruction_format",
+   "previous_step": 64000,
+   "previous": 50.0,
+   "current": 31.25,
+   "delta": -18.75,
+   "threshold": 2.0
+  },
+  {
+   "step": 76294,
+   "category": "TOTAL",
+   "previous_step": 64000,
+   "previous": 62.04,
+   "current": 51.68,
+   "delta": -10.36,
+   "threshold": 2.0
+  },
+  {
+   "step": 314000,
+   "category": "language_modeling",
+   "previous_step": 76294,
+   "previous": 91.59,
+   "current": 88.34,
+   "delta": -3.25,
+   "threshold": 2.0
+  },
+  {
+   "step": 314000,
+   "category": "grammar",
+   "previous_step": 76294,
+   "previous": 72.5,
+   "current": 67.5,
+   "delta": -5.0,
+   "threshold": 2.0
+  },
+  {
+   "step": 314000,
+   "category": "knowledge",
+   "previous_step": 76294,
+   "previous": 41.67,
+   "current": 37.5,
+   "delta": -4.17,
+   "threshold": 2.0
+  },
+  {
+   "step": 314000,
+   "category": "context",
+   "previous_step": 76294,
+   "previous": 66.67,
+   "current": 50.0,
+   "delta": -16.67,
+   "threshold": 2.0
+  }
+ ],
+ "trend_markdown": "| Kategori | Ilk | Son | Fark | En iyi (adim) |\n|---|---:|---:|---:|---|\n| language_modeling | 100.0 | 88.3 | -11.7 | 100.0 (14000) |\n| grammar | 92.5 | 67.5 | -25.0 | 97.5 (32000) |\n| knowledge | 31.2 | 37.5 | +6.2 | 41.7 (26000) |\n| math | 15.0 | 27.5 | +12.5 | 30.0 (34000) |\n| logic | 21.9 | 21.9 | +0.0 | 31.2 (64000) |\n| code | 37.5 | 54.2 | +16.7 | 54.2 (22000) |\n| generation | 55.8 | 48.7 | -7.0 | 66.2 (22000) |\n| context | 38.9 | 50.0 | +11.1 | 66.7 (18000) |\n| instruction_format | 43.8 | 43.8 | +0.0 | 50.0 (64000) |\n| TOTAL | 55.7 | 53.3 | -2.4 | - |",
+ "table_markdown": "| Adim | Toplam | language_modeling | grammar | knowledge | math | logic | code | generation | context | instruction_format | Kosu |\n|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n| 14000 | 55.71 | 100.0 | 92.5 | 31.2 | 15.0 | 21.9 | 37.5 | 55.8 | 38.9 | 43.8 | 1 |\n| 18000 | 59.63 | 100.0 | 90.0 (-2.5) | 39.6 | 20.0 | 25.0 | 50.0 | 54.8 | 66.7 | 37.5 (-6.2) | 1 |\n| 20000 | 60.65 | 100.0 | 95.0 | 37.5 (-2.1) | 25.0 | 25.0 | 50.0 | 58.5 | 61.1 (-5.6) | 37.5 | 1 |\n| 22000 | 60.97 | 100.0 | 91.2 (-3.8) | 37.5 | 25.0 | 21.9 (-3.1) | 54.2 | 66.2 | 61.1 | 37.5 | 1 |\n| 24000 | 61.15 | 100.0 | 96.2 | 35.4 (-2.1) | 25.0 | 25.0 | 54.2 | 57.4 (-8.8) | 61.1 | 43.8 | 1 |\n| 26000 | 61.08 | 100.0 | 93.8 (-2.5) | 41.7 | 27.5 | 21.9 (-3.1) | 50.0 (-4.2) | 59.0 | 61.1 | 37.5 (-6.2) | 1 |\n| 28000 | 61.35 | 100.0 | 93.8 | 37.5 (-4.2) | 25.0 (-2.5) | 25.0 | 50.0 | 64.6 | 66.7 | 37.5 | 1 |\n| 30000 | 60.53 | 100.0 | 95.0 | 33.3 (-4.2) | 22.5 (-2.5) | 28.1 | 50.0 | 62.9 | 61.1 (-5.6) | 37.5 | 1 |\n| 32000 | 62.84 | 100.0 | 97.5 | 41.7 | 27.5 | 25.0 (-3.1) | 50.0 | 64.7 | 61.1 | 43.8 | 1 |\n| 34000 | 61.14 | 100.0 | 96.2 | 39.6 (-2.1) | 30.0 | 28.1 | 41.7 (-8.3) | 58.6 (-6.2) | 61.1 | 37.5 (-6.2) | 1 |\n| 50000 | 44.45 (-16.7) | 83.4 | 47.5 (-48.8) | 39.6 | 17.5 (-12.5) | 28.1 | 33.3 | 41.4 | 22.2 | 31.2 | 2 |\n| 64000 | 62.04 | 100.0 | 96.2 | 35.4 (-4.2) | 25.0 | 31.2 | 45.8 | 65.3 | 61.1 | 50.0 | 1 |\n| 76294 | 51.68 (-10.4) | 91.6 (-8.4) | 72.5 (-23.8) | 41.7 | 20.0 (-5.0) | 12.5 (-18.8) | 45.8 | 35.1 (-30.2) | 66.7 | 31.2 (-18.8) | 1 |\n| 314000 | 53.33 | 88.3 (-3.2) | 67.5 (-5.0) | 37.5 (-4.2) | 27.5 | 21.9 | 54.2 | 48.7 | 50.0 (-16.7) | 43.8 | 1 |"
+}

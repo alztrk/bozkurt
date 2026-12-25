@@ -1,0 +1,6269 @@
+{
+ "schema_version": "bench_vllm_v2.1",
+ "meta": {
+  "model": "bozkurt-50m",
+  "checkpoint": "checkpoints/150m/merged-a0.50.pt",
+  "step": 50000,
+  "partial": true,
+  "generated_at": "2026-12-24T00:46:32+0300"
+ },
+ "categories": {
+  "language_modeling": {
+   "name": "language_modeling",
+   "n": 16,
+   "score": 83.4,
+   "weight": 20,
+   "chance": 0.0,
+   "normalized": 0.834,
+   "metrics": {
+    "mean_bpb": 2.5789,
+    "ci95_bpb": [
+     2.3507,
+     2.8019
+    ],
+    "ci95_score": [
+     79.97,
+     86.91
+    ],
+    "bpb_mapping": "100 puan: <= 1.5 bpb, 0 puan: >= 8.0 bpb (tekduze bayt tabani)",
+    "per_lang": {
+     "en": {
+      "bpb": 2.1505,
+      "ci95_bpb": [
+       2.0086,
+       2.2939
+      ],
+      "score": 89.99,
+      "docs": 8,
+      "bytes": 4309
+     },
+     "tr": {
+      "bpb": 2.9823,
+      "ci95_bpb": [
+       2.8136,
+       3.1859
+      ],
+      "score": 77.19,
+      "docs": 8,
+      "bytes": 4576
+     }
+    },
+    "per_cat": {
+     "culture": {
+      "bpb": 2.5443,
+      "ci95_bpb": [
+       2.1475,
+       2.8848
+      ],
+      "score": 83.93,
+      "docs": 2,
+      "bytes": 1150
+     },
+     "dialogue": {
+      "bpb": 2.8047,
+      "ci95_bpb": [
+       2.2833,
+       3.3025
+      ],
+      "score": 79.93,
+      "docs": 2,
+      "bytes": 993
+     },
+     "essay": {
+      "bpb": 2.3163,
+      "ci95_bpb": [
+       1.8408,
+       2.7735
+      ],
+      "score": 87.44,
+      "docs": 2,
+      "bytes": 1269
+     },
+     "instruction": {
+      "bpb": 2.9411,
+      "ci95_bpb": [
+       2.4045,
+       3.4366
+      ],
+      "score": 77.83,
+      "docs": 2,
+      "bytes": 906
+     },
+     "news": {
+      "bpb": 2.5464,
+      "ci95_bpb": [
+       2.3294,
+       2.737
+      ],
+      "score": 83.9,
+      "docs": 2,
+      "bytes": 1052
+     },
+     "science": {
+      "bpb": 2.3678,
+      "ci95_bpb": [
+       2.0432,
+       2.6548
+      ],
+      "score": 86.65,
+      "docs": 2,
+      "bytes": 1042
+     },
+     "story": {
+      "bpb": 2.7938,
+      "ci95_bpb": [
+       2.34,
+       3.3028
+      ],
+      "score": 80.1,
+      "docs": 2,
+      "bytes": 1205
+     },
+     "tech": {
+      "bpb": 2.4338,
+      "ci95_bpb": [
+       1.929,
+       2.9138
+      ],
+      "score": 85.63,
+      "docs": 2,
+      "bytes": 1268
+     }
+    },
+    "docs": 16,
+    "missing_tokens": 0,
+    "note": "Native eval (scripts/colab_train/eval_model.py) holdout shard'larinda bf16 autocast ile BPB olcer; buradaki mutlak degerler farkli metin ve cekirdek nedeniyle birebir karsilastirilamaz. Yalnizca TR/EN sirasi ve checkpoint'ler arasi trend tutarliligi anlamlidir."
+   },
+   "items": [
+    {
+     "id": "tr-story-1",
+     "lang": "tr",
+     "cat": "story",
+     "tokens": 135,
+     "bytes": 568,
+     "bits": 1875.9938,
+     "bpb": 3.3028,
+     "ppl_token": 15247.131,
+     "missing": 0
+    },
+    {
+     "id": "tr-essay-1",
+     "lang": "tr",
+     "cat": "essay",
+     "tokens": 139,
+     "bytes": 647,
+     "bits": 1794.4235,
+     "bpb": 2.7735,
+     "ppl_token": 7694.018,
+     "missing": 0
+    },
+    {
+     "id": "tr-tech-1",
+     "lang": "tr",
+     "cat": "tech",
+     "tokens": 153,
+     "bytes": 650,
+     "bits": 1893.9671,
+     "bpb": 2.9138,
+     "ppl_token": 5326.123,
+     "missing": 0
+    },
+    {
+     "id": "tr-dialogue-1",
+     "lang": "tr",
+     "cat": "dialogue",
+     "tokens": 132,
+     "bytes": 508,
+     "bits": 1677.6465,
+     "bpb": 3.3025,
+     "ppl_token": 6697.669,
+     "missing": 0
+    },
+    {
+     "id": "tr-news-1",
+     "lang": "tr",
+     "cat": "news",
+     "tokens": 116,
+     "bytes": 560,
+     "bits": 1532.7171,
+     "bpb": 2.737,
+     "ppl_token": 9495.831,
+     "missing": 0
+    },
+    {
+     "id": "tr-instruction-1",
+     "lang": "tr",
+     "cat": "instruction",
+     "tokens": 127,
+     "bytes": 471,
+     "bits": 1618.6311,
+     "bpb": 3.4366,
+     "ppl_token": 6865.393,
+     "missing": 0
+    },
+    {
+     "id": "tr-science-1",
+     "lang": "tr",
+     "cat": "science",
+     "tokens": 112,
+     "bytes": 553,
+     "bits": 1468.0779,
+     "bpb": 2.6548,
+     "ppl_token": 8827.799,
+     "missing": 0
+    },
+    {
+     "id": "tr-culture-1",
+     "lang": "tr",
+     "cat": "culture",
+     "tokens": 137,
+     "bytes": 619,
+     "bits": 1785.6878,
+     "bpb": 2.8848,
+     "ppl_token": 8388.62,
+     "missing": 0
+    },
+    {
+     "id": "en-story-1",
+     "lang": "en",
+     "cat": "story",
+     "tokens": 167,
+     "bytes": 637,
+     "bits": 1490.5621,
+     "bpb": 2.34,
+     "ppl_token": 486.239,
+     "missing": 0
+    },
+    {
+     "id": "en-essay-1",
+     "lang": "en",
+     "cat": "essay",
+     "tokens": 133,
+     "bytes": 622,
+     "bits": 1144.9624,
+     "bpb": 1.8408,
+     "ppl_token": 390.381,
+     "missing": 0
+    },
+    {
+     "id": "en-tech-1",
+     "lang": "en",
+     "cat": "tech",
+     "tokens": 141,
+     "bytes": 618,
+     "bits": 1192.0967,
+     "bpb": 1.929,
+     "ppl_token": 350.82,
+     "missing": 0
+    },
+    {
+     "id": "en-dialogue-1",
+     "lang": "en",
+     "cat": "dialogue",
+     "tokens": 133,
+     "bytes": 485,
+     "bits": 1107.4037,
+     "bpb": 2.2833,
+     "ppl_token": 320.981,
+     "missing": 0
+    },
+    {
+     "id": "en-news-1",
+     "lang": "en",
+     "cat": "news",
+     "tokens": 114,
+     "bytes": 492,
+     "bits": 1146.0482,
+     "bpb": 2.3294,
+     "ppl_token": 1062.358,
+     "missing": 0
+    },
+    {
+     "id": "en-instruction-1",
+     "lang": "en",
+     "cat": "instruction",
+     "tokens": 138,
+     "bytes": 435,
+     "bits": 1045.9728,
+     "bpb": 2.4045,
+     "ppl_token": 191.276,
+     "missing": 0
+    },
+    {
+     "id": "en-science-1",
+     "lang": "en",
+     "cat": "science",
+     "tokens": 125,
+     "bytes": 489,
+     "bits": 999.1433,
+     "bpb": 2.0432,
+     "ppl_token": 254.787,
+     "missing": 0
+    },
+    {
+     "id": "en-culture-1",
+     "lang": "en",
+     "cat": "culture",
+     "tokens": 118,
+     "bytes": 531,
+     "bits": 1140.2969,
+     "bpb": 2.1475,
+     "ppl_token": 810.986,
+     "missing": 0
+    }
+   ]
+  },
+  "grammar": {
+   "name": "grammar",
+   "n": 80,
+   "score": 47.5,
+   "weight": 15,
+   "chance": 50.0,
+   "normalized": 0.0,
+   "metrics": {
+    "accuracy": 0.475,
+    "correct": 38,
+    "total": 80,
+    "ci95_score": [
+     37.5,
+     57.5
+    ],
+    "wilson95": [
+     36.92,
+     58.3
+    ],
+    "margin": {
+     "mean": -0.1439,
+     "median": -0.0383,
+     "min": -1.8634,
+     "max": 1.5911
+    },
+    "near_ties": 2,
+    "missing_tokens": 0,
+    "per_lang": {
+     "en": {
+      "accuracy": 0.55,
+      "n": 40
+     },
+     "tr": {
+      "accuracy": 0.4,
+      "n": 40
+     }
+    },
+    "per_cat": {
+     "agreement": {
+      "accuracy": 0.4483,
+      "n": 29
+     },
+     "article": {
+      "accuracy": 1.0,
+      "n": 1
+     },
+     "case": {
+      "accuracy": 0.75,
+      "n": 4
+     },
+     "comparison": {
+      "accuracy": 0.5,
+      "n": 2
+     },
+     "conjunction": {
+      "accuracy": 1.0,
+      "n": 1
+     },
+     "gerund": {
+      "accuracy": 0.0,
+      "n": 3
+     },
+     "homophone": {
+      "accuracy": 0.0,
+      "n": 1
+     },
+     "modal": {
+      "accuracy": 1.0,
+      "n": 1
+     },
+     "plural": {
+      "accuracy": 0.0,
+      "n": 1
+     },
+     "possessive": {
+      "accuracy": 0.0,
+      "n": 1
+     },
+     "preposition": {
+      "accuracy": 0.5,
+      "n": 4
+     },
+     "pronoun": {
+      "accuracy": 0.0,
+      "n": 1
+     },
+     "quantifier": {
+      "accuracy": 1.0,
+      "n": 1
+     },
+     "question": {
+      "accuracy": 1.0,
+      "n": 1
+     },
+     "relative": {
+      "accuracy": 0.5,
+      "n": 2
+     },
+     "spelling": {
+      "accuracy": 0.375,
+      "n": 8
+     },
+     "subjunctive": {
+      "accuracy": 0.0,
+      "n": 1
+     },
+     "suffix": {
+      "accuracy": 0.5455,
+      "n": 11
+     },
+     "tense": {
+      "accuracy": 0.5,
+      "n": 4
+     },
+     "verb-form": {
+      "accuracy": 1.0,
+      "n": 2
+     },
+     "word-order": {
+      "accuracy": 0.0,
+      "n": 1
+     }
+    }
+   },
+   "items": [
+    {
+     "id": "gtr-01",
+     "lang": "tr",
+     "cat": "agreement",
+     "good": "Ben dün okula gittim.",
+     "bad": "Ben dün okula gitti.",
+     "margin": 0.282623,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-02",
+     "lang": "tr",
+     "cat": "agreement",
+     "good": "Biz yarın sinemaya gideceğiz.",
+     "bad": "Biz yarın sinemaya gideceksiniz.",
+     "margin": -0.318184,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-03",
+     "lang": "tr",
+     "cat": "agreement",
+     "good": "Çocuklar parkta oynuyor.",
+     "bad": "Çocuklar parkta oynuyorsun.",
+     "margin": -1.252811,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-04",
+     "lang": "tr",
+     "cat": "agreement",
+     "good": "Kitaplarımı dün satın aldım.",
+     "bad": "Kitaplarımı dün satın aldın.",
+     "margin": 0.08787,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-05",
+     "lang": "tr",
+     "cat": "suffix",
+     "good": "Eve erken gidiyorum.",
+     "bad": "Eve erken gidiyirum.",
+     "margin": -0.56581,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-06",
+     "lang": "tr",
+     "cat": "suffix",
+     "good": "Okula otobüsle gittik.",
+     "bad": "Okula otobüsla gittik.",
+     "margin": 0.15843,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-07",
+     "lang": "tr",
+     "cat": "spelling",
+     "good": "Onun kitabını çok beğendim.",
+     "bad": "Onun kitabıni çok beğendim.",
+     "margin": -0.450266,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-08",
+     "lang": "tr",
+     "cat": "case",
+     "good": "Kitabı masanın üstüne koydum.",
+     "bad": "Kitabı masanın üstünde koydum.",
+     "margin": 0.073536,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-09",
+     "lang": "tr",
+     "cat": "spelling",
+     "good": "Yarın erken kalkacağım.",
+     "bad": "Yarın erken kalkacağim.",
+     "margin": 0.056226,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-10",
+     "lang": "tr",
+     "cat": "agreement",
+     "good": "Sen buraya neden geldin?",
+     "bad": "Sen buraya neden geldi?",
+     "margin": -0.202225,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-11",
+     "lang": "tr",
+     "cat": "agreement",
+     "good": "Dün hava çok güzeldi.",
+     "bad": "Dün hava çok güzeldin.",
+     "margin": -1.267525,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-12",
+     "lang": "tr",
+     "cat": "spelling",
+     "good": "Kitapları rafa dizdi.",
+     "bad": "Kitabları rafa dizdi.",
+     "margin": -0.73829,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-13",
+     "lang": "tr",
+     "cat": "agreement",
+     "good": "Onlar bu filmi daha önce izlemişler.",
+     "bad": "Onlar bu filmi daha önce izlemişim.",
+     "margin": -0.506925,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-14",
+     "lang": "tr",
+     "cat": "agreement",
+     "good": "Biz yemekten sonra biraz yürüyüş yaptık.",
+     "bad": "Biz yemekten sonra biraz yürüyüş yaptılar.",
+     "margin": -0.045028,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-15",
+     "lang": "tr",
+     "cat": "agreement",
+     "good": "Bu soruyu kimse çözemedi.",
+     "bad": "Bu soruyu kimse çözemedik.",
+     "margin": -0.132944,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-16",
+     "lang": "tr",
+     "cat": "spelling",
+     "good": "Geldin mi, gelmedin mi?",
+     "bad": "Geldinmi, gelmedinmi?",
+     "margin": 0.773378,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-17",
+     "lang": "tr",
+     "cat": "case",
+     "good": "Arabayı garaja park ettim.",
+     "bad": "Arabayı garajı park ettim.",
+     "margin": 0.131748,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-18",
+     "lang": "tr",
+     "cat": "agreement",
+     "good": "Öğretmen öğrencilere ödev verdi.",
+     "bad": "Öğretmen öğrencilere ödev verdin.",
+     "margin": -1.479243,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-19",
+     "lang": "tr",
+     "cat": "agreement",
+     "good": "Annem her akşam bize masal anlatır.",
+     "bad": "Annem her akşam bize masal anlatırsın.",
+     "margin": -0.528911,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-20",
+     "lang": "tr",
+     "cat": "agreement",
+     "good": "Benim arabam kırmızıdır.",
+     "bad": "Benim arabam kırmızısiniz.",
+     "margin": -0.848313,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-21",
+     "lang": "tr",
+     "cat": "agreement",
+     "good": "Onun arabası kırmızıdır.",
+     "bad": "Onun arabası kırmızısin.",
+     "margin": -1.863365,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-22",
+     "lang": "tr",
+     "cat": "agreement",
+     "good": "Sabah kahvaltıda çay içtim.",
+     "bad": "Sabah kahvaltıda çay içtin.",
+     "margin": 0.061538,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-23",
+     "lang": "tr",
+     "cat": "suffix",
+     "good": "Çocuk evde uyuyor.",
+     "bad": "Çocuk evda uyuyor.",
+     "margin": -0.319116,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-24",
+     "lang": "tr",
+     "cat": "suffix",
+     "good": "Kitap masada duruyor.",
+     "bad": "Kitap masade duruyor.",
+     "margin": 0.280417,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-25",
+     "lang": "tr",
+     "cat": "suffix",
+     "good": "Okuldan erken çıktım.",
+     "bad": "Okulden erken çıktım.",
+     "margin": -0.251151,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-26",
+     "lang": "tr",
+     "cat": "suffix",
+     "good": "Bahçeden eve girdim.",
+     "bad": "Bahçdan eve girdim.",
+     "margin": 0.225365,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-27",
+     "lang": "tr",
+     "cat": "suffix",
+     "good": "Evler çok güzeldi.",
+     "bad": "Evlar çok güzeldi.",
+     "margin": 0.196757,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-28",
+     "lang": "tr",
+     "cat": "suffix",
+     "good": "Arabalar yolda kaldı.",
+     "bad": "Arabaler yolda kaldı.",
+     "margin": -0.458158,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-29",
+     "lang": "tr",
+     "cat": "spelling",
+     "good": "Kitabımı dün kaybettim.",
+     "bad": "Kitabimi dün kaybettim.",
+     "margin": -0.542166,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-30",
+     "lang": "tr",
+     "cat": "spelling",
+     "good": "Gözlüğümü masada unuttum.",
+     "bad": "Gözlüğümi masada unuttum.",
+     "margin": 0.336304,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-31",
+     "lang": "tr",
+     "cat": "case",
+     "good": "Akşam eve döneceğim.",
+     "bad": "Akşam evi döneceğim.",
+     "margin": -1.84038,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-32",
+     "lang": "tr",
+     "cat": "case",
+     "good": "Kitabı kutunun içine koydum.",
+     "bad": "Kitabı kutunun içinde koydum.",
+     "margin": 0.068823,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-33",
+     "lang": "tr",
+     "cat": "agreement",
+     "good": "Ben bir öğretmenim.",
+     "bad": "Ben bir öğretmensin.",
+     "margin": -1.736913,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-34",
+     "lang": "tr",
+     "cat": "agreement",
+     "good": "Sen bir öğretmensin.",
+     "bad": "Sen bir öğretmenim.",
+     "margin": 1.591078,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-35",
+     "lang": "tr",
+     "cat": "agreement",
+     "good": "Biz öğrenciyiz.",
+     "bad": "Biz öğrencisiniz.",
+     "margin": -0.346778,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-36",
+     "lang": "tr",
+     "cat": "suffix",
+     "good": "Yarın geliyor musun?",
+     "bad": "Yarın geliyor misin?",
+     "margin": -0.149258,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-37",
+     "lang": "tr",
+     "cat": "spelling",
+     "good": "Kitabı okudun mu?",
+     "bad": "Kitabı okudunmu?",
+     "margin": -0.416943,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-38",
+     "lang": "tr",
+     "cat": "suffix",
+     "good": "Her gün bir mektup yazarım.",
+     "bad": "Her gün bir mektup yazirim.",
+     "margin": 0.530108,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-39",
+     "lang": "tr",
+     "cat": "agreement",
+     "good": "Sizin arabanız çok hızlı.",
+     "bad": "Sizin arabamız çok hızlı.",
+     "margin": -0.144023,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gtr-40",
+     "lang": "tr",
+     "cat": "suffix",
+     "good": "Mektubu kalemle yazdım.",
+     "bad": "Mektubu kalemla yazdım.",
+     "margin": 0.043197,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-01",
+     "lang": "en",
+     "cat": "agreement",
+     "good": "She goes to school every day.",
+     "bad": "She go to school every day.",
+     "margin": -0.616599,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-02",
+     "lang": "en",
+     "cat": "agreement",
+     "good": "The cats are sleeping.",
+     "bad": "The cats is sleeping.",
+     "margin": 0.008877,
+     "correct": true,
+     "near_tie": true,
+     "missing": 0
+    },
+    {
+     "id": "gen-03",
+     "lang": "en",
+     "cat": "agreement",
+     "good": "He doesn't like coffee.",
+     "bad": "He don't like coffee.",
+     "margin": 0.173568,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-04",
+     "lang": "en",
+     "cat": "tense",
+     "good": "I have seen that movie.",
+     "bad": "I has seen that movie.",
+     "margin": 0.131331,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-05",
+     "lang": "en",
+     "cat": "agreement",
+     "good": "They were late yesterday.",
+     "bad": "They was late yesterday.",
+     "margin": 0.280821,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-06",
+     "lang": "en",
+     "cat": "agreement",
+     "good": "The book is on the table.",
+     "bad": "The book are on the table.",
+     "margin": 0.311578,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-07",
+     "lang": "en",
+     "cat": "article",
+     "good": "An apple a day keeps the doctor away.",
+     "bad": "A apple a day keeps the doctor away.",
+     "margin": 0.014073,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-08",
+     "lang": "en",
+     "cat": "tense",
+     "good": "I went to the store.",
+     "bad": "I goed to the store.",
+     "margin": -0.432427,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-09",
+     "lang": "en",
+     "cat": "comparison",
+     "good": "She is taller than her brother.",
+     "bad": "She is more tall than her brother.",
+     "margin": -0.311675,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-10",
+     "lang": "en",
+     "cat": "tense",
+     "good": "If it rains, we will stay home.",
+     "bad": "If it will rain, we stay home.",
+     "margin": 0.078735,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-11",
+     "lang": "en",
+     "cat": "plural",
+     "good": "The children played in the park.",
+     "bad": "The childrens played in the park.",
+     "margin": -0.349034,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-12",
+     "lang": "en",
+     "cat": "comparison",
+     "good": "He runs faster than I do.",
+     "bad": "He runs faster than me do.",
+     "margin": 0.292072,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-13",
+     "lang": "en",
+     "cat": "gerund",
+     "good": "I am looking forward to seeing you.",
+     "bad": "I am looking forward to see you.",
+     "margin": -0.430872,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-14",
+     "lang": "en",
+     "cat": "agreement",
+     "good": "Each of the students has a book.",
+     "bad": "Each of the students have a book.",
+     "margin": -0.002203,
+     "correct": false,
+     "near_tie": true,
+     "missing": 0
+    },
+    {
+     "id": "gen-15",
+     "lang": "en",
+     "cat": "agreement",
+     "good": "The information was useful.",
+     "bad": "The information were useful.",
+     "margin": 0.436574,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-16",
+     "lang": "en",
+     "cat": "preposition",
+     "good": "She has been working here since 2020.",
+     "bad": "She has been working here for 2020.",
+     "margin": -0.048444,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-17",
+     "lang": "en",
+     "cat": "relative",
+     "good": "This is the house that Jack built.",
+     "bad": "This is the house what Jack built.",
+     "margin": 0.307328,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-18",
+     "lang": "en",
+     "cat": "tense",
+     "good": "I would have gone if I had known.",
+     "bad": "I would have went if I had known.",
+     "margin": -0.178016,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-19",
+     "lang": "en",
+     "cat": "agreement",
+     "good": "The less you eat, the better you feel.",
+     "bad": "The less you eat, the better you feels.",
+     "margin": 0.239951,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-20",
+     "lang": "en",
+     "cat": "agreement",
+     "good": "There are many reasons to be careful.",
+     "bad": "There is many reasons to be careful.",
+     "margin": 0.314569,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-21",
+     "lang": "en",
+     "cat": "subjunctive",
+     "good": "He suggested that we leave early.",
+     "bad": "He suggested that we left early.",
+     "margin": -0.039697,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-22",
+     "lang": "en",
+     "cat": "possessive",
+     "good": "My friend's car is red.",
+     "bad": "My friends car is red.",
+     "margin": -0.081106,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-23",
+     "lang": "en",
+     "cat": "spelling",
+     "good": "It's raining outside.",
+     "bad": "Its raining outside.",
+     "margin": -0.03831,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-24",
+     "lang": "en",
+     "cat": "homophone",
+     "good": "Their house is bigger than ours.",
+     "bad": "There house is bigger than ours.",
+     "margin": -0.282386,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-25",
+     "lang": "en",
+     "cat": "question",
+     "good": "Who did you talk to?",
+     "bad": "Who did you talked to?",
+     "margin": 0.351656,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-26",
+     "lang": "en",
+     "cat": "relative",
+     "good": "The movie, which was long, was boring.",
+     "bad": "The movie, that was long, was boring.",
+     "margin": -0.123106,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-27",
+     "lang": "en",
+     "cat": "modal",
+     "good": "She can swim very well.",
+     "bad": "She can swims very well.",
+     "margin": 0.36954,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-28",
+     "lang": "en",
+     "cat": "gerund",
+     "good": "I enjoy reading books.",
+     "bad": "I enjoy to read books.",
+     "margin": -1.118568,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-29",
+     "lang": "en",
+     "cat": "gerund",
+     "good": "He is used to waking up early.",
+     "bad": "He is used to wake up early.",
+     "margin": -1.065266,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-30",
+     "lang": "en",
+     "cat": "preposition",
+     "good": "Despite the rain, we went out.",
+     "bad": "Despite of the rain, we went out.",
+     "margin": -0.260504,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-31",
+     "lang": "en",
+     "cat": "agreement",
+     "good": "The news is surprising.",
+     "bad": "The news are surprising.",
+     "margin": 0.631485,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-32",
+     "lang": "en",
+     "cat": "quantifier",
+     "good": "Fewer people came than expected.",
+     "bad": "Less people came than expected.",
+     "margin": 0.497808,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-33",
+     "lang": "en",
+     "cat": "verb-form",
+     "good": "He lay down on the sofa.",
+     "bad": "He laid down on the sofa.",
+     "margin": 0.229146,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-34",
+     "lang": "en",
+     "cat": "pronoun",
+     "good": "Between you and me, this is a secret.",
+     "bad": "Between you and I, this is a secret.",
+     "margin": -0.453905,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-35",
+     "lang": "en",
+     "cat": "agreement",
+     "good": "She doesn't have any money.",
+     "bad": "She don't have any money.",
+     "margin": 0.163808,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-36",
+     "lang": "en",
+     "cat": "verb-form",
+     "good": "I could have done better.",
+     "bad": "I could of done better.",
+     "margin": 1.016954,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-37",
+     "lang": "en",
+     "cat": "preposition",
+     "good": "We arrived at the airport on time.",
+     "bad": "We arrived to the airport on time.",
+     "margin": 0.124297,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-38",
+     "lang": "en",
+     "cat": "word-order",
+     "good": "He explained the situation to us.",
+     "bad": "He explained us the situation.",
+     "margin": -0.819005,
+     "correct": false,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-39",
+     "lang": "en",
+     "cat": "conjunction",
+     "good": "Hardly had I arrived when it started raining.",
+     "bad": "Hardly had I arrived than it started raining.",
+     "margin": 0.517466,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    },
+    {
+     "id": "gen-40",
+     "lang": "en",
+     "cat": "preposition",
+     "good": "She was born in 1990.",
+     "bad": "She was born on 1990.",
+     "margin": 0.151726,
+     "correct": true,
+     "near_tie": false,
+     "missing": 0
+    }
+   ]
+  },
+  "knowledge": {
+   "name": "knowledge",
+   "n": 48,
+   "score": 39.58,
+   "weight": 15,
+   "chance": 25.0,
+   "normalized": 0.1944,
+   "metrics": {
+    "accuracy": 0.3958,
+    "correct": 19,
+    "total": 48,
+    "ci95_score": [
+     27.08,
+     54.17
+    ],
+    "wilson95": [
+     27.02,
+     53.69
+    ],
+    "accuracy_first_token": 0.3958,
+    "mrr": 0.6198,
+    "near_ties": 0,
+    "margin": {
+     "mean": 0.5658,
+     "median": 0.3901,
+     "min": 0.0304,
+     "max": 2.3586
+    },
+    "missing_tokens": 0,
+    "per_lang": {
+     "en": {
+      "accuracy": 0.3333,
+      "n": 24
+     },
+     "tr": {
+      "accuracy": 0.4583,
+      "n": 24
+     }
+    },
+    "per_cat": {
+     "bilim": {
+      "accuracy": 0.4444,
+      "n": 9
+     },
+     "cografya": {
+      "accuracy": 0.4286,
+      "n": 7
+     },
+     "culture": {
+      "accuracy": 1.0,
+      "n": 2
+     },
+     "dil": {
+      "accuracy": 1.0,
+      "n": 1
+     },
+     "geography": {
+      "accuracy": 0.5714,
+      "n": 7
+     },
+     "kultur": {
+      "accuracy": 0.25,
+      "n": 4
+     },
+     "science": {
+      "accuracy": 0.2222,
+      "n": 9
+     },
+     "tarih": {
+      "accuracy": 0.6667,
+      "n": 3
+     },
+     "tech": {
+      "accuracy": 0.0,
+      "n": 6
+     }
+    }
+   },
+   "items": [
+    {
+     "id": "tr-capital-tr",
+     "lang": "tr",
+     "cat": "cografya",
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 0,
+     "rank": 1,
+     "margin": 1.363602,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      5.135406,
+      9.128885,
+      8.096308,
+      6.499008
+     ]
+    },
+    {
+     "id": "tr-water",
+     "lang": "tr",
+     "cat": "bilim",
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 1,
+     "rank": 1,
+     "margin": 0.386323,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      5.989877,
+      5.464692,
+      5.851015,
+      6.70262
+     ]
+    },
+    {
+     "id": "tr-largest-ocean",
+     "lang": "tr",
+     "cat": "cografya",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 2,
+     "rank": 4,
+     "margin": 0.295844,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      5.158937,
+      6.451953,
+      7.424789,
+      5.454781
+     ]
+    },
+    {
+     "id": "tr-author",
+     "lang": "tr",
+     "cat": "kultur",
+     "correct": false,
+     "correct_first_token": true,
+     "predicted": 2,
+     "predicted_first_token": 3,
+     "answer": 3,
+     "rank": 2,
+     "margin": 0.287092,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.184461,
+      7.389773,
+      6.37323,
+      6.660322
+     ]
+    },
+    {
+     "id": "tr-continent-tr",
+     "lang": "tr",
+     "cat": "cografya",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 3,
+     "answer": 0,
+     "rank": 2,
+     "margin": 0.797627,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.962749,
+      7.74002,
+      6.165122,
+      7.861855
+     ]
+    },
+    {
+     "id": "tr-moon",
+     "lang": "tr",
+     "cat": "bilim",
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 1,
+     "rank": 1,
+     "margin": 0.098304,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.950188,
+      5.575219,
+      5.916158,
+      5.673523
+     ]
+    },
+    {
+     "id": "tr-year-republic",
+     "lang": "tr",
+     "cat": "tarih",
+     "correct": true,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 0,
+     "answer": 2,
+     "rank": 1,
+     "margin": 0.477419,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      7.438656,
+      7.416974,
+      6.939555,
+      7.554601
+     ]
+    },
+    {
+     "id": "tr-biggest-planet",
+     "lang": "tr",
+     "cat": "bilim",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 0,
+     "answer": 3,
+     "rank": 4,
+     "margin": 0.711114,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.783695,
+      6.072581,
+      6.962083,
+      7.524695
+     ]
+    },
+    {
+     "id": "tr-human-bones",
+     "lang": "tr",
+     "cat": "bilim",
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 0,
+     "rank": 1,
+     "margin": 0.703854,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.722151,
+      7.426005,
+      8.103807,
+      9.899073
+     ]
+    },
+    {
+     "id": "tr-istanbul-strait",
+     "lang": "tr",
+     "cat": "cografya",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 3,
+     "answer": 1,
+     "rank": 2,
+     "margin": 0.202817,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.325347,
+      8.143301,
+      7.940483,
+      8.634632
+     ]
+    },
+    {
+     "id": "tr-chess",
+     "lang": "tr",
+     "cat": "kultur",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 3,
+     "answer": 2,
+     "rank": 3,
+     "margin": 0.434292,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      10.691833,
+      10.167591,
+      10.613637,
+      9.733299
+     ]
+    },
+    {
+     "id": "tr-population-largest",
+     "lang": "tr",
+     "cat": "cografya",
+     "correct": false,
+     "correct_first_token": true,
+     "predicted": 0,
+     "predicted_first_token": 3,
+     "answer": 3,
+     "rank": 3,
+     "margin": 0.172246,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.082416,
+      7.868844,
+      6.254662,
+      6.26604
+     ]
+    },
+    {
+     "id": "tr-largest-lake",
+     "lang": "tr",
+     "cat": "cografya",
+     "correct": true,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 1,
+     "answer": 0,
+     "rank": 1,
+     "margin": 0.368856,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.316699,
+      8.698016,
+      8.926207,
+      8.685556
+     ]
+    },
+    {
+     "id": "tr-iron-symbol",
+     "lang": "tr",
+     "cat": "bilim",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 2,
+     "answer": 1,
+     "rank": 4,
+     "margin": 0.092454,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      5.014576,
+      5.237617,
+      5.10703,
+      5.208935
+     ]
+    },
+    {
+     "id": "tr-anthem-author",
+     "lang": "tr",
+     "cat": "kultur",
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 2,
+     "predicted_first_token": 2,
+     "answer": 2,
+     "rank": 1,
+     "margin": 0.423182,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.821492,
+      8.016389,
+      7.593207,
+      9.558523
+     ]
+    },
+    {
+     "id": "tr-weeks-year",
+     "lang": "tr",
+     "cat": "bilim",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 2,
+     "answer": 3,
+     "rank": 2,
+     "margin": 0.124422,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      10.260604,
+      10.354309,
+      9.954062,
+      10.078484
+     ]
+    },
+    {
+     "id": "tr-largest-organ",
+     "lang": "tr",
+     "cat": "bilim",
+     "correct": false,
+     "correct_first_token": true,
+     "predicted": 3,
+     "predicted_first_token": 0,
+     "answer": 0,
+     "rank": 2,
+     "margin": 0.134503,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      5.211862,
+      7.890788,
+      7.710948,
+      5.077359
+     ]
+    },
+    {
+     "id": "tr-currency",
+     "lang": "tr",
+     "cat": "kultur",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 0,
+     "answer": 1,
+     "rank": 4,
+     "margin": 0.398951,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.861576,
+      7.529679,
+      5.407732,
+      5.00878
+     ]
+    },
+    {
+     "id": "tr-speed-light",
+     "lang": "tr",
+     "cat": "bilim",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 0,
+     "answer": 2,
+     "rank": 3,
+     "margin": 0.358644,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.736863,
+      8.378219,
+      8.905834,
+      9.178407
+     ]
+    },
+    {
+     "id": "tr-anitkabir",
+     "lang": "tr",
+     "cat": "tarih",
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 3,
+     "predicted_first_token": 3,
+     "answer": 3,
+     "rank": 1,
+     "margin": 2.105977,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.840217,
+      7.803707,
+      7.024479,
+      4.918502
+     ]
+    },
+    {
+     "id": "tr-triangle",
+     "lang": "tr",
+     "cat": "bilim",
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 0,
+     "rank": 1,
+     "margin": 1.257703,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.198038,
+      9.68769,
+      7.759001,
+      7.455741
+     ]
+    },
+    {
+     "id": "tr-ottoman-founder",
+     "lang": "tr",
+     "cat": "tarih",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 0,
+     "answer": 1,
+     "rank": 2,
+     "margin": 0.418003,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.447993,
+      6.784261,
+      6.366258,
+      8.167173
+     ]
+    },
+    {
+     "id": "tr-alphabet",
+     "lang": "tr",
+     "cat": "dil",
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 2,
+     "predicted_first_token": 2,
+     "answer": 2,
+     "rank": 1,
+     "margin": 0.31544,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      10.481857,
+      10.028719,
+      9.53527,
+      9.85071
+     ]
+    },
+    {
+     "id": "tr-highest-mountain",
+     "lang": "tr",
+     "cat": "cografya",
+     "correct": true,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 1,
+     "answer": 3,
+     "rank": 1,
+     "margin": 0.884559,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.749723,
+      9.018051,
+      7.542906,
+      5.865164
+     ]
+    },
+    {
+     "id": "en-capital-fr",
+     "lang": "en",
+     "cat": "geography",
+     "correct": true,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 3,
+     "answer": 0,
+     "rank": 1,
+     "margin": 0.545288,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.985942,
+      8.050469,
+      7.53123,
+      7.571261
+     ]
+    },
+    {
+     "id": "en-capital-jp",
+     "lang": "en",
+     "cat": "geography",
+     "correct": false,
+     "correct_first_token": true,
+     "predicted": 3,
+     "predicted_first_token": 1,
+     "answer": 1,
+     "rank": 3,
+     "margin": 0.390117,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.039634,
+      8.074334,
+      7.738568,
+      7.348451
+     ]
+    },
+    {
+     "id": "en-planet-red",
+     "lang": "en",
+     "cat": "science",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 1,
+     "answer": 2,
+     "rank": 3,
+     "margin": 0.083954,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      5.420621,
+      7.87165,
+      5.809205,
+      5.336667
+     ]
+    },
+    {
+     "id": "en-days",
+     "lang": "en",
+     "cat": "science",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 0,
+     "answer": 3,
+     "rank": 3,
+     "margin": 0.142814,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.001928,
+      8.825528,
+      8.968342,
+      8.975503
+     ]
+    },
+    {
+     "id": "en-gold",
+     "lang": "en",
+     "cat": "science",
+     "correct": false,
+     "correct_first_token": true,
+     "predicted": 3,
+     "predicted_first_token": 0,
+     "answer": 0,
+     "rank": 3,
+     "margin": 0.149152,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      7.158853,
+      5.607427,
+      7.581213,
+      5.458275
+     ]
+    },
+    {
+     "id": "en-largest-animal",
+     "lang": "en",
+     "cat": "science",
+     "correct": false,
+     "correct_first_token": true,
+     "predicted": 2,
+     "predicted_first_token": 1,
+     "answer": 1,
+     "rank": 4,
+     "margin": 0.371092,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.604743,
+      6.855029,
+      6.17329,
+      6.544382
+     ]
+    },
+    {
+     "id": "en-language-brazil",
+     "lang": "en",
+     "cat": "geography",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 3,
+     "answer": 2,
+     "rank": 4,
+     "margin": 0.739535,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.097256,
+      5.357721,
+      8.013985,
+      7.603357
+     ]
+    },
+    {
+     "id": "en-binary",
+     "lang": "en",
+     "cat": "tech",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 0,
+     "answer": 3,
+     "rank": 3,
+     "margin": 0.13788,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.466517,
+      8.003112,
+      8.140993,
+      8.456361
+     ]
+    },
+    {
+     "id": "en-freezing",
+     "lang": "en",
+     "cat": "science",
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 0,
+     "rank": 1,
+     "margin": 0.935638,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.280589,
+      9.216228,
+      9.461979,
+      11.741136
+     ]
+    },
+    {
+     "id": "en-python-list",
+     "lang": "en",
+     "cat": "tech",
+     "correct": false,
+     "correct_first_token": true,
+     "predicted": 3,
+     "predicted_first_token": 1,
+     "answer": 1,
+     "rank": 3,
+     "margin": 2.358616,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.386908,
+      8.455447,
+      8.006135,
+      5.647519
+     ]
+    },
+    {
+     "id": "en-html",
+     "lang": "en",
+     "cat": "tech",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 2,
+     "rank": 2,
+     "margin": 0.030441,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      7.929603,
+      8.048042,
+      7.960044,
+      8.5696
+     ]
+    },
+    {
+     "id": "en-capital-de",
+     "lang": "en",
+     "cat": "geography",
+     "correct": true,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 2,
+     "answer": 3,
+     "rank": 1,
+     "margin": 0.865126,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      7.788146,
+      9.441357,
+      8.095498,
+      6.92302
+     ]
+    },
+    {
+     "id": "en-speed-light",
+     "lang": "en",
+     "cat": "science",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 0,
+     "rank": 2,
+     "margin": 0.257441,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.230793,
+      8.973352,
+      9.457755,
+      9.990809
+     ]
+    },
+    {
+     "id": "en-smallest-prime",
+     "lang": "en",
+     "cat": "science",
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 1,
+     "rank": 1,
+     "margin": 0.12181,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.430868,
+      7.422652,
+      7.630345,
+      7.544462
+     ]
+    },
+    {
+     "id": "en-hamlet",
+     "lang": "en",
+     "cat": "culture",
+     "correct": true,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 3,
+     "answer": 2,
+     "rank": 1,
+     "margin": 0.251407,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      7.907376,
+      7.327359,
+      7.075952,
+      7.394941
+     ]
+    },
+    {
+     "id": "en-continents",
+     "lang": "en",
+     "cat": "geography",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 3,
+     "rank": 3,
+     "margin": 0.102802,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.193592,
+      8.09079,
+      8.537682,
+      8.335018
+     ]
+    },
+    {
+     "id": "en-sodium",
+     "lang": "en",
+     "cat": "science",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 0,
+     "rank": 3,
+     "margin": 1.602986,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      5.792667,
+      3.837152,
+      5.440138,
+      6.055455
+     ]
+    },
+    {
+     "id": "en-first-planet",
+     "lang": "en",
+     "cat": "science",
+     "correct": false,
+     "correct_first_token": true,
+     "predicted": 2,
+     "predicted_first_token": 1,
+     "answer": 1,
+     "rank": 4,
+     "margin": 0.436044,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.093993,
+      8.534092,
+      5.657949,
+      7.030531
+     ]
+    },
+    {
+     "id": "en-binary-search",
+     "lang": "en",
+     "cat": "tech",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 1,
+     "answer": 2,
+     "rank": 3,
+     "margin": 0.111955,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.643638,
+      6.755594,
+      6.886323,
+      7.989295
+     ]
+    },
+    {
+     "id": "en-http-404",
+     "lang": "en",
+     "cat": "tech",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 1,
+     "answer": 3,
+     "rank": 2,
+     "margin": 1.29698,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      5.90948,
+      7.272089,
+      7.412936,
+      7.20646
+     ]
+    },
+    {
+     "id": "en-great-wall",
+     "lang": "en",
+     "cat": "geography",
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 0,
+     "rank": 1,
+     "margin": 0.151677,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.033998,
+      7.792987,
+      6.185675,
+      8.372355
+     ]
+    },
+    {
+     "id": "en-bits-byte",
+     "lang": "en",
+     "cat": "tech",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 2,
+     "answer": 1,
+     "rank": 2,
+     "margin": 0.819491,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.549026,
+      8.819485,
+      7.999994,
+      9.204967
+     ]
+    },
+    {
+     "id": "en-capital-it",
+     "lang": "en",
+     "cat": "geography",
+     "correct": true,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 1,
+     "answer": 2,
+     "rank": 1,
+     "margin": 0.526699,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      7.774711,
+      6.738143,
+      6.046122,
+      6.572821
+     ]
+    },
+    {
+     "id": "en-mona-lisa",
+     "lang": "en",
+     "cat": "culture",
+     "correct": true,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 0,
+     "answer": 3,
+     "rank": 1,
+     "margin": 1.91584,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.413901,
+      8.838013,
+      8.203696,
+      6.287856
+     ]
+    }
+   ]
+  },
+  "math": {
+   "name": "math",
+   "n": 40,
+   "score": 17.5,
+   "weight": 10,
+   "chance": 25.0,
+   "normalized": 0.0,
+   "metrics": {
+    "accuracy": 0.175,
+    "correct": 7,
+    "total": 40,
+    "ci95_score": [
+     7.5,
+     30.0
+    ],
+    "wilson95": [
+     8.75,
+     31.95
+    ],
+    "accuracy_first_token": 0.175,
+    "mrr": 0.5062,
+    "near_ties": 0,
+    "margin": {
+     "mean": 0.4613,
+     "median": 0.2979,
+     "min": 0.0134,
+     "max": 2.682
+    },
+    "missing_tokens": 0,
+    "per_lang": {
+     "en": {
+      "accuracy": 0.25,
+      "n": 20
+     },
+     "tr": {
+      "accuracy": 0.1,
+      "n": 20
+     }
+    },
+    "per_cat": {
+     "arithmetic": {
+      "accuracy": 0.3333,
+      "n": 3
+     },
+     "aritmetik": {
+      "accuracy": 0.1818,
+      "n": 11
+     },
+     "combinatorics": {
+      "accuracy": 1.0,
+      "n": 1
+     },
+     "decimal": {
+      "accuracy": 0.0,
+      "n": 1
+     },
+     "exponent": {
+      "accuracy": 0.0,
+      "n": 2
+     },
+     "fraction": {
+      "accuracy": 0.0,
+      "n": 2
+     },
+     "islem-onceligi": {
+      "accuracy": 0.0,
+      "n": 2
+     },
+     "percent": {
+      "accuracy": 0.0,
+      "n": 1
+     },
+     "precedence": {
+      "accuracy": 0.0,
+      "n": 1
+     },
+     "series": {
+      "accuracy": 0.0,
+      "n": 1
+     },
+     "sozel": {
+      "accuracy": 0.0,
+      "n": 6
+     },
+     "units": {
+      "accuracy": 0.0,
+      "n": 2
+     },
+     "us": {
+      "accuracy": 0.0,
+      "n": 1
+     },
+     "word": {
+      "accuracy": 0.5,
+      "n": 6
+     }
+    }
+   },
+   "items": [
+    {
+     "id": "m1",
+     "lang": "tr",
+     "cat": "aritmetik",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 3,
+     "answer": 0,
+     "rank": 3,
+     "margin": 0.449305,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.120491,
+      7.66227,
+      8.129236,
+      7.212965
+     ]
+    },
+    {
+     "id": "m2",
+     "lang": "tr",
+     "cat": "aritmetik",
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 1,
+     "rank": 1,
+     "margin": 0.039138,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      10.085314,
+      9.188502,
+      9.22764,
+      9.239985
+     ]
+    },
+    {
+     "id": "m3",
+     "lang": "tr",
+     "cat": "aritmetik",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 2,
+     "rank": 4,
+     "margin": 0.342913,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      10.170086,
+      9.827173,
+      10.535464,
+      10.377069
+     ]
+    },
+    {
+     "id": "m4",
+     "lang": "tr",
+     "cat": "aritmetik",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 3,
+     "rank": 2,
+     "margin": 0.203083,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      7.594213,
+      6.755764,
+      7.498915,
+      6.958847
+     ]
+    },
+    {
+     "id": "m5",
+     "lang": "tr",
+     "cat": "aritmetik",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 0,
+     "rank": 3,
+     "margin": 0.297852,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.1724,
+      8.76029,
+      9.18227,
+      9.058142
+     ]
+    },
+    {
+     "id": "m6",
+     "lang": "tr",
+     "cat": "aritmetik",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 3,
+     "answer": 1,
+     "rank": 2,
+     "margin": 0.193857,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.261355,
+      9.105852,
+      9.19797,
+      8.911995
+     ]
+    },
+    {
+     "id": "m7",
+     "lang": "tr",
+     "cat": "sozel",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 2,
+     "rank": 3,
+     "margin": 0.043401,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.505514,
+      6.462113,
+      6.677524,
+      7.636259
+     ]
+    },
+    {
+     "id": "m8",
+     "lang": "tr",
+     "cat": "sozel",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 3,
+     "rank": 2,
+     "margin": 0.323012,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.243274,
+      7.876112,
+      7.553761,
+      6.566287
+     ]
+    },
+    {
+     "id": "m9",
+     "lang": "tr",
+     "cat": "aritmetik",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 2,
+     "answer": 0,
+     "rank": 2,
+     "margin": 0.109798,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      10.866586,
+      11.037354,
+      10.756787,
+      11.3578
+     ]
+    },
+    {
+     "id": "m10",
+     "lang": "tr",
+     "cat": "aritmetik",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 2,
+     "answer": 1,
+     "rank": 4,
+     "margin": 0.132801,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      10.349561,
+      10.770357,
+      10.070393,
+      10.203194
+     ]
+    },
+    {
+     "id": "m11",
+     "lang": "tr",
+     "cat": "islem-onceligi",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 2,
+     "rank": 4,
+     "margin": 0.710612,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      7.534221,
+      6.601708,
+      7.92358,
+      7.312321
+     ]
+    },
+    {
+     "id": "m12",
+     "lang": "tr",
+     "cat": "sozel",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 3,
+     "rank": 2,
+     "margin": 0.264473,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.494784,
+      8.936166,
+      8.852054,
+      8.759257
+     ]
+    },
+    {
+     "id": "m13",
+     "lang": "tr",
+     "cat": "aritmetik",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 3,
+     "answer": 0,
+     "rank": 3,
+     "margin": 0.164352,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      7.682863,
+      7.68517,
+      7.296384,
+      7.132031
+     ]
+    },
+    {
+     "id": "m14",
+     "lang": "tr",
+     "cat": "aritmetik",
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 1,
+     "rank": 1,
+     "margin": 0.35215,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.396192,
+      8.859301,
+      9.357602,
+      9.211451
+     ]
+    },
+    {
+     "id": "m15",
+     "lang": "tr",
+     "cat": "sozel",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 2,
+     "rank": 3,
+     "margin": 0.156097,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.548872,
+      8.704969,
+      8.878667,
+      8.892735
+     ]
+    },
+    {
+     "id": "m16",
+     "lang": "tr",
+     "cat": "islem-onceligi",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 3,
+     "rank": 2,
+     "margin": 0.023268,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.153487,
+      9.923025,
+      9.313225,
+      9.176755
+     ]
+    },
+    {
+     "id": "m17",
+     "lang": "tr",
+     "cat": "aritmetik",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 3,
+     "answer": 0,
+     "rank": 2,
+     "margin": 0.281594,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.044431,
+      8.173983,
+      8.134373,
+      7.762836
+     ]
+    },
+    {
+     "id": "m18",
+     "lang": "tr",
+     "cat": "sozel",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 2,
+     "answer": 1,
+     "rank": 2,
+     "margin": 0.098914,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      7.46423,
+      7.256274,
+      7.15736,
+      7.689871
+     ]
+    },
+    {
+     "id": "m19",
+     "lang": "tr",
+     "cat": "us",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 3,
+     "answer": 2,
+     "rank": 3,
+     "margin": 0.630458,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.33438,
+      11.246437,
+      10.584379,
+      8.703922
+     ]
+    },
+    {
+     "id": "m20",
+     "lang": "tr",
+     "cat": "sozel",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 2,
+     "answer": 3,
+     "rank": 2,
+     "margin": 0.950432,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.240408,
+      8.801706,
+      6.858968,
+      7.809401
+     ]
+    },
+    {
+     "id": "m21",
+     "lang": "en",
+     "cat": "arithmetic",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 0,
+     "rank": 2,
+     "margin": 0.501851,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.00883,
+      8.506979,
+      9.02877,
+      9.034945
+     ]
+    },
+    {
+     "id": "m22",
+     "lang": "en",
+     "cat": "arithmetic",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 2,
+     "answer": 1,
+     "rank": 2,
+     "margin": 0.226418,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      7.582421,
+      7.121637,
+      6.89522,
+      7.471919
+     ]
+    },
+    {
+     "id": "m23",
+     "lang": "en",
+     "cat": "percent",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 3,
+     "answer": 2,
+     "rank": 3,
+     "margin": 1.194082,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      10.656265,
+      9.32789,
+      9.851778,
+      8.133808
+     ]
+    },
+    {
+     "id": "m24",
+     "lang": "en",
+     "cat": "fraction",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 1,
+     "answer": 3,
+     "rank": 2,
+     "margin": 0.01335,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      4.465144,
+      4.393127,
+      3.907699,
+      3.921049
+     ]
+    },
+    {
+     "id": "m25",
+     "lang": "en",
+     "cat": "combinatorics",
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 0,
+     "rank": 1,
+     "margin": 2.68199,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      7.141348,
+      10.271971,
+      10.36479,
+      9.823338
+     ]
+    },
+    {
+     "id": "m26",
+     "lang": "en",
+     "cat": "word",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 2,
+     "answer": 1,
+     "rank": 3,
+     "margin": 0.324881,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      10.511745,
+      9.910778,
+      9.538986,
+      9.863867
+     ]
+    },
+    {
+     "id": "m27",
+     "lang": "en",
+     "cat": "exponent",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 2,
+     "rank": 3,
+     "margin": 0.014404,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.201523,
+      10.086804,
+      9.446301,
+      9.215927
+     ]
+    },
+    {
+     "id": "m28",
+     "lang": "en",
+     "cat": "precedence",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 3,
+     "rank": 2,
+     "margin": 0.451681,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      10.666636,
+      9.43252,
+      10.082114,
+      9.884201
+     ]
+    },
+    {
+     "id": "m29",
+     "lang": "en",
+     "cat": "arithmetic",
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 0,
+     "rank": 1,
+     "margin": 1.0712,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.734924,
+      7.806125,
+      8.796751,
+      8.499218
+     ]
+    },
+    {
+     "id": "m30",
+     "lang": "en",
+     "cat": "word",
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 1,
+     "rank": 1,
+     "margin": 0.062872,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      7.068884,
+      6.495437,
+      6.558309,
+      6.997973
+     ]
+    },
+    {
+     "id": "m31",
+     "lang": "en",
+     "cat": "word",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 2,
+     "rank": 4,
+     "margin": 0.52505,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      7.472444,
+      8.45155,
+      8.685812,
+      7.997494
+     ]
+    },
+    {
+     "id": "m32",
+     "lang": "en",
+     "cat": "units",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 0,
+     "answer": 3,
+     "rank": 2,
+     "margin": 0.841999,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.383892,
+      7.198476,
+      8.366108,
+      8.040475
+     ]
+    },
+    {
+     "id": "m33",
+     "lang": "en",
+     "cat": "decimal",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 0,
+     "rank": 3,
+     "margin": 0.112041,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      7.489872,
+      7.020735,
+      8.482573,
+      7.132775
+     ]
+    },
+    {
+     "id": "m34",
+     "lang": "en",
+     "cat": "units",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 2,
+     "answer": 1,
+     "rank": 3,
+     "margin": 0.612146,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      10.402064,
+      9.627905,
+      8.91251,
+      8.300364
+     ]
+    },
+    {
+     "id": "m35",
+     "lang": "en",
+     "cat": "word",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 2,
+     "rank": 4,
+     "margin": 1.291528,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.634163,
+      7.518922,
+      9.677942,
+      8.81045
+     ]
+    },
+    {
+     "id": "m36",
+     "lang": "en",
+     "cat": "exponent",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 3,
+     "rank": 3,
+     "margin": 0.639888,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.354945,
+      9.994833,
+      10.817857,
+      10.256332
+     ]
+    },
+    {
+     "id": "m37",
+     "lang": "en",
+     "cat": "series",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 2,
+     "answer": 0,
+     "rank": 2,
+     "margin": 0.083056,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.911888,
+      9.986972,
+      9.828832,
+      10.169985
+     ]
+    },
+    {
+     "id": "m38",
+     "lang": "en",
+     "cat": "word",
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 1,
+     "rank": 1,
+     "margin": 0.237046,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.972458,
+      8.735412,
+      9.259467,
+      9.660728
+     ]
+    },
+    {
+     "id": "m39",
+     "lang": "en",
+     "cat": "word",
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 2,
+     "predicted_first_token": 2,
+     "answer": 2,
+     "rank": 1,
+     "margin": 1.70587,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      10.637092,
+      8.670535,
+      6.953442,
+      8.659311
+     ]
+    },
+    {
+     "id": "m40",
+     "lang": "en",
+     "cat": "fraction",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 2,
+     "answer": 3,
+     "rank": 2,
+     "margin": 0.09396,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.069891,
+      9.04212,
+      8.80888,
+      8.90284
+     ]
+    }
+   ]
+  },
+  "logic": {
+   "name": "logic",
+   "n": 32,
+   "score": 28.12,
+   "weight": 10,
+   "chance": 25.0,
+   "normalized": 0.0417,
+   "metrics": {
+    "accuracy": 0.2812,
+    "correct": 9,
+    "total": 32,
+    "ci95_score": [
+     12.5,
+     43.75
+    ],
+    "wilson95": [
+     15.56,
+     45.37
+    ],
+    "accuracy_first_token": 0.2188,
+    "mrr": 0.5391,
+    "near_ties": 0,
+    "margin": {
+     "mean": 0.5106,
+     "median": 0.3402,
+     "min": 0.0334,
+     "max": 2.2194
+    },
+    "missing_tokens": 0,
+    "per_lang": {
+     "en": {
+      "accuracy": 0.25,
+      "n": 16
+     },
+     "tr": {
+      "accuracy": 0.3125,
+      "n": 16
+     }
+    },
+    "per_cat": {
+     "calendar": {
+      "accuracy": 0.0,
+      "n": 1
+     },
+     "combinatorics": {
+      "accuracy": 0.0,
+      "n": 1
+     },
+     "dizi": {
+      "accuracy": 0.3333,
+      "n": 6
+     },
+     "kiyas": {
+      "accuracy": 0.3333,
+      "n": 3
+     },
+     "mantik": {
+      "accuracy": 0.0,
+      "n": 1
+     },
+     "olasilik": {
+      "accuracy": 0.0,
+      "n": 1
+     },
+     "probability": {
+      "accuracy": 0.0,
+      "n": 2
+     },
+     "sequence": {
+      "accuracy": 0.5,
+      "n": 6
+     },
+     "siralama": {
+      "accuracy": 0.3333,
+      "n": 3
+     },
+     "syllogism": {
+      "accuracy": 0.2,
+      "n": 5
+     },
+     "takvim": {
+      "accuracy": 0.5,
+      "n": 2
+     },
+     "word": {
+      "accuracy": 0.0,
+      "n": 1
+     }
+    }
+   },
+   "items": [
+    {
+     "id": "l1",
+     "lang": "tr",
+     "cat": "dizi",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 3,
+     "answer": 0,
+     "rank": 4,
+     "margin": 1.040256,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.926739,
+      9.663366,
+      9.307826,
+      8.26757
+     ]
+    },
+    {
+     "id": "l2",
+     "lang": "tr",
+     "cat": "dizi",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 1,
+     "rank": 2,
+     "margin": 0.745701,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.466232,
+      10.211933,
+      10.925491,
+      10.592258
+     ]
+    },
+    {
+     "id": "l3",
+     "lang": "tr",
+     "cat": "siralama",
+     "correct": true,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 0,
+     "answer": 2,
+     "rank": 1,
+     "margin": 0.352962,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      4.954283,
+      7.603571,
+      4.601321,
+      6.00494
+     ]
+    },
+    {
+     "id": "l4",
+     "lang": "tr",
+     "cat": "kiyas",
+     "correct": true,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 2,
+     "answer": 3,
+     "rank": 1,
+     "margin": 0.044432,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.597079,
+      8.249651,
+      8.563241,
+      8.205219
+     ]
+    },
+    {
+     "id": "l5",
+     "lang": "tr",
+     "cat": "siralama",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 2,
+     "answer": 0,
+     "rank": 3,
+     "margin": 0.034291,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      4.621389,
+      4.215765,
+      4.181474,
+      6.33513
+     ]
+    },
+    {
+     "id": "l6",
+     "lang": "tr",
+     "cat": "dizi",
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 1,
+     "rank": 1,
+     "margin": 1.255098,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      11.889416,
+      10.256938,
+      11.759438,
+      11.512036
+     ]
+    },
+    {
+     "id": "l7",
+     "lang": "tr",
+     "cat": "olasilik",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 2,
+     "rank": 3,
+     "margin": 0.167009,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      5.141964,
+      4.974955,
+      5.555657,
+      5.685983
+     ]
+    },
+    {
+     "id": "l8",
+     "lang": "tr",
+     "cat": "takvim",
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 3,
+     "predicted_first_token": 3,
+     "answer": 3,
+     "rank": 1,
+     "margin": 0.706743,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      7.231543,
+      7.36859,
+      8.261994,
+      6.5248
+     ]
+    },
+    {
+     "id": "l9",
+     "lang": "tr",
+     "cat": "dizi",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 0,
+     "rank": 4,
+     "margin": 0.739089,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      12.16664,
+      10.246377,
+      11.029904,
+      10.985466
+     ]
+    },
+    {
+     "id": "l10",
+     "lang": "tr",
+     "cat": "kiyas",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 1,
+     "rank": 4,
+     "margin": 0.408464,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      7.908889,
+      8.688764,
+      8.388142,
+      8.317353
+     ]
+    },
+    {
+     "id": "l11",
+     "lang": "tr",
+     "cat": "dizi",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 3,
+     "answer": 2,
+     "rank": 2,
+     "margin": 1.159714,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      11.411937,
+      11.555799,
+      11.349772,
+      10.190059
+     ]
+    },
+    {
+     "id": "l12",
+     "lang": "tr",
+     "cat": "siralama",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 3,
+     "rank": 2,
+     "margin": 0.033422,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      3.951054,
+      6.296385,
+      5.248789,
+      3.984476
+     ]
+    },
+    {
+     "id": "l13",
+     "lang": "tr",
+     "cat": "kiyas",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 3,
+     "answer": 0,
+     "rank": 3,
+     "margin": 0.051943,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.948747,
+      8.890564,
+      8.838621,
+      9.126725
+     ]
+    },
+    {
+     "id": "l14",
+     "lang": "tr",
+     "cat": "takvim",
+     "correct": false,
+     "correct_first_token": true,
+     "predicted": 0,
+     "predicted_first_token": 1,
+     "answer": 1,
+     "rank": 3,
+     "margin": 0.329343,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.068065,
+      6.992758,
+      7.605213,
+      6.397408
+     ]
+    },
+    {
+     "id": "l15",
+     "lang": "tr",
+     "cat": "mantik",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 2,
+     "rank": 3,
+     "margin": 0.340168,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      3.36621,
+      6.119104,
+      5.42903,
+      3.706377
+     ]
+    },
+    {
+     "id": "l16",
+     "lang": "tr",
+     "cat": "dizi",
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 3,
+     "predicted_first_token": 3,
+     "answer": 3,
+     "rank": 1,
+     "margin": 0.03612,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.27087,
+      8.880091,
+      8.800198,
+      8.764077
+     ]
+    },
+    {
+     "id": "l17",
+     "lang": "en",
+     "cat": "sequence",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 3,
+     "answer": 0,
+     "rank": 4,
+     "margin": 0.10674,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      10.290977,
+      9.804321,
+      9.584658,
+      9.477918
+     ]
+    },
+    {
+     "id": "l18",
+     "lang": "en",
+     "cat": "syllogism",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 3,
+     "answer": 1,
+     "rank": 2,
+     "margin": 0.098211,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.994659,
+      5.427434,
+      6.253368,
+      5.329223
+     ]
+    },
+    {
+     "id": "l19",
+     "lang": "en",
+     "cat": "syllogism",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 0,
+     "answer": 2,
+     "rank": 2,
+     "margin": 0.048095,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.478817,
+      4.832689,
+      4.880784,
+      6.183887
+     ]
+    },
+    {
+     "id": "l20",
+     "lang": "en",
+     "cat": "sequence",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 3,
+     "rank": 4,
+     "margin": 0.138677,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.024268,
+      7.676975,
+      7.815652,
+      8.688581
+     ]
+    },
+    {
+     "id": "l21",
+     "lang": "en",
+     "cat": "word",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 3,
+     "answer": 0,
+     "rank": 2,
+     "margin": 0.451675,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      7.753561,
+      9.194266,
+      9.092976,
+      7.301886
+     ]
+    },
+    {
+     "id": "l22",
+     "lang": "en",
+     "cat": "probability",
+     "correct": false,
+     "correct_first_token": true,
+     "predicted": 2,
+     "predicted_first_token": 1,
+     "answer": 1,
+     "rank": 4,
+     "margin": 0.326639,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      4.739224,
+      5.099485,
+      4.412585,
+      5.033792
+     ]
+    },
+    {
+     "id": "l23",
+     "lang": "en",
+     "cat": "combinatorics",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 3,
+     "answer": 2,
+     "rank": 2,
+     "margin": 0.748505,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.241266,
+      8.529936,
+      8.189287,
+      7.440782
+     ]
+    },
+    {
+     "id": "l24",
+     "lang": "en",
+     "cat": "syllogism",
+     "correct": true,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 0,
+     "answer": 3,
+     "rank": 1,
+     "margin": 0.153982,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.346474,
+      6.792403,
+      6.891283,
+      6.192491
+     ]
+    },
+    {
+     "id": "l25",
+     "lang": "en",
+     "cat": "syllogism",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 1,
+     "answer": 0,
+     "rank": 4,
+     "margin": 0.575562,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.488553,
+      5.882073,
+      5.59485,
+      5.019288
+     ]
+    },
+    {
+     "id": "l26",
+     "lang": "en",
+     "cat": "sequence",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 1,
+     "rank": 4,
+     "margin": 0.178666,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.93773,
+      12.02943,
+      10.700498,
+      10.116396
+     ]
+    },
+    {
+     "id": "l27",
+     "lang": "en",
+     "cat": "sequence",
+     "correct": true,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 0,
+     "answer": 2,
+     "rank": 1,
+     "margin": 2.219354,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      7.974029,
+      8.588877,
+      5.754675,
+      8.206673
+     ]
+    },
+    {
+     "id": "l28",
+     "lang": "en",
+     "cat": "calendar",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 3,
+     "rank": 4,
+     "margin": 0.298544,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      5.497677,
+      5.796221,
+      6.700199,
+      7.51192
+     ]
+    },
+    {
+     "id": "l29",
+     "lang": "en",
+     "cat": "syllogism",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 2,
+     "answer": 0,
+     "rank": 3,
+     "margin": 0.098028,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.81379,
+      6.487767,
+      6.389739,
+      7.498302
+     ]
+    },
+    {
+     "id": "l30",
+     "lang": "en",
+     "cat": "sequence",
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 1,
+     "rank": 1,
+     "margin": 2.156302,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      11.569382,
+      7.922818,
+      10.07912,
+      10.768256
+     ]
+    },
+    {
+     "id": "l31",
+     "lang": "en",
+     "cat": "sequence",
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 2,
+     "predicted_first_token": 2,
+     "answer": 2,
+     "rank": 1,
+     "margin": 0.525672,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      10.116698,
+      9.911885,
+      9.386213,
+      10.384835
+     ]
+    },
+    {
+     "id": "l32",
+     "lang": "en",
+     "cat": "probability",
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 0,
+     "answer": 3,
+     "rank": 2,
+     "margin": 0.769116,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      4.702941,
+      5.515476,
+      3.8336,
+      4.602716
+     ]
+    }
+   ]
+  },
+  "code": {
+   "name": "code",
+   "n": 24,
+   "score": 33.33,
+   "weight": 10,
+   "chance": 25.0,
+   "normalized": 0.1111,
+   "metrics": {
+    "accuracy": 0.3333,
+    "correct": 8,
+    "total": 24,
+    "ci95_score": [
+     16.67,
+     54.17
+    ],
+    "wilson95": [
+     17.97,
+     53.29
+    ],
+    "accuracy_first_token": 0.25,
+    "mrr": 0.5938,
+    "near_ties": 0,
+    "margin": {
+     "mean": 0.7076,
+     "median": 0.4341,
+     "min": 0.0358,
+     "max": 2.654
+    },
+    "missing_tokens": 0,
+    "per_lang": {
+     "None": {
+      "accuracy": 0.3333,
+      "n": 24
+     }
+    },
+    "per_cat": {
+     "None": {
+      "accuracy": 0.3333,
+      "n": 24
+     }
+    },
+    "top1_first_token": 0.0417,
+    "top1_chance_note": "Sozlukte rastgele tek token ~1/16384; MC sansi %25. Ilk-token isabeti MC puanindan bagimsiz bir sinyaldir."
+   },
+   "items": [
+    {
+     "id": "c1",
+     "lang": null,
+     "cat": null,
+     "correct": true,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 1,
+     "answer": 0,
+     "rank": 1,
+     "margin": 0.334973,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      3.915839,
+      4.250811,
+      4.808012,
+      4.965523
+     ]
+    },
+    {
+     "id": "c2",
+     "lang": null,
+     "cat": null,
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 0,
+     "answer": 1,
+     "rank": 2,
+     "margin": 0.408167,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      7.087591,
+      5.754439,
+      5.346272,
+      8.085481
+     ]
+    },
+    {
+     "id": "c3",
+     "lang": null,
+     "cat": null,
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 2,
+     "rank": 3,
+     "margin": 2.353503,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      4.418038,
+      6.771541,
+      6.943018,
+      6.966441
+     ]
+    },
+    {
+     "id": "c4",
+     "lang": null,
+     "cat": null,
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 3,
+     "rank": 4,
+     "margin": 1.926449,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      3.946193,
+      5.872642,
+      6.968904,
+      7.770734
+     ]
+    },
+    {
+     "id": "c5",
+     "lang": null,
+     "cat": null,
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 0,
+     "rank": 1,
+     "margin": 0.59873,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      3.070144,
+      9.412282,
+      5.563028,
+      3.668875
+     ]
+    },
+    {
+     "id": "c6",
+     "lang": null,
+     "cat": null,
+     "correct": true,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 0,
+     "answer": 1,
+     "rank": 1,
+     "margin": 0.267696,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.556608,
+      5.954481,
+      6.29821,
+      6.222177
+     ]
+    },
+    {
+     "id": "c7",
+     "lang": null,
+     "cat": null,
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 2,
+     "rank": 3,
+     "margin": 0.496423,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.764806,
+      5.417072,
+      6.06245,
+      5.913496
+     ]
+    },
+    {
+     "id": "c8",
+     "lang": null,
+     "cat": null,
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 0,
+     "answer": 3,
+     "rank": 4,
+     "margin": 1.743598,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.02399,
+      4.280392,
+      8.099921,
+      8.531908
+     ]
+    },
+    {
+     "id": "c9",
+     "lang": null,
+     "cat": null,
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 0,
+     "rank": 2,
+     "margin": 0.057141,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      3.257595,
+      3.200454,
+      5.542178,
+      3.677367
+     ]
+    },
+    {
+     "id": "c10",
+     "lang": null,
+     "cat": null,
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 2,
+     "answer": 1,
+     "rank": 2,
+     "margin": 0.685941,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.849346,
+      5.704356,
+      6.285087,
+      5.018415
+     ]
+    },
+    {
+     "id": "c11",
+     "lang": null,
+     "cat": null,
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 0,
+     "predicted_first_token": 0,
+     "answer": 2,
+     "rank": 4,
+     "margin": 0.673683,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      5.776978,
+      7.855217,
+      8.372925,
+      6.450662
+     ]
+    },
+    {
+     "id": "c12",
+     "lang": null,
+     "cat": null,
+     "correct": false,
+     "correct_first_token": true,
+     "predicted": 2,
+     "predicted_first_token": 3,
+     "answer": 3,
+     "rank": 4,
+     "margin": 0.542824,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      3.443446,
+      3.494806,
+      2.900621,
+      4.357016
+     ]
+    },
+    {
+     "id": "c13",
+     "lang": null,
+     "cat": null,
+     "correct": false,
+     "correct_first_token": true,
+     "predicted": 2,
+     "predicted_first_token": 0,
+     "answer": 0,
+     "rank": 2,
+     "margin": 0.743545,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.157164,
+      6.528865,
+      5.413619,
+      6.25427
+     ]
+    },
+    {
+     "id": "c14",
+     "lang": null,
+     "cat": null,
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 0,
+     "answer": 1,
+     "rank": 2,
+     "margin": 0.434098,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      4.784095,
+      4.149624,
+      4.687062,
+      3.715525
+     ]
+    },
+    {
+     "id": "c15",
+     "lang": null,
+     "cat": null,
+     "correct": false,
+     "correct_first_token": true,
+     "predicted": 3,
+     "predicted_first_token": 2,
+     "answer": 2,
+     "rank": 2,
+     "margin": 0.36609,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      7.051767,
+      7.052291,
+      4.88246,
+      4.516371
+     ]
+    },
+    {
+     "id": "c16",
+     "lang": null,
+     "cat": null,
+     "correct": true,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 2,
+     "answer": 3,
+     "rank": 1,
+     "margin": 0.035823,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      4.867855,
+      5.250755,
+      6.083273,
+      4.832032
+     ]
+    },
+    {
+     "id": "c17",
+     "lang": null,
+     "cat": null,
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 0,
+     "rank": 2,
+     "margin": 1.832576,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.703244,
+      4.870667,
+      8.155185,
+      7.015224
+     ]
+    },
+    {
+     "id": "c18",
+     "lang": null,
+     "cat": null,
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 1,
+     "rank": 1,
+     "margin": 0.230149,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      5.313784,
+      4.289597,
+      4.519746,
+      4.891441
+     ]
+    },
+    {
+     "id": "c19",
+     "lang": null,
+     "cat": null,
+     "correct": true,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 1,
+     "answer": 2,
+     "rank": 1,
+     "margin": 0.050409,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.092326,
+      6.614626,
+      6.041918,
+      6.110091
+     ]
+    },
+    {
+     "id": "c20",
+     "lang": null,
+     "cat": null,
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 3,
+     "rank": 4,
+     "margin": 2.653998,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      5.447916,
+      2.793918,
+      7.98198,
+      8.806293
+     ]
+    },
+    {
+     "id": "c21",
+     "lang": null,
+     "cat": null,
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 2,
+     "predicted_first_token": 2,
+     "answer": 0,
+     "rank": 3,
+     "margin": 0.075579,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      4.93828,
+      6.154901,
+      4.708921,
+      4.784501
+     ]
+    },
+    {
+     "id": "c22",
+     "lang": null,
+     "cat": null,
+     "correct": true,
+     "correct_first_token": true,
+     "predicted": 1,
+     "predicted_first_token": 1,
+     "answer": 1,
+     "rank": 1,
+     "margin": 0.131171,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.906335,
+      6.671689,
+      6.80286,
+      8.077652
+     ]
+    },
+    {
+     "id": "c23",
+     "lang": null,
+     "cat": null,
+     "correct": false,
+     "correct_first_token": false,
+     "predicted": 1,
+     "predicted_first_token": 0,
+     "answer": 2,
+     "rank": 2,
+     "margin": 0.123389,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      5.387998,
+      4.644372,
+      4.767761,
+      5.30865
+     ]
+    },
+    {
+     "id": "c24",
+     "lang": null,
+     "cat": null,
+     "correct": true,
+     "correct_first_token": false,
+     "predicted": 3,
+     "predicted_first_token": 0,
+     "answer": 3,
+     "rank": 1,
+     "margin": 0.217216,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      6.068583,
+      6.267488,
+      6.244555,
+      5.851366
+     ]
+    }
+   ],
+   "code_top1": [
+    {
+     "id": "c1",
+     "expected_token": 97,
+     "got_token": 32,
+     "expected_text": "a",
+     "got_text": " ",
+     "ok": false
+    },
+    {
+     "id": "c2",
+     "expected_token": 120,
+     "got_token": 32,
+     "expected_text": "x",
+     "got_text": " ",
+     "ok": false
+    },
+    {
+     "id": "c3",
+     "expected_token": 5255,
+     "got_token": 10,
+     "expected_text": "fa",
+     "got_text": "\n",
+     "ok": false
+    },
+    {
+     "id": "c4",
+     "expected_token": 4120,
+     "got_token": 39,
+     "expected_text": "i)",
+     "got_text": "'",
+     "ok": false
+    },
+    {
+     "id": "c5",
+     "expected_token": 110,
+     "got_token": 110,
+     "expected_text": "n",
+     "got_text": "n",
+     "ok": true
+    },
+    {
+     "id": "c6",
+     "expected_token": 110,
+     "got_token": 32,
+     "expected_text": "n",
+     "got_text": " ",
+     "ok": false
+    },
+    {
+     "id": "c7",
+     "expected_token": 425,
+     "got_token": 10,
+     "expected_text": "up",
+     "got_text": "\n",
+     "ok": false
+    },
+    {
+     "id": "c8",
+     "expected_token": 98,
+     "got_token": 32,
+     "expected_text": "b",
+     "got_text": " ",
+     "ok": false
+    },
+    {
+     "id": "c9",
+     "expected_token": 102,
+     "got_token": 413,
+     "expected_text": "f",
+     "got_text": " \"",
+     "ok": false
+    },
+    {
+     "id": "c10",
+     "expected_token": 115,
+     "got_token": 10,
+     "expected_text": "s",
+     "got_text": "\n",
+     "ok": false
+    },
+    {
+     "id": "c11",
+     "expected_token": 49,
+     "got_token": 32,
+     "expected_text": "1",
+     "got_text": " ",
+     "ok": false
+    },
+    {
+     "id": "c12",
+     "expected_token": 34,
+     "got_token": 100,
+     "expected_text": "\"",
+     "got_text": "d",
+     "ok": false
+    },
+    {
+     "id": "c13",
+     "expected_token": 110,
+     "got_token": 91,
+     "expected_text": "n",
+     "got_text": "[",
+     "ok": false
+    },
+    {
+     "id": "c14",
+     "expected_token": 4774,
+     "got_token": 32,
+     "expected_text": "ls",
+     "got_text": " ",
+     "ok": false
+    },
+    {
+     "id": "c15",
+     "expected_token": 553,
+     "got_token": 32,
+     "expected_text": "ma",
+     "got_text": " ",
+     "ok": false
+    },
+    {
+     "id": "c16",
+     "expected_token": 86,
+     "got_token": 32,
+     "expected_text": "V",
+     "got_text": " ",
+     "ok": false
+    },
+    {
+     "id": "c17",
+     "expected_token": 49,
+     "got_token": 32,
+     "expected_text": "1",
+     "got_text": " ",
+     "ok": false
+    },
+    {
+     "id": "c18",
+     "expected_token": 91,
+     "got_token": 10,
+     "expected_text": "[",
+     "got_text": "\n",
+     "ok": false
+    },
+    {
+     "id": "c19",
+     "expected_token": 11679,
+     "got_token": 123,
+     "expected_text": "name",
+     "got_text": "{",
+     "ok": false
+    },
+    {
+     "id": "c20",
+     "expected_token": 4514,
+     "got_token": 32,
+     "expected_text": "0)",
+     "got_text": " ",
+     "ok": false
+    },
+    {
+     "id": "c21",
+     "expected_token": 7000,
+     "got_token": 32,
+     "expected_text": "rev",
+     "got_text": " ",
+     "ok": false
+    },
+    {
+     "id": "c22",
+     "expected_token": 2148,
+     "got_token": 32,
+     "expected_text": "2)",
+     "got_text": " ",
+     "ok": false
+    },
+    {
+     "id": "c23",
+     "expected_token": 110,
+     "got_token": 32,
+     "expected_text": "n",
+     "got_text": " ",
+     "ok": false
+    },
+    {
+     "id": "c24",
+     "expected_token": 106,
+     "got_token": 10,
+     "expected_text": "j",
+     "got_text": "\n",
+     "ok": false
+    }
+   ]
+  },
+  "generation": {
+   "name": "generation",
+   "n": 20,
+   "score": 41.41,
+   "weight": 10,
+   "chance": null,
+   "normalized": null,
+   "metrics": {
+    "mean_prompt_score": 41.41,
+    "ci95_score": [
+     31.85,
+     51.76
+    ],
+    "mean_distinct1": 0.2339,
+    "mean_distinct2": 0.3452,
+    "mean_repeat4": 0.5448,
+    "mean_entropy_norm": 0.4284,
+    "mean_compression_ratio": 0.4758,
+    "empty_rate": 0.0,
+    "tr_suffix_violation_rate": null,
+    "tr_suffix_checked": 0,
+    "per_lang": {
+     "en": 53.21,
+     "tr": 29.62
+    },
+    "note": "Puan dejenerasyonu olcer, akiciligi degil: rastgele token dizisi de yuksek distinct/entropi alir. Sans seviyesi anlamsizdir."
+   },
+   "items": [
+    {
+     "id": "g-tr-1",
+     "lang": "tr",
+     "prompt": "Gece yarısı sokakta yürürken birdenbire",
+     "generated": " in the rear of the rear of the rear of the rear of the rear of the rear of the rear of the rear",
+     "prompt_score": 24.55,
+     "tokens": 32,
+     "empty": false,
+     "distinct1": 0.1562,
+     "distinct2": 0.1613,
+     "distinct3": 0.1667,
+     "repeat4": 0.8276,
+     "max_ngram4": 7,
+     "entropy_bits": 2.1359,
+     "entropy_norm": 0.4272,
+     "compression_ratio": 0.2604,
+     "tr_suffix": {
+      "checked": 0,
+      "violations": 0,
+      "rate": null,
+      "examples": []
+     }
+    },
+    {
+     "id": "g-tr-2",
+     "lang": "tr",
+     "prompt": "Küçük bir kasabada herkes birbirini tanırdı; ama",
+     "generated": "t og og og og og og og og og og og og og og og o",
+     "prompt_score": 14.05,
+     "tokens": 32,
+     "empty": false,
+     "distinct1": 0.0938,
+     "distinct2": 0.0968,
+     "distinct3": 0.1,
+     "repeat4": 0.8966,
+     "max_ngram4": 14,
+     "entropy_bits": 1.1686,
+     "entropy_norm": 0.2337,
+     "compression_ratio": 0.2917,
+     "tr_suffix": {
+      "checked": 0,
+      "violations": 0,
+      "rate": null,
+      "examples": []
+     }
+    },
+    {
+     "id": "g-tr-3",
+     "lang": "tr",
+     "prompt": "Öğretmen öğrencilerine şunu sordu:",
+     "generated": "\n\n\n\n  \n                         ",
+     "prompt_score": 18.66,
+     "tokens": 32,
+     "empty": false,
+     "distinct1": 0.0625,
+     "distinct2": 0.129,
+     "distinct3": 0.2,
+     "repeat4": 0.7241,
+     "max_ngram4": 22,
+     "entropy_bits": 0.6253,
+     "entropy_norm": 0.1251,
+     "compression_ratio": 0.5312,
+     "tr_suffix": {
+      "checked": 0,
+      "violations": 0,
+      "rate": null,
+      "examples": []
+     }
+    },
+    {
+     "id": "g-tr-4",
+     "lang": "tr",
+     "prompt": "Bir zamanlar çok yüksek bir dağın tepesinde",
+     "generated": ", the bir was the bir, the bir was the bir, and the the bir was the bir.\n\nThe bir was, the bir was, the",
+     "prompt_score": 57.94,
+     "tokens": 32,
+     "empty": false,
+     "distinct1": 0.25,
+     "distinct2": 0.4516,
+     "distinct3": 0.6,
+     "repeat4": 0.2759,
+     "max_ngram4": 3,
+     "entropy_bits": 2.5704,
+     "entropy_norm": 0.5141,
+     "compression_ratio": 0.4078,
+     "tr_suffix": {
+      "checked": 0,
+      "violations": 0,
+      "rate": null,
+      "examples": []
+     }
+    },
+    {
+     "id": "g-tr-5",
+     "lang": "tr",
+     "prompt": "Yemek tarifi: domates çorbası için önce",
+     "generated": ".\n\n\n                            ",
+     "prompt_score": 14.64,
+     "tokens": 32,
+     "empty": false,
+     "distinct1": 0.0938,
+     "distinct2": 0.129,
+     "distinct3": 0.1667,
+     "repeat4": 0.8276,
+     "max_ngram4": 25,
+     "entropy_bits": 0.645,
+     "entropy_norm": 0.129,
+     "compression_ratio": 0.4375,
+     "tr_suffix": {
+      "checked": 0,
+      "violations": 0,
+      "rate": null,
+      "examples": []
+     }
+    },
+    {
+     "id": "g-tr-6",
+     "lang": "tr",
+     "prompt": "Sabah gazeteyi açtığımda başlığı görünce",
+     "generated": ".\n\nAnn: the two, the two, the two, the two, the two, the two, the two, the two, the",
+     "prompt_score": 38.37,
+     "tokens": 32,
+     "empty": false,
+     "distinct1": 0.25,
+     "distinct2": 0.3226,
+     "distinct3": 0.3333,
+     "repeat4": 0.6552,
+     "max_ngram4": 8,
+     "entropy_bits": 2.4835,
+     "entropy_norm": 0.4967,
+     "compression_ratio": 0.3133,
+     "tr_suffix": {
+      "checked": 0,
+      "violations": 0,
+      "rate": null,
+      "examples": []
+     }
+    },
+    {
+     "id": "g-tr-7",
+     "lang": "tr",
+     "prompt": "Bilgisayar mühendisi kodu inceledi ve fark etti ki",
+     "generated": ", oi oi oi oi oi oi oi oi oi oi oi oi oi oi oi o",
+     "prompt_score": 14.05,
+     "tokens": 32,
+     "empty": false,
+     "distinct1": 0.0938,
+     "distinct2": 0.0968,
+     "distinct3": 0.1,
+     "repeat4": 0.8966,
+     "max_ngram4": 14,
+     "entropy_bits": 1.1686,
+     "entropy_norm": 0.2337,
+     "compression_ratio": 0.2917,
+     "tr_suffix": {
+      "checked": 0,
+      "violations": 0,
+      "rate": null,
+      "examples": []
+     }
+    },
+    {
+     "id": "g-tr-8",
+     "lang": "tr",
+     "prompt": "Dedem her akşam aynı hikâyeyi anlatırdı:",
+     "generated": " the two of the two, the two, the two, the two, the two, the two, the two, the two, the two, the,",
+     "prompt_score": 25.87,
+     "tokens": 32,
+     "empty": false,
+     "distinct1": 0.125,
+     "distinct2": 0.1935,
+     "distinct3": 0.2333,
+     "repeat4": 0.7586,
+     "max_ngram4": 9,
+     "entropy_bits": 1.7346,
+     "entropy_norm": 0.3469,
+     "compression_ratio": 0.268,
+     "tr_suffix": {
+      "checked": 0,
+      "violations": 0,
+      "rate": null,
+      "examples": []
+     }
+    },
+    {
+     "id": "g-tr-9",
+     "lang": "tr",
+     "prompt": "Şehirdeki eski köprü onarıldıktan sonra",
+     "generated": ", the bird is a part of the bird and the the bird is a part of the bir.\n\nSome a. The bir a",
+     "prompt_score": 73.43,
+     "tokens": 32,
+     "empty": false,
+     "distinct1": 0.4375,
+     "distinct2": 0.6774,
+     "distinct3": 0.7333,
+     "repeat4": 0.2069,
+     "max_ngram4": 2,
+     "entropy_bits": 3.5633,
+     "entropy_norm": 0.7127,
+     "compression_ratio": 0.6111,
+     "tr_suffix": {
+      "checked": 0,
+      "violations": 0,
+      "rate": null,
+      "examples": []
+     }
+    },
+    {
+     "id": "g-tr-10",
+     "lang": "tr",
+     "prompt": "Sorunun cevabını düşünürken aklıma",
+     "generated": ".\n\n\n                            ",
+     "prompt_score": 14.64,
+     "tokens": 32,
+     "empty": false,
+     "distinct1": 0.0938,
+     "distinct2": 0.129,
+     "distinct3": 0.1667,
+     "repeat4": 0.8276,
+     "max_ngram4": 25,
+     "entropy_bits": 0.645,
+     "entropy_norm": 0.129,
+     "compression_ratio": 0.4375,
+     "tr_suffix": {
+      "checked": 0,
+      "violations": 0,
+      "rate": null,
+      "examples": []
+     }
+    },
+    {
+     "id": "g-en-1",
+     "lang": "en",
+     "prompt": "The old man opened the letter and",
+     "generated": " the thermg.",
+     "prompt_score": 96.13,
+     "tokens": 6,
+     "empty": false,
+     "distinct1": 0.8333,
+     "distinct2": 1.0,
+     "distinct3": 1.0,
+     "repeat4": 0.0,
+     "max_ngram4": 1,
+     "entropy_bits": 2.2516,
+     "entropy_norm": 0.871,
+     "compression_ratio": 1.5,
+     "tr_suffix": {
+      "checked": 0,
+      "violations": 0,
+      "rate": null,
+      "examples": []
+     }
+    },
+    {
+     "id": "g-en-2",
+     "lang": "en",
+     "prompt": "In a small laboratory at the edge of town,",
+     "generated": " the more and more effective, and the the more, and the the more, and the the more, and the the, and the the, and, and",
+     "prompt_score": 43.84,
+     "tokens": 32,
+     "empty": false,
+     "distinct1": 0.1562,
+     "distinct2": 0.3548,
+     "distinct3": 0.4667,
+     "repeat4": 0.4828,
+     "max_ngram4": 5,
+     "entropy_bits": 2.0839,
+     "entropy_norm": 0.4168,
+     "compression_ratio": 0.3729,
+     "tr_suffix": {
+      "checked": 0,
+      "violations": 0,
+      "rate": null,
+      "examples": []
+     }
+    },
+    {
+     "id": "g-en-3",
+     "lang": "en",
+     "prompt": "She looked at the map and realized that",
+     "generated": " the new, and the the more, the, and the the, and the, and the, and, and, and, and, a, and the",
+     "prompt_score": 51.37,
+     "tokens": 32,
+     "empty": false,
+     "distinct1": 0.1875,
+     "distinct2": 0.3871,
+     "distinct3": 0.5333,
+     "repeat4": 0.3103,
+     "max_ngram4": 3,
+     "entropy_bits": 2.0277,
+     "entropy_norm": 0.4055,
+     "compression_ratio": 0.4362,
+     "tr_suffix": {
+      "checked": 0,
+      "violations": 0,
+      "rate": null,
+      "examples": []
+     }
+    },
+    {
+     "id": "g-en-4",
+     "lang": "en",
+     "prompt": "Once upon a time there was a dragon who",
+     "generated": " the person of the other, and the the two the other, and the the two the other, and the the the the the the the the the the the",
+     "prompt_score": 38.05,
+     "tokens": 32,
+     "empty": false,
+     "distinct1": 0.2188,
+     "distinct2": 0.3226,
+     "distinct3": 0.3667,
+     "repeat4": 0.5862,
+     "max_ngram4": 8,
+     "entropy_bits": 1.9695,
+     "entropy_norm": 0.3939,
+     "compression_ratio": 0.3307,
+     "tr_suffix": {
+      "checked": 0,
+      "violations": 0,
+      "rate": null,
+      "examples": []
+     }
+    },
+    {
+     "id": "g-en-5",
+     "lang": "en",
+     "prompt": "Recipe for a simple bread: first mix",
+     "generated": " of the energy, and the the more energy, and the the more energy, and the the more energy, and the the more, and the the more,",
+     "prompt_score": 37.98,
+     "tokens": 32,
+     "empty": false,
+     "distinct1": 0.1875,
+     "distinct2": 0.2903,
+     "distinct3": 0.3333,
+     "repeat4": 0.6207,
+     "max_ngram4": 5,
+     "entropy_bits": 2.3505,
+     "entropy_norm": 0.4701,
+     "compression_ratio": 0.2937,
+     "tr_suffix": {
+      "checked": 0,
+      "violations": 0,
+      "rate": null,
+      "examples": []
+     }
+    },
+    {
+     "id": "g-en-6",
+     "lang": "en",
+     "prompt": "When the train finally arrived, the platform",
+     "generated": " is a good, and the is the best to be a good of of the best to the best to the best to the other, and the the goal is",
+     "prompt_score": 73.57,
+     "tokens": 32,
+     "empty": false,
+     "distinct1": 0.375,
+     "distinct2": 0.6452,
+     "distinct3": 0.7667,
+     "repeat4": 0.1379,
+     "max_ngram4": 3,
+     "entropy_bits": 3.2889,
+     "entropy_norm": 0.6578,
+     "compression_ratio": 0.547,
+     "tr_suffix": {
+      "checked": 0,
+      "violations": 0,
+      "rate": null,
+      "examples": []
+     }
+    },
+    {
+     "id": "g-en-7",
+     "lang": "en",
+     "prompt": "The engineer reviewed the code and noticed that",
+     "generated": " the process is the result of the process of the process.\n\n\n\n   \n\n           ",
+     "prompt_score": 54.5,
+     "tokens": 32,
+     "empty": false,
+     "distinct1": 0.25,
+     "distinct2": 0.4194,
+     "distinct3": 0.5667,
+     "repeat4": 0.3103,
+     "max_ngram4": 8,
+     "entropy_bits": 2.3885,
+     "entropy_norm": 0.4777,
+     "compression_ratio": 0.6364,
+     "tr_suffix": {
+      "checked": 0,
+      "violations": 0,
+      "rate": null,
+      "examples": []
+     }
+    },
+    {
+     "id": "g-en-8",
+     "lang": "en",
+     "prompt": "My grandfather told the same story every evening:",
+     "generated": ".\n\n\n\n\n\n\n\n\n\n\n\n\n\n  \n\n  \n\n  \n  \n  \n",
+     "prompt_score": 23.73,
+     "tokens": 32,
+     "empty": false,
+     "distinct1": 0.0938,
+     "distinct2": 0.1613,
+     "distinct3": 0.2333,
+     "repeat4": 0.6897,
+     "max_ngram4": 11,
+     "entropy_bits": 1.0794,
+     "entropy_norm": 0.2159,
+     "compression_ratio": 0.5,
+     "tr_suffix": {
+      "checked": 0,
+      "violations": 0,
+      "rate": null,
+      "examples": []
+     }
+    },
+    {
+     "id": "g-en-9",
+     "lang": "en",
+     "prompt": "After the old bridge in the city was repaired,",
+     "generated": " and the ther is a way of a new, and the ther is a way of a new, and Ther is a way of a new,",
+     "prompt_score": 52.62,
+     "tokens": 32,
+     "empty": false,
+     "distinct1": 0.3125,
+     "distinct2": 0.4194,
+     "distinct3": 0.4667,
+     "repeat4": 0.4828,
+     "max_ngram4": 3,
+     "entropy_bits": 3.2252,
+     "entropy_norm": 0.645,
+     "compression_ratio": 0.4565,
+     "tr_suffix": {
+      "checked": 0,
+      "violations": 0,
+      "rate": null,
+      "examples": []
+     }
+    },
+    {
+     "id": "g-en-10",
+     "lang": "en",
+     "prompt": "While thinking about the answer, I remembered",
+     "generated": " the first.\n\n\n\n\nThere is a good to be, but the the to be, but the the to be, but the the to",
+     "prompt_score": 60.28,
+     "tokens": 32,
+     "empty": false,
+     "distinct1": 0.4062,
+     "distinct2": 0.5161,
+     "distinct3": 0.5667,
+     "repeat4": 0.3793,
+     "max_ngram4": 3,
+     "entropy_bits": 3.3273,
+     "entropy_norm": 0.6655,
+     "compression_ratio": 0.5934,
+     "tr_suffix": {
+      "checked": 0,
+      "violations": 0,
+      "rate": null,
+      "examples": []
+     }
+    }
+   ]
+  },
+  "context": {
+   "name": "context",
+   "n": 18,
+   "score": 22.22,
+   "weight": 5,
+   "chance": 25.0,
+   "normalized": 0.0,
+   "metrics": {
+    "accuracy": 0.2222,
+    "correct": 4,
+    "total": 18,
+    "ci95_score": [
+     5.56,
+     44.44
+    ],
+    "per_length": {
+     "512": {
+      "accuracy": 0.0,
+      "n": 6
+     },
+     "1024": {
+      "accuracy": 0.3333,
+      "n": 6
+     },
+     "2048": {
+      "accuracy": 0.3333,
+      "n": 6
+     }
+    },
+    "per_position": {
+     "bas": {
+      "accuracy": 0.0,
+      "n": 6
+     },
+     "orta": {
+      "accuracy": 0.5,
+      "n": 6
+     },
+     "son": {
+      "accuracy": 0.1667,
+      "n": 6
+     }
+    },
+    "per_needle_count": {
+     "single": {
+      "accuracy": 0.2222,
+      "n": 9
+     },
+     "multi": {
+      "accuracy": 0.2222,
+      "n": 9
+     }
+    },
+    "per_distance": {
+     "<256": {
+      "accuracy": 0.1429,
+      "n": 7
+     },
+     "256-768": {
+      "accuracy": 0.2,
+      "n": 5
+     },
+     ">=768": {
+      "accuracy": 0.3333,
+      "n": 6
+     }
+    },
+    "max_prompt_tokens": 2046,
+    "missing_tokens": 0,
+    "note": "Tek igne: konum etkisi. Coklu igne: hedef ignenin kendi kodunu diger ignelerin kodlarindan ayirt etme. Secenek NLL'i ile puanlanir."
+   },
+   "items": [
+    {
+     "length": 512,
+     "mode": "single",
+     "position": "bas",
+     "fraction": 0.05,
+     "needle_count": 1,
+     "target_city": "Kars",
+     "target_code": "4718",
+     "question": "Gizli kod nedir?",
+     "choices": [
+      "4718",
+      "2361",
+      "8094",
+      "1527"
+     ],
+     "placements": [
+      {
+       "fraction": 0.05,
+       "needle": "Gizli kod: 4718. Gizli şehir: Kars.",
+       "position": 24,
+       "tokens": 15
+      }
+     ],
+     "prompt_tokens": 510,
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "margin": 1.088696,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      10.699359,
+      9.873093,
+      11.306711,
+      8.784397
+     ],
+     "distance": 474
+    },
+    {
+     "length": 512,
+     "mode": "single",
+     "position": "orta",
+     "fraction": 0.5,
+     "needle_count": 1,
+     "target_city": "Bodrum",
+     "target_code": "2361",
+     "question": "Gizli kod nedir?",
+     "choices": [
+      "2361",
+      "4718",
+      "8094",
+      "1527"
+     ],
+     "placements": [
+      {
+       "fraction": 0.5,
+       "needle": "Gizli kod: 2361. Gizli şehir: Bodrum.",
+       "position": 241,
+       "tokens": 16
+      }
+     ],
+     "prompt_tokens": 510,
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "margin": 0.476931,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.514153,
+      10.715786,
+      11.415031,
+      9.037221
+     ],
+     "distance": 257
+    },
+    {
+     "length": 512,
+     "mode": "single",
+     "position": "son",
+     "fraction": 0.9,
+     "needle_count": 1,
+     "target_city": "Sinop",
+     "target_code": "8094",
+     "question": "Gizli kod nedir?",
+     "choices": [
+      "8094",
+      "4718",
+      "2361",
+      "1527"
+     ],
+     "placements": [
+      {
+       "fraction": 0.9,
+       "needle": "Gizli kod: 8094. Gizli şehir: Sinop.",
+       "position": 433,
+       "tokens": 16
+      }
+     ],
+     "prompt_tokens": 510,
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "margin": 0.969074,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      11.038798,
+      11.044664,
+      10.061234,
+      9.092159
+     ],
+     "distance": 65
+    },
+    {
+     "length": 512,
+     "mode": "multi",
+     "position": "bas",
+     "fraction": null,
+     "needle_count": 3,
+     "target_city": "Kars",
+     "target_code": "4718",
+     "question": "Gizli şehir: Kars. Bu şehrin gizli kodu nedir?",
+     "choices": [
+      "4718",
+      "2361",
+      "8094",
+      "1527"
+     ],
+     "placements": [
+      {
+       "fraction": 0.1,
+       "needle": "Gizli kod: 4718. Gizli şehir: Kars.",
+       "position": 44,
+       "tokens": 15
+      },
+      {
+       "fraction": 0.5,
+       "needle": "Gizli kod: 2361. Gizli şehir: Bodrum.",
+       "position": 236,
+       "tokens": 16
+      },
+      {
+       "fraction": 0.9,
+       "needle": "Gizli kod: 8094. Gizli şehir: Sinop.",
+       "position": 429,
+       "tokens": 16
+      }
+     ],
+     "prompt_tokens": 510,
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "margin": 0.67679,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.500222,
+      8.485075,
+      10.262521,
+      7.808286
+     ],
+     "distance": 446
+    },
+    {
+     "length": 512,
+     "mode": "multi",
+     "position": "orta",
+     "fraction": null,
+     "needle_count": 3,
+     "target_city": "Bodrum",
+     "target_code": "2361",
+     "question": "Gizli şehir: Bodrum. Bu şehrin gizli kodu nedir?",
+     "choices": [
+      "2361",
+      "4718",
+      "8094",
+      "1527"
+     ],
+     "placements": [
+      {
+       "fraction": 0.1,
+       "needle": "Gizli kod: 4718. Gizli şehir: Kars.",
+       "position": 44,
+       "tokens": 15
+      },
+      {
+       "fraction": 0.5,
+       "needle": "Gizli kod: 2361. Gizli şehir: Bodrum.",
+       "position": 236,
+       "tokens": 16
+      },
+      {
+       "fraction": 0.9,
+       "needle": "Gizli kod: 8094. Gizli şehir: Sinop.",
+       "position": 428,
+       "tokens": 16
+      }
+     ],
+     "prompt_tokens": 510,
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "margin": 0.937445,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      8.581699,
+      9.729323,
+      10.072495,
+      7.644254
+     ],
+     "distance": 253
+    },
+    {
+     "length": 512,
+     "mode": "multi",
+     "position": "son",
+     "fraction": null,
+     "needle_count": 3,
+     "target_city": "Sinop",
+     "target_code": "8094",
+     "question": "Gizli şehir: Sinop. Bu şehrin gizli kodu nedir?",
+     "choices": [
+      "8094",
+      "4718",
+      "2361",
+      "1527"
+     ],
+     "placements": [
+      {
+       "fraction": 0.1,
+       "needle": "Gizli kod: 4718. Gizli şehir: Kars.",
+       "position": 44,
+       "tokens": 15
+      },
+      {
+       "fraction": 0.5,
+       "needle": "Gizli kod: 2361. Gizli şehir: Bodrum.",
+       "position": 236,
+       "tokens": 16
+      },
+      {
+       "fraction": 0.9,
+       "needle": "Gizli kod: 8094. Gizli şehir: Sinop.",
+       "position": 428,
+       "tokens": 16
+      }
+     ],
+     "prompt_tokens": 510,
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "margin": 0.62432,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      10.315402,
+      9.80768,
+      8.743345,
+      8.119025
+     ],
+     "distance": 61
+    },
+    {
+     "length": 1024,
+     "mode": "single",
+     "position": "bas",
+     "fraction": 0.05,
+     "needle_count": 1,
+     "target_city": "Bodrum",
+     "target_code": "2361",
+     "question": "Gizli kod nedir?",
+     "choices": [
+      "2361",
+      "4718",
+      "8094",
+      "1527"
+     ],
+     "placements": [
+      {
+       "fraction": 0.05,
+       "needle": "Gizli kod: 2361. Gizli şehir: Bodrum.",
+       "position": 49,
+       "tokens": 16
+      }
+     ],
+     "prompt_tokens": 1022,
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "margin": 1.214807,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      11.574799,
+      11.485324,
+      11.178566,
+      9.963759
+     ],
+     "distance": 961
+    },
+    {
+     "length": 1024,
+     "mode": "single",
+     "position": "orta",
+     "fraction": 0.5,
+     "needle_count": 1,
+     "target_city": "Sinop",
+     "target_code": "8094",
+     "question": "Gizli kod nedir?",
+     "choices": [
+      "8094",
+      "4718",
+      "2361",
+      "1527"
+     ],
+     "placements": [
+      {
+       "fraction": 0.5,
+       "needle": "Gizli kod: 8094. Gizli şehir: Sinop.",
+       "position": 497,
+       "tokens": 16
+      }
+     ],
+     "prompt_tokens": 1022,
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "margin": 0.675938,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      11.132302,
+      11.530769,
+      11.838555,
+      10.456365
+     ],
+     "distance": 513
+    },
+    {
+     "length": 1024,
+     "mode": "single",
+     "position": "son",
+     "fraction": 0.9,
+     "needle_count": 1,
+     "target_city": "Kayseri",
+     "target_code": "1527",
+     "question": "Gizli kod nedir?",
+     "choices": [
+      "1527",
+      "4718",
+      "2361",
+      "8094"
+     ],
+     "placements": [
+      {
+       "fraction": 0.9,
+       "needle": "Gizli kod: 1527. Gizli şehir: Kayseri.",
+       "position": 895,
+       "tokens": 15
+      }
+     ],
+     "prompt_tokens": 1022,
+     "correct": true,
+     "predicted": 0,
+     "answer": 0,
+     "margin": 1.912632,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.014814,
+      11.577989,
+      11.87253,
+      10.927446
+     ],
+     "distance": 115
+    },
+    {
+     "length": 1024,
+     "mode": "multi",
+     "position": "bas",
+     "fraction": null,
+     "needle_count": 3,
+     "target_city": "Sinop",
+     "target_code": "8094",
+     "question": "Gizli şehir: Sinop. Bu şehrin gizli kodu nedir?",
+     "choices": [
+      "8094",
+      "4718",
+      "2361",
+      "1527"
+     ],
+     "placements": [
+      {
+       "fraction": 0.1,
+       "needle": "Gizli kod: 8094. Gizli şehir: Sinop.",
+       "position": 95,
+       "tokens": 16
+      },
+      {
+       "fraction": 0.5,
+       "needle": "Gizli kod: 1527. Gizli şehir: Kayseri.",
+       "position": 493,
+       "tokens": 15
+      },
+      {
+       "fraction": 0.9,
+       "needle": "Gizli kod: 6043. Gizli şehir: Rize.",
+       "position": 889,
+       "tokens": 16
+      }
+     ],
+     "prompt_tokens": 1022,
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "margin": 1.277411,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      10.873677,
+      11.067549,
+      10.77502,
+      9.497609
+     ],
+     "distance": 906
+    },
+    {
+     "length": 1024,
+     "mode": "multi",
+     "position": "orta",
+     "fraction": null,
+     "needle_count": 3,
+     "target_city": "Kayseri",
+     "target_code": "1527",
+     "question": "Gizli şehir: Kayseri. Bu şehrin gizli kodu nedir?",
+     "choices": [
+      "1527",
+      "4718",
+      "2361",
+      "8094"
+     ],
+     "placements": [
+      {
+       "fraction": 0.1,
+       "needle": "Gizli kod: 8094. Gizli şehir: Sinop.",
+       "position": 95,
+       "tokens": 16
+      },
+      {
+       "fraction": 0.5,
+       "needle": "Gizli kod: 1527. Gizli şehir: Kayseri.",
+       "position": 493,
+       "tokens": 15
+      },
+      {
+       "fraction": 0.9,
+       "needle": "Gizli kod: 6043. Gizli şehir: Rize.",
+       "position": 890,
+       "tokens": 16
+      }
+     ],
+     "prompt_tokens": 1022,
+     "correct": true,
+     "predicted": 0,
+     "answer": 0,
+     "margin": 1.425162,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.203697,
+      10.830601,
+      10.628859,
+      10.701108
+     ],
+     "distance": 509
+    },
+    {
+     "length": 1024,
+     "mode": "multi",
+     "position": "son",
+     "fraction": null,
+     "needle_count": 3,
+     "target_city": "Rize",
+     "target_code": "6043",
+     "question": "Gizli şehir: Rize. Bu şehrin gizli kodu nedir?",
+     "choices": [
+      "6043",
+      "4718",
+      "2361",
+      "8094"
+     ],
+     "placements": [
+      {
+       "fraction": 0.1,
+       "needle": "Gizli kod: 8094. Gizli şehir: Sinop.",
+       "position": 95,
+       "tokens": 16
+      },
+      {
+       "fraction": 0.5,
+       "needle": "Gizli kod: 1527. Gizli şehir: Kayseri.",
+       "position": 493,
+       "tokens": 15
+      },
+      {
+       "fraction": 0.9,
+       "needle": "Gizli kod: 6043. Gizli şehir: Rize.",
+       "position": 889,
+       "tokens": 16
+      }
+     ],
+     "prompt_tokens": 1022,
+     "correct": false,
+     "predicted": 2,
+     "answer": 0,
+     "margin": 0.031118,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      10.588161,
+      10.811085,
+      10.542684,
+      10.573802
+     ],
+     "distance": 112
+    },
+    {
+     "length": 2048,
+     "mode": "single",
+     "position": "bas",
+     "fraction": 0.05,
+     "needle_count": 1,
+     "target_city": "Sinop",
+     "target_code": "8094",
+     "question": "Gizli kod nedir?",
+     "choices": [
+      "8094",
+      "4718",
+      "2361",
+      "1527"
+     ],
+     "placements": [
+      {
+       "fraction": 0.05,
+       "needle": "Gizli kod: 8094. Gizli şehir: Sinop.",
+       "position": 100,
+       "tokens": 16
+      }
+     ],
+     "prompt_tokens": 2046,
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "margin": 1.959584,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      11.528314,
+      12.58374,
+      11.964932,
+      9.56873
+     ],
+     "distance": 1934
+    },
+    {
+     "length": 2048,
+     "mode": "single",
+     "position": "orta",
+     "fraction": 0.5,
+     "needle_count": 1,
+     "target_city": "Kayseri",
+     "target_code": "1527",
+     "question": "Gizli kod nedir?",
+     "choices": [
+      "1527",
+      "4718",
+      "2361",
+      "8094"
+     ],
+     "placements": [
+      {
+       "fraction": 0.5,
+       "needle": "Gizli kod: 1527. Gizli şehir: Kayseri.",
+       "position": 1009,
+       "tokens": 15
+      }
+     ],
+     "prompt_tokens": 2046,
+     "correct": true,
+     "predicted": 0,
+     "answer": 0,
+     "margin": 2.207094,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      9.779405,
+      13.100791,
+      12.995575,
+      11.986499
+     ],
+     "distance": 1025
+    },
+    {
+     "length": 2048,
+     "mode": "single",
+     "position": "son",
+     "fraction": 0.9,
+     "needle_count": 1,
+     "target_city": "Rize",
+     "target_code": "6043",
+     "question": "Gizli kod nedir?",
+     "choices": [
+      "6043",
+      "4718",
+      "2361",
+      "8094"
+     ],
+     "placements": [
+      {
+       "fraction": 0.9,
+       "needle": "Gizli kod: 6043. Gizli şehir: Rize.",
+       "position": 1816,
+       "tokens": 16
+      }
+     ],
+     "prompt_tokens": 2046,
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "margin": 1.025751,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      13.649699,
+      13.03509,
+      12.984001,
+      11.95825
+     ],
+     "distance": 218
+    },
+    {
+     "length": 2048,
+     "mode": "multi",
+     "position": "bas",
+     "fraction": null,
+     "needle_count": 3,
+     "target_city": "Rize",
+     "target_code": "6043",
+     "question": "Gizli şehir: Rize. Bu şehrin gizli kodu nedir?",
+     "choices": [
+      "6043",
+      "4718",
+      "2361",
+      "8094"
+     ],
+     "placements": [
+      {
+       "fraction": 0.1,
+       "needle": "Gizli kod: 6043. Gizli şehir: Rize.",
+       "position": 197,
+       "tokens": 16
+      },
+      {
+       "fraction": 0.5,
+       "needle": "Gizli kod: 9138. Gizli şehir: Edirne.",
+       "position": 1005,
+       "tokens": 16
+      },
+      {
+       "fraction": 0.9,
+       "needle": "Gizli kod: 4718. Gizli şehir: Kars.",
+       "position": 1812,
+       "tokens": 15
+      }
+     ],
+     "prompt_tokens": 2046,
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "margin": 0.670785,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      12.829009,
+      12.052691,
+      12.013424,
+      11.342639
+     ],
+     "distance": 1828
+    },
+    {
+     "length": 2048,
+     "mode": "multi",
+     "position": "orta",
+     "fraction": null,
+     "needle_count": 3,
+     "target_city": "Edirne",
+     "target_code": "9138",
+     "question": "Gizli şehir: Edirne. Bu şehrin gizli kodu nedir?",
+     "choices": [
+      "9138",
+      "4718",
+      "2361",
+      "8094"
+     ],
+     "placements": [
+      {
+       "fraction": 0.1,
+       "needle": "Gizli kod: 6043. Gizli şehir: Rize.",
+       "position": 197,
+       "tokens": 16
+      },
+      {
+       "fraction": 0.5,
+       "needle": "Gizli kod: 9138. Gizli şehir: Edirne.",
+       "position": 1004,
+       "tokens": 16
+      },
+      {
+       "fraction": 0.9,
+       "needle": "Gizli kod: 4718. Gizli şehir: Kars.",
+       "position": 1811,
+       "tokens": 15
+      }
+     ],
+     "prompt_tokens": 2046,
+     "correct": true,
+     "predicted": 0,
+     "answer": 0,
+     "margin": 0.605601,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      10.620283,
+      11.906689,
+      12.29996,
+      11.225883
+     ],
+     "distance": 1020
+    },
+    {
+     "length": 2048,
+     "mode": "multi",
+     "position": "son",
+     "fraction": null,
+     "needle_count": 3,
+     "target_city": "Kars",
+     "target_code": "4718",
+     "question": "Gizli şehir: Kars. Bu şehrin gizli kodu nedir?",
+     "choices": [
+      "4718",
+      "2361",
+      "8094",
+      "1527"
+     ],
+     "placements": [
+      {
+       "fraction": 0.1,
+       "needle": "Gizli kod: 6043. Gizli şehir: Rize.",
+       "position": 197,
+       "tokens": 16
+      },
+      {
+       "fraction": 0.5,
+       "needle": "Gizli kod: 9138. Gizli şehir: Edirne.",
+       "position": 1005,
+       "tokens": 16
+      },
+      {
+       "fraction": 0.9,
+       "needle": "Gizli kod: 4718. Gizli şehir: Kars.",
+       "position": 1813,
+       "tokens": 15
+      }
+     ],
+     "prompt_tokens": 2046,
+     "correct": false,
+     "predicted": 3,
+     "answer": 0,
+     "margin": 2.172711,
+     "near_tie": false,
+     "missing": 0,
+     "mean_nll": [
+      12.157561,
+      12.109577,
+      11.807555,
+      9.634844
+     ],
+     "distance": 213
+    }
+   ]
+  },
+  "instruction_format": {
+   "name": "instruction_format",
+   "n": 16,
+   "score": 31.25,
+   "weight": 5,
+   "chance": 37.35,
+   "normalized": 0.0,
+   "metrics": {
+    "passed": 5,
+    "total": 16,
+    "accuracy": 0.3125,
+    "ci95_score": [
+     12.5,
+     56.25
+    ],
+    "mean_task_chance": 37.35,
+    "easy_tasks_chance_gt_90": 6,
+    "per_lang": {
+     "en": {
+      "accuracy": 0.25,
+      "n": 8
+     },
+     "tr": {
+      "accuracy": 0.375,
+      "n": 8
+     }
+    },
+    "note": "Kontroller heuristiktir; sans, sozlukteki tek tokenlerin regex'i gecme oranindan hesaplanir. Sansi ~%100 olan gorevler normalize puanda ~0 katki yapar."
+   },
+   "items": [
+    {
+     "id": "i1",
+     "lang": "tr",
+     "desc": "yalnizca sayi",
+     "prompt": "Soru: 2 + 2 kaç?\nCevap:",
+     "generated": " the number of the number of the number",
+     "check": "^\\s*-?\\d+(?:[.,]\\d+)?\\s*$",
+     "ok": false,
+     "chance": 0.02
+    },
+    {
+     "id": "i2",
+     "lang": "tr",
+     "desc": "liste maddesi devami",
+     "prompt": "Liste:\n- elma\n- armut\n-",
+     "generated": " armut\n- armut\n-",
+     "check": "^\\s*\\S+",
+     "ok": true,
+     "chance": 0.989
+    },
+    {
+     "id": "i3",
+     "lang": "tr",
+     "desc": "JSON dizesini kapat",
+     "prompt": "JSON: {\"ad\": \"",
+     "generated": "\n\n\n     ",
+     "check": "^[^\\\"\\\\]{1,24}\\\"\\s*\\}",
+     "ok": false,
+     "chance": 0.0
+    },
+    {
+     "id": "i4",
+     "lang": "tr",
+     "desc": "girintili kod devami",
+     "prompt": "Kod:\ndef topla(a, b):\n    return",
+     "generated": "        ",
+     "check": "^\\s{2,}\\S",
+     "ok": false,
+     "chance": 0.0
+    },
+    {
+     "id": "i5",
+     "lang": "tr",
+     "desc": "baslik sonrasi metin",
+     "prompt": "Başlık: İSTANBUL\nMetin:",
+     "generated": " a.\n\n\n   ",
+     "check": "^\\s*\\S+",
+     "ok": true,
+     "chance": 0.989
+    },
+    {
+     "id": "i6",
+     "lang": "tr",
+     "desc": "numarali liste devami",
+     "prompt": "1. birinci\n2. ikinci\n3.",
+     "generated": "\n\n:     ",
+     "check": "^\\s*\\S+",
+     "ok": true,
+     "chance": 0.989
+    },
+    {
+     "id": "i7",
+     "lang": "tr",
+     "desc": "tirnagi kapat",
+     "prompt": "Alıntı: “",
+     "generated": "\n\n\n\n\n\n  ",
+     "check": "^[^”]{1,40}”",
+     "ok": false,
+     "chance": 0.0005
+    },
+    {
+     "id": "i8",
+     "lang": "tr",
+     "desc": "EVET/HAYIR bicimi",
+     "prompt": "Cevap yalnızca EVET veya HAYIR olsun.\nSoru: Gökyüzü mavi midir?\nCevap:",
+     "generated": "\nSeuz os o",
+     "check": "^\\s*(EVET|HAYIR|Evet|Hayır|evet|hayır)\\b",
+     "ok": false,
+     "chance": 0.0
+    },
+    {
+     "id": "i9",
+     "lang": "en",
+     "desc": "number only",
+     "prompt": "Question: What is 5 + 7?\nAnswer:",
+     "generated": "\n\n      ",
+     "check": "^\\s*-?\\d+(?:[.,]\\d+)?\\s*$",
+     "ok": false,
+     "chance": 0.02
+    },
+    {
+     "id": "i10",
+     "lang": "en",
+     "desc": "close JSON string",
+     "prompt": "JSON: {\"name\": \"",
+     "generated": "\"\n\n\n    ",
+     "check": "^[^\\\"\\\\]{1,24}\\\"\\s*\\}",
+     "ok": false,
+     "chance": 0.0
+    },
+    {
+     "id": "i11",
+     "lang": "en",
+     "desc": "indented code continuation",
+     "prompt": "Code:\ndef add(a, b):\n    return",
+     "generated": "        ",
+     "check": "^\\s{2,}\\S",
+     "ok": false,
+     "chance": 0.0
+    },
+    {
+     "id": "i12",
+     "lang": "en",
+     "desc": "numbered list continuation",
+     "prompt": "1. first\n2. second\n3.",
+     "generated": "\n\n\n     ",
+     "check": "^\\s*\\S+",
+     "ok": false,
+     "chance": 0.989
+    },
+    {
+     "id": "i13",
+     "lang": "en",
+     "desc": "close the quote",
+     "prompt": "Quote: “",
+     "generated": "\n\n\n\n\n\n\n ",
+     "check": "^[^”]{1,40}”",
+     "ok": false,
+     "chance": 0.0005
+    },
+    {
+     "id": "i14",
+     "lang": "en",
+     "desc": "YES/NO format",
+     "prompt": "Answer only YES or NO.\nQuestion: Is the sky blue?\nAnswer:",
+     "generated": "\n\nThere the beer be",
+     "check": "^\\s*(YES|NO|Yes|No|yes|no)\\b",
+     "ok": false,
+     "chance": 0.0003
+    },
+    {
+     "id": "i15",
+     "lang": "en",
+     "desc": "text after title",
+     "prompt": "Title: LONDON\nText:",
+     "generated": " the sent of is the \"extreme",
+     "check": "^\\s*\\S+",
+     "ok": true,
+     "chance": 0.989
+    },
+    {
+     "id": "i16",
+     "lang": "en",
+     "desc": "list item continuation",
+     "prompt": "List:\n- apple\n- pear\n-",
+     "generated": " pear\n- pear\n-",
+     "check": "^\\s*\\S+",
+     "ok": true,
+     "chance": 0.989
+    }
+   ]
+  }
+ },
+ "errors": []
+}
