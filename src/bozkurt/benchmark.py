@@ -2,7 +2,7 @@
 
 Varsayilan profil: base fp, seq2048, b32 (kanonik egitim tarifi).
 Eski cok sayidaki colab_*_bench betigi bu tek API uzerinde toplandi;
-deney matrisleri scripts/colab_bench.py'den kosulur.
+deney matrisleri scripts/gpu_bench_protocol.py'den kosulur.
 """
 
 import argparse

@@ -11,8 +11,8 @@ puanlar kural tabanlı metriklerden gelir: BPB/NLL, çift tercihi, beklenen ceva
 anahtarı eşleşmesi, tekrar/entropi/sıkıştırma oranları, bağlam erişim kontrolü,
 Türkçe ek uyumu ve biçim regex'leri.
 
-v1 (`scripts/bench_vllm/`) çalışır durumda ve **değiştirilmedi**; bu dizin
-bağımsız bir v2'dir.
+v1 (`scripts/bench_vllm/`) repo'dan kaldırıldı (2026-12); bu dizin tek
+benchmark sürümüdür. Aşağıdaki "v1'e göre" tablosu tarihsel karşılaştırmadır.
 
 ## v1'e göre ne değişti
 

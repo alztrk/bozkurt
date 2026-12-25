@@ -199,7 +199,7 @@ class ModelConfig:
         """Yinelemeli derinlik: benzersiz bloklar loop_count kez calisir.
 
         Parametre sayisi benzersiz bloklarla hesaplanir; etkin derinlik
-        cache/hesap uzunlugunu belirler (bkz. research/looped-transformer.md).
+        cache/hesap uzunlugunu belirler (bkz. archive/research/looped-transformer.md).
         """
         return self.n_layers * self.loop_count
 
@@ -348,7 +348,7 @@ def get_hlt_config(
     latent_rope_dim: int = 32,
     n_kv_heads: int = 2,
 ) -> ModelConfig:
-    """Hibrit Latent-Ternary (HLT) preset'i (bkz. research/perfect-structure.md).
+    """Hibrit Latent-Ternary (HLT) preset'i (bkz. archive/research/perfect-structure.md).
 
     Pencere katmanlari GQA + sliding window, global katmanlar latent KV.
     global_layer_interval=3 ile 13 katmanda 9 pencere + 4 global katman olur.

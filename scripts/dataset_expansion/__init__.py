@@ -1,1 +1,1 @@
-"""Dataset expansion: programatik sentetik uretim + kalite kapilari (bkz. docs/dataset-expansion.md)."""
+"""Dataset expansion: programatik sentetik uretim + kalite kapilari (bkz. archive/docs/dataset-expansion.md)."""

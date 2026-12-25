@@ -200,9 +200,22 @@ def find_native(name: str) -> Path | None:
 
 # ------------------------------------------------------------------ ana akis
 
-def classify(text: str, lang: str) -> str:
-    from download_corpus import CULTURE_KEYWORDS, HISTORY_KEYWORDS, contains_keyword
+HISTORY_KEYWORDS = {
+    "tr": ["tarih", "savaş", "imparatorluk", "osmanlı", "cumhuriyetin kuruluş", "yüzyıl", "dönem", "krallık", "fetih", "antlaşma"],
+    "en": ["history", "war", "empire", "century", "kingdom", "battle", "treaty", "ancient", "dynasty"],
+}
+CULTURE_KEYWORDS = {
+    "tr": ["edebiyat", "roman", "şiir", "sanat", "müzik", "sinema", "tiyatro", "gelenek", "halk", "ressam", "yazar"],
+    "en": ["literature", "novel", "poetry", "art", "music", "film", "theatre", "theater", "tradition", "painter", "writer"],
+}
 
+
+def contains_keyword(text: str, keywords: list[str]) -> bool:
+    lowered = text.lower()
+    return any(keyword in lowered for keyword in keywords)
+
+
+def classify(text: str, lang: str) -> str:
     head = text[:4000]
     if contains_keyword(head, HISTORY_KEYWORDS.get(lang, [])):
         return "history"

@@ -17,3 +17,9 @@ colab/dist/
 runs/P2*/
 runs/P3*/
 
+# Arsiv dokumantalari: docs/ + research/ icerigi archive/'a tasindi (history rewrite)
+/archive/
+
+# VM egitim loglari (colab_train)
+scripts/colab_train/*.log
+

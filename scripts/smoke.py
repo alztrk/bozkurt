@@ -1,6 +1,15 @@
-"""Uctan uca sentetik hat smoke testi: filtre -> tokenizer -> egitim -> ornek.
+"""Ortam + forward + uctan uca smoke testleri (birlesik giris noktasi).
 
-Kullanim: .venv\\Scripts\\python.exe scripts\\e2e_smoke.py [--work DIR]
+check-env : venv, torch, CUDA ve tek bir GPU islemi dogrular (eski check_env.py)
+forward   : 50M modelle tek adimlik egitim smoke testi, rastgele tokenlar (eski smoke_forward.py)
+e2e       : filtre -> tokenizer -> egitim -> degerlendirme -> ornek sentetik hat (eski e2e_smoke.py)
+
+Kullanim:
+    python scripts/smoke.py             # uc asamayi da sirayla kosar
+    python scripts/smoke.py check-env   # yalnizca ortam kontrolu
+    python scripts/smoke.py forward     # yalnizca forward smoke
+    python scripts/smoke.py e2e [--work DIR]
+
 Rust binary'leri native/target/release altinda degilse cargo build yapar.
 """
 
@@ -25,6 +34,70 @@ EN_PARAS = [
 ]
 
 
+# ------------------------------------------------------------------ check-env
+
+def check_env() -> int:
+    """Ortam kontrolu: venv, torch, CUDA ve tek bir GPU islemi dogrular."""
+    import numpy as np
+    import torch
+
+    print(f"python : {sys.version.split()[0]} ({sys.executable})")
+    print(f"numpy  : {np.__version__}")
+    print(f"torch  : {torch.__version__}")
+    print(f"cuda   : {torch.cuda.is_available()}")
+    if not torch.cuda.is_available():
+        print("UYARI: CUDA yok — CPU-only torch kurulu olabilir "
+              "(Windows'ta PyTorch indeksinden cu128 kurulumu gerekir).")
+        return 2
+    props = torch.cuda.get_device_properties(0)
+    print(f"gpu    : {props.name} | SM {props.major}.{props.minor} | "
+          f"{props.total_memory / 1024**3:.1f} GiB")
+    x = torch.randn(1024, 1024, device="cuda")
+    y = (x @ x).sum().item()
+    print(f"gpu matmul kontrol: {y:.3f} (sonlu={y == y and abs(y) != float('inf')})")
+    print("OK: ortam saglam.")
+    return 0
+
+
+# -------------------------------------------------------------------- forward
+
+def forward_smoke() -> None:
+    """50M modelle tek adimlik egitim smoke testi (rastgele tokenlar)."""
+    import torch
+    from torch.nn import functional as F
+
+    from bozkurt.config import get_model_config
+    from bozkurt.model.transformer import CausalTransformer
+
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    config = get_model_config("50m")
+    model = CausalTransformer(config).to(device)
+    print(f"device={device} params={model.parameter_count():,}")
+
+    torch.manual_seed(0)
+    ids = torch.randint(0, config.vocab_size, (1, 64), device=device)
+    ctx = torch.autocast(device, dtype=torch.bfloat16) if device == "cuda" else _null()
+    with ctx:
+        logits = model(ids)
+        loss = F.cross_entropy(logits[:, :-1].reshape(-1, config.vocab_size), ids[:, 1:].reshape(-1))
+    loss.backward()
+    grad_ok = all(
+        p.grad is None or torch.isfinite(p.grad).all()
+        for p in model.parameters()
+    )
+    print(f"logits={tuple(logits.shape)} loss={loss.item():.4f} grads_finite={grad_ok}")
+
+
+class _null:
+    def __enter__(self):
+        return None
+
+    def __exit__(self, *args):
+        return False
+
+
+# ------------------------------------------------------------------------ e2e
+
 def find_binary(name: str) -> Path:
     for candidate_name in (name, name + ".exe"):
         path = ROOT / "native" / "target" / "release" / candidate_name
@@ -46,11 +119,8 @@ def run(cmd: list[str]) -> None:
     subprocess.run(cmd, check=True)
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Uctan uca sentetik hat smoke testi.")
-    parser.add_argument("--work", type=Path, default=Path(tempfile.mkdtemp(prefix="bozkurt-e2e-")))
-    args = parser.parse_args()
-    work = args.work
+def e2e_smoke(work: Path) -> int:
+    """Uctan uca sentetik hat smoke testi: filtre -> tokenizer -> egitim -> ornek."""
     raw = work / "raw"
     raw.mkdir(parents=True, exist_ok=True)
 
@@ -106,6 +176,28 @@ def main() -> int:
     print("ornek uretim:", text[:80].replace("\n", " "))
     print("E2E OK ->", work)
     return 0
+
+
+# ----------------------------------------------------------------------- main
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("which", nargs="?", default="all",
+                        choices=["all", "check-env", "forward", "e2e"],
+                        help="kosurulacak asama (varsayilan: hepsi)")
+    parser.add_argument("--work", type=Path, default=None,
+                        help="e2e icin calisma dizini (varsayilan: gecici)")
+    args = parser.parse_args()
+
+    rc = 0
+    if args.which in ("all", "check-env"):
+        rc |= check_env()
+    if args.which in ("all", "forward"):
+        forward_smoke()
+    if args.which in ("all", "e2e"):
+        work = args.work or Path(tempfile.mkdtemp(prefix="bozkurt-e2e-"))
+        rc |= e2e_smoke(work)
+    return rc
 
 
 if __name__ == "__main__":

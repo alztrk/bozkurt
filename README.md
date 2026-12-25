@@ -7,7 +7,7 @@ modelleri ailesi (50M–1B parametre). Model, tokenizer, veri filtresi,
 alt küme seçimi ve paketleme dahil her bileşeniyle baştan yazıldı;
 veri hattının kritik araçları **Rust**, model ve eğitim **Python/PyTorch**.
 
-Makale taslağı: [`docs/paper.md`](docs/paper.md) ·
+Makale taslağı: [`archive/docs/paper.md`](archive/docs/paper.md) ·
 Proje günlüğü: [`docs/proje.md`](docs/proje.md)
 
 ## Öne çıkan sonuçlar
@@ -62,7 +62,8 @@ python -m bozkurt.train \
 ```
 
 Tam tarif (5B token, 100 tok/parametre) ve 150M varyantı için
-`docs/paper.md` §3.4 ve `scripts/colab_run_v4.py` / `colab_run_v5.py`
+`archive/docs/paper.md` §3.4 ve `scripts/colab_train/vm_setup.py`
+(VM eğitim tarifi; `TRAIN_MODEL_SIZE`/`TRAIN_STEPS` ortam değişkenleri)
 betiklerine bakınız.
 
 ## Veri hattı (Rust)
@@ -76,8 +77,8 @@ betiklerine bakınız.
 | `fertility` | token/kelime sayımı |
 | `classify_append` | anahtar-kelime kategori ekleme |
 
-Derlem: 9,09B token (TR 2,55B / EN 6,54B). Kaynaklar ve lisanslar:
-[`docs/paper.md`](docs/paper.md) §3.2 tablosu.
+Derlem: 20,25B token (TR 10,15B / EN 10,10B). Kaynaklar ve lisanslar:
+[`archive/docs/paper.md`](archive/docs/paper.md) §3.2 tablosu.
 
 ## Değerlendirme
 
@@ -87,7 +88,7 @@ python scripts/eval_categories.py checkpoints/bozkurt-50m-v4-bf16.pt \
 python scripts/ref_benchmark.py eval      # bits/byte + TR gramer + üretim
 python scripts/plot_curves.py --validation-only \
     --run "v4=checkpoints/bozkurt-50m-v4.metrics.jsonl" \
-    --out docs/figs/validation.png
+    --out archive/docs/figs/validation.png
 ```
 
 ## Lisans
@@ -105,6 +106,6 @@ değerlendirilmelidir.
   author = {Öztürk, Alican and Süzer, Mehmet Arda},
   title  = {Bozkurt: Tek GPU ile Sıfırdan İki Dilli Küçük Dil Modelleri},
   year   = {2026},
-  note   = {Makale taslağı: docs/paper.md}
+  note   = {Makale taslağı: archive/docs/paper.md}
 }
 ```

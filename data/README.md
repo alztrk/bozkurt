@@ -14,13 +14,15 @@ Bu dizindeki dosyalar `.gitignore` ile dışarıda tutulur; yalnızca bu README 
 - Lisans kuralı: yalnızca **MIT** (HF kartı `license: mit`).
 - Diller: Türkçe ve İngilizce, token sayısı eşit hedefleniyor.
 - Kategoriler: kod, matematik, tarih, kültür.
-- Ayrıntılı plan ve doğrulanmış aday listesi: `research/corpus-plan.md`
+- Ayrıntılı plan ve doğrulanmış aday listesi: `archive/research/corpus-plan.md`
   (2026-12-13 HF API doğrulaması).
 - Etkin kaynaklar: `openai/gsm8k`, `EleutherAI/hendrycks_math`,
   `berhaan/Turkish-gsm8k`, `NumanKaanKaratas/turkish-sentences` (MIT);
   istisna onaylı: Wikipedia TR/EN (CC BY-SA), The Stack (izin-veren içerik,
-  kapılı), Fine-News TR (lisans etiketsiz). Ayrıntılar: `research/corpus-plan.md`.
-- İndirme: `scripts/download_corpus.py` (`requirements-corpus.txt` kurulumu gerekir).
+  kapılı), Fine-News TR (lisans etiketsiz). Ayrıntılar: `archive/research/corpus-plan.md`.
+- İndirme: `scripts/dataset_expansion/ingest.py` (HF dataset akışı) ve
+  `scripts/dataset_expansion/scrape.py` (web); `requirements-corpus.txt`
+  kurulumu gerekir.
 
 Dil etiketi: filtre adımı her kabul edilen kayda `tr`/`en` etiketi üretir
 (`language_manifest.csv`); ham dosyalar tek başına dil bilgisi taşımaz.

@@ -3,12 +3,12 @@
 Kullanım:
     python scripts/plot_curves.py \\
         --run "v4 (50M)=checkpoints/bozkurt-50m-v4.metrics.jsonl" \\
-        --out docs/figs/v5-loss-curve.png --title "v5 (150M) eğitim kayıp eğrisi"
+        --out archive/docs/figs/v5-loss-curve.png --title "v5 (150M) eğitim kayıp eğrisi"
 
     python scripts/plot_curves.py --validation-only \\
         --run "v3=checkpoints/bozkurt-50m-v3.metrics.jsonl" \\
         --run "v4=checkpoints/bozkurt-50m-v4.metrics.jsonl" \\
-        --out docs/figs/all-runs-validation.png
+        --out archive/docs/figs/all-runs-validation.png
 """
 
 import argparse

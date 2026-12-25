@@ -1,6 +1,6 @@
 //! Bozkurt veri hatti ortak kutuphanesi.
 //!
-//! Format sozlesmesi: docs/btid-format.md (BTID v2).
+//! Format sozlesmesi: archive/docs/btid-format.md (BTID v2).
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fs;
@@ -554,7 +554,7 @@ fn split_raw_spans(bytes: &[u8]) -> Vec<(usize, usize)> {
 }
 
 // ---------------------------------------------------------------------------
-// Tokenizer (bkz. docs/btid-format.md)
+// Tokenizer (bkz. archive/docs/btid-format.md)
 // ---------------------------------------------------------------------------
 
 pub const BOS_ID: u16 = 256;

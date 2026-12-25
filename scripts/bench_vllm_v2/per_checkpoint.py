@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 REPO = Path("/mnt/d/projects/bozkurt")
-CKPT_REPO = "alztrk/bozkurt-50m-mid-v2"
+CKPT_REPO = os.environ.get("CKPT_REPO", "alztrk/bozkurt-50m-mid-v2")
 WORK = REPO / "checkpoints/bench_vllm_v2"
 OUT = REPO / "runs/bench_vllm_v2"
 STATE = WORK / "processed.txt"

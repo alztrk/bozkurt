@@ -1,4 +1,4 @@
-"""Staging koleksiyonunu merge öncesi doğrular (docs/v6-corpus-integration.md).
+"""Staging koleksiyonunu merge öncesi doğrular (archive/docs/v6-corpus-integration.md).
 
 Kontroller:
 - Her BTID shard: magic/sürüm, çift bayt boyu, token < vocab_size,

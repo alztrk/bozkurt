@@ -22,8 +22,8 @@ def load_script(name: str):
 
 class PackTests(unittest.TestCase):
     def test_roundtrip_preserves_tokens(self) -> None:
-        pack_mod = load_script("pack_dataset")
-        unpack_mod = load_script("unpack_dataset")
+        pack_mod = load_script("btid_pack")
+        unpack_mod = load_script("btid_pack")
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "tokenized"
             source.mkdir()

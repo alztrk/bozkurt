@@ -5,7 +5,7 @@
 
 Kullanim:
   python scripts/dataset_expansion/final_token_audit.py --vocab <vocab> \
-      --staging data/dataset_expansion --out docs/...json [--workers 8]
+      --staging data/dataset_expansion --out archive/docs/...json [--workers 8]
 """
 
 from __future__ import annotations

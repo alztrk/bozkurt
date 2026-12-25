@@ -47,23 +47,6 @@ class TransientMirrorTests(unittest.TestCase):
         self.assertFalse(_is_transient_mirror_dir(Path("data/mirror")))
 
 
-class SyntheticMathTests(unittest.TestCase):
-    def test_generated_items_verify_and_dedup(self) -> None:
-        import sys
-        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-        from gen_synthetic_math import eval_patterns, generate, verify_item
-
-        banned = eval_patterns()
-        for lang in ("tr", "en"):
-            docs = generate(lang, 300, 42, set(), banned)
-            self.assertEqual(len(docs), 300)
-            self.assertEqual(len(set(docs)), 300)
-            lowered = [d.lower() for d in docs]
-            for pattern in banned:
-                self.assertFalse(any(pattern.lower() in d for d in lowered),
-                                 msg=f"kontaminasyon: {pattern!r}")
-
-
 @unittest.skipUnless(VOCAB_PATH.exists(), "yerel vocab yok (CI'da atlanir)")
 class MaskedValidationIntegrationTests(unittest.TestCase):
     def test_masked_validation_loss_decreases(self) -> None:

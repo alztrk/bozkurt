@@ -1,4 +1,4 @@
-"""BTID v2 shard okuyucusu (bkz. docs/btid-format.md)."""
+"""BTID v2 shard okuyucusu (bkz. archive/docs/btid-format.md)."""
 
 import gc
 import struct
