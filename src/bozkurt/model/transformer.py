@@ -135,6 +135,7 @@ class CausalTransformer(nn.Module):
         logits_to_keep: int | None = None,
         static_cache: StaticKVCache | None = None,
         attention_mask: Tensor | None = None,
+        return_hidden: bool = False,
     ) -> Tensor | tuple[Tensor, Cache | StaticKVCache]:
         if input_ids.ndim != 2:
             raise ValueError("input_ids [batch, sequence] biciminde olmali")
@@ -175,10 +176,21 @@ class CausalTransformer(nn.Module):
                 input_ids.shape[0], 1, 1, seq_len
             )
 
+        if return_hidden and (
+            past_key_values is not None
+            or static_cache is not None
+            or use_cache
+            or logits_to_keep is not None
+        ):
+            raise ValueError(
+                "return_hidden yalnizca cachesiz ve logits_to_keep olmayan forward'da desteklenir"
+            )
         hidden, presents = self._run_trunk(
             input_ids, past_key_values, past_len, use_cache, static_cache,
             key_padding_mask,
         )
+        if return_hidden:
+            return hidden
         if logits_to_keep is not None:
             hidden = hidden[:, -logits_to_keep:, :]
         logits = self._logits_from_hidden(hidden)

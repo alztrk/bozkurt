@@ -12,12 +12,15 @@ import pickle
 import random
 import sys
 import time
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 import numpy as np
 import torch
+import torch.distributed as dist
 from torch.nn import functional as F
+from torch.nn.parallel import DistributedDataParallel as DDP
 
 from bozkurt.config import (
     MODEL_SIZES,
@@ -81,6 +84,7 @@ class TrainSettings:
     prefetch_batches: int = 0
     data_engine: str = "python"
     vocab: Path | None = None
+    validation_data_dir: Path | None = None
     index_manifest: Path | None = None
     checkpoint_format: str = "torch"
     profile: bool = False
@@ -89,6 +93,7 @@ class TrainSettings:
     checkpoint_mirror_keep: int = 3
     auto_resume: bool = False
     resume: Path | None = None
+    resume_allow_batch_change: bool = False
     init_from: Path | None = None
     metrics_path: Path | None = None
     # LR zamanlamasi (varsayilan mevcut davranis: cosine).
@@ -522,6 +527,66 @@ class MetricsWriter:
             handle.write(json.dumps(record) + "\n")
 
 
+class _NullMetricsWriter:
+    def write(self, record: dict) -> None:
+        return None
+
+
+@dataclass(frozen=True, slots=True)
+class _DistContext:
+    enabled: bool
+    rank: int
+    local_rank: int
+    world_size: int
+    is_main: bool
+    device: torch.device
+    owns_group: bool
+
+
+def _setup_distributed(device_str: str) -> _DistContext:
+    world_size = int(os.environ.get("WORLD_SIZE", "1"))
+    if world_size <= 1:
+        return _DistContext(
+            enabled=False,
+            rank=0,
+            local_rank=0,
+            world_size=1,
+            is_main=True,
+            device=torch.device(device_str),
+            owns_group=False,
+        )
+    rank = int(os.environ.get("RANK", "0"))
+    local_rank = int(os.environ.get("LOCAL_RANK", str(rank)))
+    requested = torch.device(device_str)
+    if requested.type == "cuda":
+        if not torch.cuda.is_available():
+            raise RuntimeError("DDP CUDA istendi ama CUDA kullanilamiyor")
+        torch.cuda.set_device(local_rank)
+        device = torch.device(f"cuda:{local_rank}")
+        backend = "nccl"
+    else:
+        device = torch.device("cpu")
+        backend = "gloo"
+    owns_group = False
+    if not dist.is_initialized():
+        dist.init_process_group(backend=backend, init_method="env://")
+        owns_group = True
+    return _DistContext(
+        enabled=True,
+        rank=rank,
+        local_rank=local_rank,
+        world_size=world_size,
+        is_main=(rank == 0),
+        device=device,
+        owns_group=owns_group,
+    )
+
+
+def _teardown_distributed(ctx: _DistContext) -> None:
+    if ctx.owns_group and dist.is_initialized():
+        dist.destroy_process_group()
+
+
 def _encode_state(value) -> torch.Tensor:
     """Pickle'lanmis durumu safetensors'a sigacak uint8 tensor'a cevirir."""
     blob = pickle.dumps(value)
@@ -559,6 +624,10 @@ def _save_checkpoint(path: Path, payload: dict, safetensors: bool = False) -> No
         "train_settings": payload["train_settings"],
         "batcher_rng_state": _encode_state(payload["batcher_rng_state"]),
     }
+    if payload.get("batcher_rng_states_by_rank") is not None:
+        meta["batcher_rng_states_by_rank"] = _encode_state(
+            payload["batcher_rng_states_by_rank"]
+        )
     save_checkpoint(
         path, model=payload["model"], optimizer=payload["optimizer"], rng=rng, meta=meta
     )
@@ -587,6 +656,10 @@ def _load_checkpoint(path: Path, device) -> dict:
         payload["rng_python"] = _decode_state(rng["python"])
         payload["rng_cuda"] = rng.get("cuda")
         payload["batcher_rng_state"] = _decode_state(payload["batcher_rng_state"])
+        if payload.get("batcher_rng_states_by_rank") is not None:
+            payload["batcher_rng_states_by_rank"] = _decode_state(
+                payload["batcher_rng_states_by_rank"]
+            )
         return payload
     return torch.load(path, map_location=device, weights_only=True)
 
@@ -691,18 +764,27 @@ def _resolve_config(settings: TrainSettings) -> ModelConfig:
 
 
 def train(settings: TrainSettings) -> Path:
+    dist_ctx = _setup_distributed(settings.device)
+    try:
+        return _train_impl(settings, dist_ctx)
+    finally:
+        _teardown_distributed(dist_ctx)
+
+
+def _train_impl(settings: TrainSettings, dist_ctx: _DistContext) -> Path:
     if settings.resume is not None and settings.init_from is not None:
         raise ValueError("--resume ve --init-from birlikte kullanilamaz")
     if (settings.auto_resume and settings.resume is None
             and settings.init_from is None):
+        if dist_ctx.is_main and not settings.output.exists() and settings.checkpoint_mirror_dir is not None:
+            # Birincil kayip (oturum sonu): checksum-dogrulamali en yeni ayna.
+            _restore_latest_valid_mirror(
+                settings.output, settings.checkpoint_mirror_dir)
+        if dist_ctx.enabled:
+            dist.barrier()
         if settings.output.exists():
             # Atomik yazim sayesinde mevcut dosya ya tam eski ya tam yeni checkpoint'tir.
             settings = replace(settings, resume=settings.output)
-        elif settings.checkpoint_mirror_dir is not None:
-            # Birincil kayip (oturum sonu): checksum-dogrulamali en yeni ayna.
-            if _restore_latest_valid_mirror(
-                    settings.output, settings.checkpoint_mirror_dir) is not None:
-                settings = replace(settings, resume=settings.output)
     if settings.steps < 1 or settings.batch_size < 1:
         raise ValueError("steps/batch_size pozitif olmali")
     if settings.lr_schedule not in LR_SCHEDULES:
@@ -733,10 +815,10 @@ def train(settings: TrainSettings) -> Path:
             settings,
             seq_eval_lengths=tuple(dict.fromkeys(int(x) for x in settings.seq_eval_lengths)),
         )
-    random.seed(settings.seed)
-    np.random.seed(settings.seed)
-    torch.manual_seed(settings.seed)
-    device = torch.device(settings.device)
+    random.seed(settings.seed + dist_ctx.rank)
+    np.random.seed(settings.seed + dist_ctx.rank)
+    torch.manual_seed(settings.seed + dist_ctx.rank)
+    device = dist_ctx.device
     if settings.precision == "bf16" and device.type != "cuda":
         # CPU autocast bf16 destekler; sorun degil, yine de logla.
         pass
@@ -770,10 +852,25 @@ def train(settings: TrainSettings) -> Path:
                 f"indeks manifesindeki tokenizer fingerprint ({manifest_fp}) veriyle uyusmuyor "
                 f"({shards[0].fingerprint})"
             )
-    train_shards, validation_shards = split_train_validation(shards)
-    if not validation_shards:
-        validation_shards = [shards[-1]]
-        train_shards = shards[:-1] or shards
+    if settings.validation_data_dir is not None:
+        train_shards = shards
+        validation_shards = load_shards(
+            settings.validation_data_dir, expected_fingerprint=shards[0].fingerprint
+        )
+        if not validation_shards:
+            raise ValueError(
+                f"validasyon veri dizininde .btok bulunamadi: {settings.validation_data_dir}"
+            )
+    else:
+        train_shards, validation_shards = split_train_validation(shards)
+        if not validation_shards:
+            if len(shards) <= 2:
+                raise ValueError(
+                    "yalnizca 2 veya daha az shard var; otomatik bolme veri kaybina "
+                    "yol acacagi icin --validation-data belirtin"
+                )
+            validation_shards = [shards[-1]]
+            train_shards = shards[:-1] or shards
 
     config = _resolve_config(settings)
     if loaded_vocab is not None and loaded_vocab.total_size != config.vocab_size:
@@ -882,6 +979,7 @@ def train(settings: TrainSettings) -> Path:
     tokens_processed = 0
     restored_batcher_state = None
     restored_phase_index = 0
+    resume_overrides: dict[str, dict[str, object]] = {}
     if settings.resume is not None:
         payload = _load_checkpoint(settings.resume, device)
         saved_config = ModelConfig(**payload["config"])
@@ -891,12 +989,61 @@ def train(settings: TrainSettings) -> Path:
         if expected_fp is not None and shards and expected_fp != shards[0].fingerprint:
             raise ValueError("resume tokenizer fingerprint'i mevcut veriyle uyusmuyor")
         saved_settings = payload.get("train_settings") or {}
-        for field in ("batch_size", "gradient_accumulation", "warmup_steps",
-                      "learning_rate", "seed", "optimizer_name", "muon_ns",
-                      "weight_decay", "lr_schedule", "seq_schedule", "seq_batch_mode"):
+        saved_world_size = int(saved_settings.get("world_size", 1))
+        saved_global_batch = (
+            int(saved_settings["batch_size"])
+            * int(saved_settings["gradient_accumulation"])
+            * saved_world_size
+            if ("batch_size" in saved_settings and "gradient_accumulation" in saved_settings)
+            else None
+        )
+        current_global_batch = (
+            settings.batch_size * settings.gradient_accumulation * dist_ctx.world_size
+        )
+        batch_changed = (
+            saved_global_batch is not None and saved_global_batch != current_global_batch
+        )
+        if batch_changed and not settings.resume_allow_batch_change:
+            raise ValueError(
+                f"resume global batch uyumsuzlugu: kayitli={saved_global_batch} "
+                f"(bs={saved_settings['batch_size']}, ga={saved_settings['gradient_accumulation']}, "
+                f"ws={saved_world_size}), mevcut={current_global_batch} "
+                f"(bs={settings.batch_size}, ga={settings.gradient_accumulation}, "
+                f"ws={dist_ctx.world_size}); degistirmek icin --resume-allow-batch-change verin"
+            )
+        override_allowed = {
+            "learning_rate", "warmup_steps", "lr_schedule", "weight_decay",
+        }
+        for field in ("warmup_steps", "learning_rate", "seed", "optimizer_name",
+                      "muon_ns", "weight_decay", "lr_schedule", "seq_schedule",
+                      "seq_batch_mode"):
             if field in saved_settings and saved_settings[field] != getattr(settings, field):
-                raise ValueError(f"resume ayar uyumsuzlugu: {field}")
-        restored_batcher_state = payload.get("batcher_rng_state")
+                if settings.resume_allow_batch_change and field in override_allowed:
+                    resume_overrides[field] = {
+                        "old": saved_settings[field],
+                        "new": getattr(settings, field),
+                    }
+                else:
+                    raise ValueError(f"resume ayar uyumsuzlugu: {field}")
+        if batch_changed:
+            resume_overrides["global_batch_size"] = {
+                "old": saved_global_batch,
+                "new": current_global_batch,
+            }
+            resume_overrides["world_size"] = {
+                "old": saved_world_size,
+                "new": dist_ctx.world_size,
+            }
+        saved_rank_states = payload.get("batcher_rng_states_by_rank")
+        if (
+            isinstance(saved_rank_states, list)
+            and len(saved_rank_states) == dist_ctx.world_size
+        ):
+            restored_batcher_state = saved_rank_states[dist_ctx.rank]
+        elif dist_ctx.is_main:
+            restored_batcher_state = payload.get("batcher_rng_state")
+        else:
+            restored_batcher_state = None
         restored_phase_index = int(saved_settings.get("seq_phase_index", 0))
         model.load_state_dict(payload["model"])
         optimizer.load_state_dict(payload["optimizer"])
@@ -907,10 +1054,19 @@ def train(settings: TrainSettings) -> Path:
         tokens_processed = int(payload["tokens_processed"])
         random.setstate(payload["rng_python"])
         torch.set_rng_state(payload["rng_torch"].cpu())
-        if device.type == "cuda" and "rng_cuda" in payload:
+        if device.type == "cuda" and payload.get("rng_cuda") is not None:
             states = payload["rng_cuda"]
-            torch.cuda.set_rng_state_all(
-                [s.cpu() if isinstance(s, torch.Tensor) else s for s in states])
+            if isinstance(states, torch.Tensor):
+                torch.cuda.set_rng_state(states.cpu(), device)
+            elif dist_ctx.enabled:
+                picked = states[min(dist_ctx.local_rank, len(states) - 1)]
+                torch.cuda.set_rng_state(
+                    picked.cpu() if isinstance(picked, torch.Tensor) else picked, device
+                )
+            else:
+                torch.cuda.set_rng_state_all(
+                    [s.cpu() if isinstance(s, torch.Tensor) else s for s in states]
+                )
     elif settings.init_from is not None:
         payload = _load_checkpoint(settings.init_from, device)
         saved = payload["config"]
@@ -930,6 +1086,15 @@ def train(settings: TrainSettings) -> Path:
             if settings.compile_mode
             else torch.compile(model)
         )
+    ddp_model: DDP | None = None
+    if dist_ctx.enabled:
+        ddp_kwargs = (
+            {"device_ids": [dist_ctx.local_rank], "output_device": dist_ctx.local_rank}
+            if device.type == "cuda"
+            else {}
+        )
+        ddp_model = DDP(model, **ddp_kwargs)
+        model = ddp_model
     fused_ce_fn = None
     compiled_trunk = None
     if settings.fused_ce and config.final_logit_softcap is not None:
@@ -949,7 +1114,7 @@ def train(settings: TrainSettings) -> Path:
                 "fused CE icin liger-kernel gerekli (Linux/Colab): "
                 "pip install -r requirements-corpus.txt"
             ) from error
-        if settings.compile_model:
+        if settings.compile_model and not dist_ctx.enabled:
             def compiled_trunk_fn(ids: torch.Tensor) -> torch.Tensor:
                 return raw_model._run_trunk(ids, None, 0, False, None)[0]
 
@@ -960,11 +1125,11 @@ def train(settings: TrainSettings) -> Path:
             )
 
     metrics_path = settings.metrics_path or settings.output.with_suffix(".metrics.jsonl")
-    metrics = MetricsWriter(metrics_path)
+    metrics = MetricsWriter(metrics_path) if dist_ctx.is_main else _NullMetricsWriter()
 
     mirror_executor = None
     mirror_failures: list[str] = []
-    if settings.checkpoint_mirror_dir is not None:
+    if dist_ctx.is_main and settings.checkpoint_mirror_dir is not None:
         from concurrent.futures import ThreadPoolExecutor
 
         if _is_transient_mirror_dir(settings.checkpoint_mirror_dir):
@@ -1067,10 +1232,18 @@ def train(settings: TrainSettings) -> Path:
     )
 
     def _phase_seed(phase_index: int, phase_seq: int) -> int:
-        if seq_phases is None:
-            return settings.seed
-        # Faz basina deterministik akis; resume'da RNG durumu geri yuklenir.
-        return settings.seed + 1009 * phase_index + phase_seq
+        base = (
+            settings.seed
+            if seq_phases is None
+            # Faz basina deterministik akis; resume'da RNG durumu geri yuklenir.
+            else settings.seed + 1009 * phase_index + phase_seq
+        )
+        if not dist_ctx.enabled or dist_ctx.rank == 0:
+            return base
+        # Rank basina bagimsiz deterministik akis; tek-GPU checkpoint'ten coklu GPU'ya
+        # gecerken eski adimlarla ortusmeyi azaltmak icin adim ofseti eklenir.
+        step_offset = 7919 * start_step if restored_batcher_state is None else 0
+        return base + dist_ctx.rank * 1_000_003 + step_offset
 
     def _make_train_batcher(phase_index: int, phase_seq: int, phase_batch: int):
         seed = _phase_seed(phase_index, phase_seq)
@@ -1155,7 +1328,11 @@ def train(settings: TrainSettings) -> Path:
     metrics.write({
         "event": "run_start", "step": start_step, "model_size": settings.model_size,
         "config": asdict(config), "device": str(device),
+        "world_size": dist_ctx.world_size,
         "precision": settings.precision, "batch_size": settings.batch_size,
+        "global_batch_size": (
+            settings.batch_size * settings.gradient_accumulation * dist_ctx.world_size
+        ),
         "seed": settings.seed, "resume": bool(settings.resume),
         "init_from": bool(settings.init_from),
         "lr_schedule": settings.lr_schedule,
@@ -1165,7 +1342,18 @@ def train(settings: TrainSettings) -> Path:
         "embedding_scale": config.embedding_scale,
         "seq_schedule": settings.seq_schedule,
         "seq_batch_mode": settings.seq_batch_mode,
+        "validation_data_dir": (
+            str(settings.validation_data_dir)
+            if settings.validation_data_dir is not None
+            else None
+        ),
     })
+    if resume_overrides:
+        metrics.write({
+            "event": "resume_override",
+            "step": start_step,
+            "overrides": resume_overrides,
+        })
 
     def autocast_context():
         if settings.precision == "bf16":
@@ -1195,9 +1383,13 @@ def train(settings: TrainSettings) -> Path:
         # Validation: temsilci stream pencereleri, her olcumde ayni sabit tohumlu
         # orneklem (reset) - dokuman-baslangici yanliligi yok. Her uzunluk ayri
         # raporlanir; boylece sabit ve progressive kosular ayni olcutle karsilastirilir.
+        # DDP'de yalnizca rank 0 ham model uzerinden olcer; diger rankler barrier'da bekler.
+        if not dist_ctx.is_main:
+            dist.barrier()
+            return
         if schedule_free_active:
             optimizer.eval()  # dogrulama ortalama x agirliklariyla
-        model.eval()
+        raw_model.eval()
         measured: list[float] = []
         for length in validation_lengths:
             try:
@@ -1249,7 +1441,7 @@ def train(settings: TrainSettings) -> Path:
                                 softcap=config.final_logit_softcap,
                             )
                         else:
-                            logits = model(inputs)
+                            logits = raw_model(inputs)
                             loss = chunked_cross_entropy(logits, targets)
                     total_loss = total_loss + loss.detach()
             avg = float(total_loss.item()) / settings.eval_batches
@@ -1266,12 +1458,22 @@ def train(settings: TrainSettings) -> Path:
                 "event": "validation_mean", "step": step,
                 "validation_loss": mean_loss, "tokens_processed": tokens_processed,
             })
-        model.train()
+        raw_model.train()
         if schedule_free_active:
             optimizer.train()  # egitim y (gradyan) noktasindan surer
+        if dist_ctx.enabled:
+            dist.barrier()
 
-    def checkpoint_payload(step: int) -> dict:
-        return {
+    def _current_batcher_state():
+        return (
+            prefetch_consumed_state
+            if batch_queue is not None and prefetch_consumed_state is not None
+            else train_batcher._rng.bit_generator.state
+        )
+
+    def checkpoint_payload(step: int, batcher_states_by_rank: list | None = None) -> dict:
+        local_batcher_state = _current_batcher_state()
+        payload = {
             "model": raw_model.state_dict(),
             "optimizer": optimizer.state_dict(),
             "config": asdict(config),
@@ -1280,15 +1482,19 @@ def train(settings: TrainSettings) -> Path:
             "vocab_fingerprint": shards[0].fingerprint,
             "rng_python": random.getstate(),
             "rng_torch": torch.get_rng_state(),
-            "rng_cuda": torch.cuda.get_rng_state_all() if device.type == "cuda" else None,
-            "batcher_rng_state": (
-                prefetch_consumed_state
-                if batch_queue is not None and prefetch_consumed_state is not None
-                else train_batcher._rng.bit_generator.state
+            "rng_cuda": (
+                torch.cuda.get_rng_state(device)
+                if dist_ctx.enabled and device.type == "cuda"
+                else (torch.cuda.get_rng_state_all() if device.type == "cuda" else None)
             ),
+            "batcher_rng_state": local_batcher_state,
             "train_settings": {
                 "batch_size": settings.batch_size,
                 "gradient_accumulation": settings.gradient_accumulation,
+                "world_size": dist_ctx.world_size,
+                "global_batch_size": (
+                    settings.batch_size * settings.gradient_accumulation * dist_ctx.world_size
+                ),
                 "steps": settings.steps,
                 "warmup_steps": settings.warmup_steps,
                 "learning_rate": settings.learning_rate,
@@ -1305,19 +1511,33 @@ def train(settings: TrainSettings) -> Path:
                 "batcher_weights_version": 2,  # pencere-sayisi agirliklari (bkz. batcher)
             },
         }
+        if batcher_states_by_rank is not None:
+            payload["batcher_rng_states_by_rank"] = batcher_states_by_rank
+        return payload
 
     def save_checkpoint(step: int) -> None:
-        # Schedule-Free checkpoint'i eval (x = ortalama) agirliklariyla yazilir;
-        # state_dict tensorleri parametrelerle ayni bellegi paylastigi icin
-        # train() geri donusu yazimdan SONRA yapilir. Resume train() ile doner.
-        if schedule_free_active:
-            optimizer.eval()
-        try:
-            _save_checkpoint(settings.output, checkpoint_payload(step),
-                             safetensors=settings.checkpoint_format == "safetensors")
-        finally:
+        batcher_states_by_rank = None
+        if dist_ctx.enabled:
+            gathered: list = [None] * dist_ctx.world_size
+            dist.all_gather_object(gathered, _current_batcher_state())
+            batcher_states_by_rank = gathered
+        if dist_ctx.is_main:
+            # Schedule-Free checkpoint'i eval (x = ortalama) agirliklariyla yazilir;
+            # state_dict tensorleri parametrelerle ayni bellegi paylastigi icin
+            # train() geri donusu yazimdan SONRA yapilir. Resume train() ile doner.
             if schedule_free_active:
-                optimizer.train()
+                optimizer.eval()
+            try:
+                _save_checkpoint(
+                    settings.output,
+                    checkpoint_payload(step, batcher_states_by_rank=batcher_states_by_rank),
+                    safetensors=settings.checkpoint_format == "safetensors",
+                )
+            finally:
+                if schedule_free_active:
+                    optimizer.train()
+        if dist_ctx.enabled:
+            dist.barrier()
 
     # Kumülatif sonluluk bayraklari: senkron olmadan birikir, log/checkpoint'te tek seferde okunur.
     loss_ok = torch.ones((), device=device)
@@ -1328,7 +1548,7 @@ def train(settings: TrainSettings) -> Path:
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats()
     profiler = None
-    if settings.profile:
+    if dist_ctx.is_main and settings.profile:
         profiler = torch.profiler.profile(
             activities=[
                 torch.profiler.ProfilerActivity.CPU,
@@ -1378,7 +1598,7 @@ def train(settings: TrainSettings) -> Path:
                     module.anneal_t = anneal_t
         optimizer.zero_grad(set_to_none=True)
         micro_loss_sum = torch.zeros((), device=device)
-        for _ in range(settings.gradient_accumulation):
+        for micro_idx in range(settings.gradient_accumulation):
             _data_t0 = time.perf_counter()
             if batch_queue is not None:
                 queued = batch_queue.get()
@@ -1397,87 +1617,111 @@ def train(settings: TrainSettings) -> Path:
                 inputs, targets = batch
             inputs = inputs.to(device, non_blocking=non_blocking)
             targets = targets.to(device, non_blocking=non_blocking)
-            with autocast_context():
-                hidden_states = None
-                if fused_ce_fn is not None:
-                    if compiled_trunk is not None:
-                        hidden_states = compiled_trunk(inputs)
+            sync_context = (
+                ddp_model.no_sync()
+                if ddp_model is not None and micro_idx < settings.gradient_accumulation - 1
+                else nullcontext()
+            )
+            with sync_context:
+                with autocast_context():
+                    hidden_states = None
+                    if fused_ce_fn is not None:
+                        if compiled_trunk is not None:
+                            hidden_states = compiled_trunk(inputs)
+                        elif ddp_model is not None:
+                            hidden_states = model(inputs, return_hidden=True)
+                        else:
+                            hidden_states = raw_model.hidden_states(inputs)
+                        fused_targets = targets.reshape(-1)
+                        fused_kwargs = {}
+                        if completion_mask is not None:
+                            # ignore_index yalniz maskeli yolda gecer (eski Liger
+                            # surumlerinde standart yol birebir korunur).
+                            fused_targets = apply_completion_mask_targets(
+                                fused_targets, completion_mask.reshape(-1))
+                            fused_kwargs["ignore_index"] = -100
+                        loss = fused_ce_fn(
+                            hidden_states.reshape(-1, hidden_states.shape[-1]),
+                            raw_model.token_embedding.weight,
+                            fused_targets,
+                            **fused_kwargs,
+                        )
+                    elif settings.completion_only:
+                        hidden_states = (
+                            model(inputs, return_hidden=True)
+                            if ddp_model is not None
+                            else raw_model.hidden_states(inputs)
+                        )
+                        loss = chunked_cross_entropy_from_hidden(
+                            hidden_states, raw_model.token_embedding.weight, targets,
+                            softcap=config.final_logit_softcap, mask=completion_mask,
+                        )
+                    elif settings.mtp_weight > 0.0:
+                        hidden_states = (
+                            model(inputs, return_hidden=True)
+                            if ddp_model is not None
+                            else raw_model.hidden_states(inputs)
+                        )
+                        loss = chunked_cross_entropy_from_hidden(
+                            hidden_states, raw_model.token_embedding.weight, targets,
+                            softcap=config.final_logit_softcap,
+                        )
+                    elif settings.chunked_head:
+                        # Tam logits yerine parcali LM head + CE (Triton gerekmez).
+                        hidden_states = (
+                            model(inputs, return_hidden=True)
+                            if ddp_model is not None
+                            else raw_model.hidden_states(inputs)
+                        )
+                        loss = chunked_cross_entropy_from_hidden(
+                            hidden_states, raw_model.token_embedding.weight, targets,
+                            softcap=config.final_logit_softcap,
+                        )
                     else:
-                        hidden_states = raw_model.hidden_states(inputs)
-                    fused_targets = targets.reshape(-1)
-                    fused_kwargs = {}
-                    if completion_mask is not None:
-                        # ignore_index yalniz maskeli yolda gecer (eski Liger
-                        # surumlerinde standart yol birebir korunur).
-                        fused_targets = apply_completion_mask_targets(
-                            fused_targets, completion_mask.reshape(-1))
-                        fused_kwargs["ignore_index"] = -100
-                    loss = fused_ce_fn(
-                        hidden_states.reshape(-1, hidden_states.shape[-1]),
-                        raw_model.token_embedding.weight,
-                        fused_targets,
-                        **fused_kwargs,
-                    )
-                elif settings.completion_only:
-                    hidden_states = raw_model.hidden_states(inputs)
-                    loss = chunked_cross_entropy_from_hidden(
-                        hidden_states, raw_model.token_embedding.weight, targets,
-                        softcap=config.final_logit_softcap, mask=completion_mask,
-                    )
-                elif settings.mtp_weight > 0.0:
-                    hidden_states = raw_model.hidden_states(inputs)
-                    loss = chunked_cross_entropy_from_hidden(
-                        hidden_states, raw_model.token_embedding.weight, targets,
-                        softcap=config.final_logit_softcap,
-                    )
-                elif settings.chunked_head:
-                    # Tam logits yerine parcali LM head + CE (Triton gerekmez).
-                    hidden_states = raw_model.hidden_states(inputs)
-                    loss = chunked_cross_entropy_from_hidden(
-                        hidden_states, raw_model.token_embedding.weight, targets,
-                        softcap=config.final_logit_softcap,
-                    )
-                else:
-                    logits = model(inputs)
-                    loss = chunked_cross_entropy(logits, targets)
-                if settings.mtp_weight > 0.0 and hidden_states is not None:
-                    # MTP yardimci kaybi: baslik i, targets'te (i+1) kaydirili tokeni tahmin eder.
-                    aux_terms = []
-                    for head_index, head in enumerate(raw_model.mtp_heads):
-                        fut = head(hidden_states, raw_model.token_embedding.weight)
-                        if config.final_logit_softcap is not None:
-                            cap = config.final_logit_softcap
-                            fut = cap * torch.tanh(fut / cap)
-                        shift = head_index + 1
-                        if fut.shape[1] > shift:
-                            aux_terms.append(
-                                chunked_cross_entropy(fut[:, :-shift], targets[:, shift:])
-                            )
-                    if aux_terms:
-                        loss = loss + settings.mtp_weight * torch.stack(aux_terms).mean()
-            if settings.quant_snap > 0.0:
-                snap_terms = []
-                for module in raw_model.modules():
-                    if isinstance(module, QuantizedLinear):
-                        alpha = _row_alpha(module.weight.detach().float(), module.scheme)
-                        err = (module.weight.float() - module.quantized_weight()) / alpha
-                        snap_terms.append((err**2).mean())
-                if snap_terms:
-                    loss = loss + settings.quant_snap * torch.stack(snap_terms).mean()
-            (loss / settings.gradient_accumulation).backward()
+                        logits = model(inputs)
+                        loss = chunked_cross_entropy(logits, targets)
+                    if settings.mtp_weight > 0.0 and hidden_states is not None:
+                        # MTP yardimci kaybi: baslik i, targets'te (i+1) kaydirili tokeni tahmin eder.
+                        aux_terms = []
+                        for head_index, head in enumerate(raw_model.mtp_heads):
+                            fut = head(hidden_states, raw_model.token_embedding.weight)
+                            if config.final_logit_softcap is not None:
+                                cap = config.final_logit_softcap
+                                fut = cap * torch.tanh(fut / cap)
+                            shift = head_index + 1
+                            if fut.shape[1] > shift:
+                                aux_terms.append(
+                                    chunked_cross_entropy(fut[:, :-shift], targets[:, shift:])
+                                )
+                        if aux_terms:
+                            loss = loss + settings.mtp_weight * torch.stack(aux_terms).mean()
+                if settings.quant_snap > 0.0:
+                    snap_terms = []
+                    for module in raw_model.modules():
+                        if isinstance(module, QuantizedLinear):
+                            alpha = _row_alpha(module.weight.detach().float(), module.scheme)
+                            err = (module.weight.float() - module.quantized_weight()) / alpha
+                            snap_terms.append((err**2).mean())
+                    if snap_terms:
+                        loss = loss + settings.quant_snap * torch.stack(snap_terms).mean()
+                (loss / settings.gradient_accumulation).backward()
             micro_loss_sum = micro_loss_sum + loss.detach()
             loss_ok = loss_ok * torch.isfinite(loss.detach()).float()
-            tokens_processed += current_batch_size * current_seq_len
-            interval_tokens += current_batch_size * current_seq_len
+            step_tokens = current_batch_size * current_seq_len * dist_ctx.world_size
+            tokens_processed += step_tokens
+            interval_tokens += step_tokens
         grad_norm = torch.nn.utils.clip_grad_norm_(
-            model.parameters(), settings.max_grad_norm
+            raw_model.parameters(), settings.max_grad_norm
         )
         grad_ok = grad_ok * torch.isfinite(grad_norm).float()
         # P0 koruma: sonlu olmayan adim optimizer'a ulasmaz (state zehirlenmez;
-        # onceki checkpoint dosyada saglam kalir). Adim basina tek senkron.
-        finite_ok = bool(
-            (torch.isfinite(grad_norm) & (loss_ok > 0) & (grad_ok > 0)).item()
-        )
+        # onceki checkpoint dosyada saglam kalir). DDP'de tum rankler uzlasir.
+        finite_flag = (
+            torch.isfinite(grad_norm) & (loss_ok > 0) & (grad_ok > 0)
+        ).to(torch.int32)
+        if dist_ctx.enabled:
+            dist.all_reduce(finite_flag, op=dist.ReduceOp.MIN)
+        finite_ok = bool(finite_flag.item() > 0)
         if not finite_ok:
             optimizer.zero_grad(set_to_none=True)
             raise RuntimeError(
@@ -1512,16 +1756,20 @@ def train(settings: TrainSettings) -> Path:
 
         if step % settings.log_interval == 0 or step == settings.steps:
             # Tek senkron noktasi: sonluluk kontrolleri checkpoint'ten once burada.
-            loss_value = float(micro_loss_sum.item()) / settings.gradient_accumulation
+            loss_tensor = micro_loss_sum.detach().float() / settings.gradient_accumulation
+            if dist_ctx.enabled:
+                dist.all_reduce(loss_tensor, op=dist.ReduceOp.SUM)
+                loss_tensor = loss_tensor / dist_ctx.world_size
+            loss_value = float(loss_tensor.item())
             loss_x_value = None
-            if schedule_free_active:
+            if schedule_free_active and dist_ctx.is_main:
                 # SF parametreleri y (gradyan) noktasinda tutar; checkpoint'ler ise
                 # x (eval) noktasinda saklanir. Egri yaniltici olmasin diye
                 # x-noktasi loss'u da raporlanir (ek forward, yalniz log adiminda).
                 optimizer.eval()
                 try:
                     with torch.no_grad():
-                        logits_x = model(inputs)
+                        logits_x = raw_model(inputs)
                         if completion_mask is not None:
                             x_loss = chunked_cross_entropy(
                                 logits_x, targets, mask=completion_mask)
@@ -1530,12 +1778,15 @@ def train(settings: TrainSettings) -> Path:
                     loss_x_value = float(x_loss.item())
                 finally:
                     optimizer.train()
+            flags_ok = ((loss_ok > 0) & (grad_ok > 0)).to(torch.int32)
+            if dist_ctx.enabled:
+                dist.all_reduce(flags_ok, op=dist.ReduceOp.MIN)
             if not math.isfinite(loss_value):
                 raise RuntimeError(f"sonlu olmayan kayip (adim {step})")
             grad_norm_value = float(grad_norm)
             if not math.isfinite(grad_norm_value):
                 raise RuntimeError(f"sonlu olmayan gradyan normu (adim {step})")
-            if float(loss_ok.item()) == 0.0 or float(grad_ok.item()) == 0.0:
+            if int(flags_ok.item()) == 0:
                 raise RuntimeError(f"sonlu olmayan deger tespit edildi (adim {step})")
             elapsed = max(time.time() - interval_start, 1e-9)
             record = {
@@ -1568,7 +1819,10 @@ def train(settings: TrainSettings) -> Path:
         if settings.eval_interval > 0 and step % settings.eval_interval == 0:
             run_validation(step)
         if settings.checkpoint_interval > 0 and step % settings.checkpoint_interval == 0:
-            if float(loss_ok.item()) == 0.0 or float(grad_ok.item()) == 0.0:
+            ckpt_ok = ((loss_ok > 0) & (grad_ok > 0)).to(torch.int32)
+            if dist_ctx.enabled:
+                dist.all_reduce(ckpt_ok, op=dist.ReduceOp.MIN)
+            if int(ckpt_ok.item()) == 0:
                 raise RuntimeError(f"sonlu olmayan deger; checkpoint kaydedilmedi (adim {step})")
             save_checkpoint(step)
             maybe_mirror(step)
@@ -1595,6 +1849,8 @@ def train(settings: TrainSettings) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Bozkurt egitimi (BTID shard'lari).")
     parser.add_argument("--data", type=Path, default=Path("data/tokenized"))
+    parser.add_argument("--validation-data", type=Path, default=None,
+                        help="ayri validasyon dizini (verilirse --data'nin tamami egitime gider)")
     parser.add_argument("--vocab", type=Path,
                         help="beklenen tokenizer; veri fingerprint'i buna karsi dogrulanir")
     parser.add_argument("--index-manifest", type=Path,
@@ -1678,6 +1934,8 @@ def main() -> None:
         choices=("default", "reduce-overhead", "max-autotune", "max-autotune-no-cudagraphs"),
     )
     parser.add_argument("--resume", type=Path)
+    parser.add_argument("--resume-allow-batch-change", action="store_true",
+                        help="resume sirasinda global batch / LR / warmup / schedule degisimine izin ver")
     parser.add_argument("--init-from", type=Path)
     parser.add_argument("--muon-batched-ns", action="store_true",
                         help="NorMuon NS'yi sekil-gruplu bmm ile hesapla (perf)")
@@ -1745,7 +2003,8 @@ def main() -> None:
     native_sf = native_sf_requested(args.native_sf)
     settings = TrainSettings(
         data_dir=args.data, output=args.output, steps=args.steps,
-        vocab=args.vocab, index_manifest=args.index_manifest,
+        vocab=args.vocab, validation_data_dir=args.validation_data,
+        index_manifest=args.index_manifest,
         checkpoint_format=args.checkpoint_format, profile=args.profile,
         chunked_head=args.chunked_head,
         model_size=args.model_size, model_config_override=config_override,
@@ -1789,14 +2048,17 @@ def main() -> None:
         checkpoint_mirror_dir=args.checkpoint_mirror_dir,
         checkpoint_mirror_keep=args.checkpoint_mirror_keep,
         auto_resume=args.auto_resume,
-        resume=args.resume, init_from=args.init_from,
+        resume=args.resume,
+        resume_allow_batch_change=args.resume_allow_batch_change,
+        init_from=args.init_from,
     )
     if settings.checkpoint_format == "safetensors":
         # safetensors yazici uzantiyi .safetensors'a cevirir; ayna ve
         # resume ayni yolu kullansin diye cikti adi burada hizalanir.
         settings.output = settings.output.with_suffix(".safetensors")
     output = train(settings)
-    print(f"tamam: {output}")
+    if int(os.environ.get("RANK", "0")) == 0:
+        print(f"tamam: {output}")
 
 
 if __name__ == "__main__":
